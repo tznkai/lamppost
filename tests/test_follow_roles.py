@@ -16,11 +16,11 @@ import pytest
 
 from fluxer_client.rest import FluxerREST
 from fluxer_client.roles import RoleCache
-from fluxer_panel import cards, follow_roles, subscriptions
-from fluxer_panel.cards import Card, FollowRole
-from fluxer_panel.config import Config
-from fluxer_panel.db import Database
-from fluxer_panel.follow_roles import (
+from lamppost_fluxer import cards, follow_roles, subscriptions
+from lamppost_fluxer.cards import Card, FollowRole
+from lamppost_fluxer.config import Config
+from lamppost_fluxer.db import Database
+from lamppost_fluxer.follow_roles import (
     EnsureResult,
     Ensured,
     FollowDeps,
@@ -34,7 +34,7 @@ from fluxer_panel.follow_roles import (
     toggle_follow,
     zero_permissions,
 )
-from fluxer_panel.games import BotIdentity
+from lamppost_fluxer.games import BotIdentity
 from tests.fakes import FakeFluxerState, Override, Recorded, make_rest_app, wait_until
 
 TOKEN = "test.token"

@@ -13,9 +13,9 @@ from typing import Any
 
 import pytest
 
-from fluxer_panel import cards, rsvp, sessions, subscriptions
-from fluxer_panel.db import Database
-from fluxer_panel.sessions import SessionCapReached
+from lamppost_fluxer import cards, rsvp, sessions, subscriptions
+from lamppost_fluxer.db import Database
+from lamppost_fluxer.sessions import SessionCapReached
 
 NOW = 1_800_000_000
 HOUR = 3600

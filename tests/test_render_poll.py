@@ -7,8 +7,8 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from fluxer_panel import poll_count, render, text
-from fluxer_panel.polls import Poll, PollOption, PollView, Vote
+from lamppost_fluxer import poll_count, render, text
+from lamppost_fluxer.polls import Poll, PollOption, PollView, Vote
 
 URL = "https://fluxer.invalid"
 NOW = 1_000_000

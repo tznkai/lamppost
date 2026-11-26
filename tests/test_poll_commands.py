@@ -20,18 +20,18 @@ import pytest
 
 from fluxer_client import events
 from fluxer_client.rest import FluxerREST
-from fluxer_panel import cards, poll_letters, polls, text
-from fluxer_panel.card_commands import CardLocks
-from fluxer_panel.config import Config
-from fluxer_panel.db import Database
-from fluxer_panel.dm_backoff import DmBackoff
-from fluxer_panel.games import BotIdentity, GamesGuild
-from fluxer_panel.logs import FIELDS_ATTR
-from fluxer_panel.pacer import ChannelPacer
-from fluxer_panel.poll_close import PollCloser
-from fluxer_panel.poll_commands import PollCommands
-from fluxer_panel.poll_flow import PollFlow
-from fluxer_panel.poll_post import PollPost
+from lamppost_fluxer import cards, poll_letters, polls, text
+from lamppost_fluxer.card_commands import CardLocks
+from lamppost_fluxer.config import Config
+from lamppost_fluxer.db import Database
+from lamppost_fluxer.dm_backoff import DmBackoff
+from lamppost_fluxer.games import BotIdentity, GamesGuild
+from lamppost_fluxer.logs import FIELDS_ATTR
+from lamppost_fluxer.pacer import ChannelPacer
+from lamppost_fluxer.poll_close import PollCloser
+from lamppost_fluxer.poll_commands import PollCommands
+from lamppost_fluxer.poll_flow import PollFlow
+from lamppost_fluxer.poll_post import PollPost
 from tests.fakes import FakeFluxerState, make_rest_app
 
 TOKEN = "SENTINEL-TOKEN-poll-commands"

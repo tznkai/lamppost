@@ -12,13 +12,13 @@ from pathlib import Path
 import aiohttp
 import pytest
 
-from fluxer_panel import cards, text
-from fluxer_panel.cards import ChannelLink
-from fluxer_panel.db import Database
-from fluxer_panel.games import GamesGuild
-from fluxer_panel.pacer import ChannelPacer
-from fluxer_panel.presses import PLAY_NOW_EMOJI
-from fluxer_panel.seeding import Seeder
+from lamppost_fluxer import cards, text
+from lamppost_fluxer.cards import ChannelLink
+from lamppost_fluxer.db import Database
+from lamppost_fluxer.games import GamesGuild
+from lamppost_fluxer.pacer import ChannelPacer
+from lamppost_fluxer.presses import PLAY_NOW_EMOJI
+from lamppost_fluxer.seeding import Seeder
 from tests.fakes import FakeFluxerState, Override, make_rest_app
 from tests.test_card_commands import World, build, make_mc, seed_text, seed_voice
 

@@ -18,13 +18,13 @@ import pytest
 
 from fluxer_client import events
 from fluxer_client.rest import FluxerREST
-from fluxer_panel import cards, interaction_settings, rsvp, sessions
-from fluxer_panel.config import Config
-from fluxer_panel.db import Database
-from fluxer_panel.games import BotIdentity, GamesGuild
-from fluxer_panel.logs import FIELDS_ATTR
-from fluxer_panel.pacer import ChannelPacer
-from fluxer_panel.presses import WAKE_EMOJI, Presses
+from lamppost_fluxer import cards, interaction_settings, rsvp, sessions
+from lamppost_fluxer.config import Config
+from lamppost_fluxer.db import Database
+from lamppost_fluxer.games import BotIdentity, GamesGuild
+from lamppost_fluxer.logs import FIELDS_ATTR
+from lamppost_fluxer.pacer import ChannelPacer
+from lamppost_fluxer.presses import WAKE_EMOJI, Presses
 from tests.fakes import FakeFluxerState, make_rest_app
 from tests.test_presses import (BOT_ID, CARD_MSG, GAMES, GUILD, PRESSER, PRESSER_2, RecordingHandler, reaction_add,
                                 reaction_remove)
@@ -176,7 +176,7 @@ async def test_a_reaction_that_is_not_an_rsvp_reaches_no_handler_method(world: W
 # A failing handler is logged with the session id and the exception type, and never raised into the gateway.
 
 async def test_a_failing_rsvp_handler_is_logged_and_not_raised(world: World, caplog: pytest.LogCaptureFixture) -> None:
-    caplog.set_level(logging.DEBUG, logger="fluxer_panel.presses")
+    caplog.set_level(logging.DEBUG, logger="lamppost_fluxer.presses")
     world.handler.rsvp_fail = True
     await world.presses.on_reaction(session_add(rsvp.GOING_EMOJI))
     [failed] = [r for r in caplog.records if r.getMessage() == "rsvp_failed"]

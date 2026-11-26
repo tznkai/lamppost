@@ -19,17 +19,17 @@ import pytest
 
 from fluxer_client import events
 from fluxer_client.rest import FluxerREST
-from fluxer_panel import card_fields, cards, render, sessions, text
-from fluxer_panel.card_commands import CardLocks
-from fluxer_panel.cards import CardFieldError
-from fluxer_panel.config import Config
-from fluxer_panel.db import Database
-from fluxer_panel.dm_backoff import DmBackoff
-from fluxer_panel.dm_router import DmRouter, NonAdminLimiter
-from fluxer_panel.logs import FIELDS_ATTR
-from fluxer_panel.pacer import ChannelPacer
-from fluxer_panel.session_commands import SessionCommands
-from fluxer_panel.session_post import SessionPost
+from lamppost_fluxer import card_fields, cards, render, sessions, text
+from lamppost_fluxer.card_commands import CardLocks
+from lamppost_fluxer.cards import CardFieldError
+from lamppost_fluxer.config import Config
+from lamppost_fluxer.db import Database
+from lamppost_fluxer.dm_backoff import DmBackoff
+from lamppost_fluxer.dm_router import DmRouter, NonAdminLimiter
+from lamppost_fluxer.logs import FIELDS_ATTR
+from lamppost_fluxer.pacer import ChannelPacer
+from lamppost_fluxer.session_commands import SessionCommands
+from lamppost_fluxer.session_post import SessionPost
 from tests.fakes import FakeFluxerState, Override, make_rest_app
 
 TOKEN = "session-commands-token"
@@ -152,7 +152,7 @@ async def read_session(world: SimpleNamespace, session_id: int) -> sessions.Sess
 
 
 def panel_records(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
-    return [r for r in caplog.records if r.name == "fluxer_panel.session_commands"]
+    return [r for r in caplog.records if r.name == "lamppost_fluxer.session_commands"]
 
 
 # AC6.1: list. A non-admin sees their own state; the admin sees every upcoming session; chunks stay under the limit.
@@ -500,7 +500,7 @@ async def test_a_change_that_loses_a_race_with_the_session_ending_is_refused_and
 # Logs: session_command never carries a user id.
 
 async def test_session_command_logs_carry_no_user_id(world: SimpleNamespace, caplog) -> None:
-    caplog.set_level(logging.DEBUG, logger="fluxer_panel.session_commands")
+    caplog.set_level(logging.DEBUG, logger="lamppost_fluxer.session_commands")
     session_id = await session_with(world, rows=[(GOING, "going")])
     await say(world, f"!session cancel {session_id}")
     [logged] = [r for r in panel_records(caplog) if r.getMessage() == "session_command"]

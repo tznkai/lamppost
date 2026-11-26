@@ -18,24 +18,24 @@ import pytest
 
 from fluxer_client.rest import FluxerREST
 from fluxer_client.roles import RoleCache
-from fluxer_panel import cards, mirrors, play_now, polls, scope_cleanup, sessions, subscriptions
-from fluxer_panel.card_commands import CardContext, CardLocks
-from fluxer_panel.config import Config
-from fluxer_panel.db import Database
-from fluxer_panel.dm_backoff import DmBackoff
-from fluxer_panel.dm_router import NonAdminLimiter
-from fluxer_panel.games import BotIdentity, GamesGuild
-from fluxer_panel.interactions import Interactions
-from fluxer_panel.logs import FIELDS_ATTR
-from fluxer_panel.pacer import ChannelPacer
-from fluxer_panel.poll_close import PollCloser
-from fluxer_panel.poll_post import PollPost
-from fluxer_panel.seeding import Seeder
-from fluxer_panel.session_commands import SessionCommands
-from fluxer_panel.session_flow import SessionFlow
-from fluxer_panel.session_jobs import SessionJobs
-from fluxer_panel.session_post import SessionPost
-from fluxer_panel.sources.registry import build_sources
+from lamppost_fluxer import cards, mirrors, play_now, polls, scope_cleanup, sessions, subscriptions
+from lamppost_fluxer.card_commands import CardContext, CardLocks
+from lamppost_fluxer.config import Config
+from lamppost_fluxer.db import Database
+from lamppost_fluxer.dm_backoff import DmBackoff
+from lamppost_fluxer.dm_router import NonAdminLimiter
+from lamppost_fluxer.games import BotIdentity, GamesGuild
+from lamppost_fluxer.interactions import Interactions
+from lamppost_fluxer.logs import FIELDS_ATTR
+from lamppost_fluxer.pacer import ChannelPacer
+from lamppost_fluxer.poll_close import PollCloser
+from lamppost_fluxer.poll_post import PollPost
+from lamppost_fluxer.seeding import Seeder
+from lamppost_fluxer.session_commands import SessionCommands
+from lamppost_fluxer.session_flow import SessionFlow
+from lamppost_fluxer.session_jobs import SessionJobs
+from lamppost_fluxer.session_post import SessionPost
+from lamppost_fluxer.sources.registry import build_sources
 from tests.fakes import FakeFluxerState, Override, make_rest_app
 
 TOKEN = "scope-cleanup-token"
@@ -370,7 +370,7 @@ async def test_ending_a_scope_stops_its_weekly_series_so_a_later_run_posts_nothi
 
 async def test_a_series_whose_scope_no_longer_resolves_is_cleared_and_posts_nothing(
         world: World, caplog: pytest.LogCaptureFixture) -> None:
-    caplog.set_level(logging.INFO, logger="fluxer_panel.session_jobs")
+    caplog.set_level(logging.INFO, logger="lamppost_fluxer.session_jobs")
     world.state.messages[(FAR_CH, WEEKLY_MSG)] = {"embeds": []}
     weekly = await world.db.run(lambda c: _add_ended_weekly(c, world))
     await world.db.run(lambda c: subscriptions.set_mode_if(c, world.sub_id, "local", "redirect"))

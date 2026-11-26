@@ -19,18 +19,18 @@ import aiohttp
 import pytest
 
 from fluxer_client.rest import FluxerREST
-from fluxer_panel import board, cards, play_now, render, wake_requests
-from fluxer_panel.card_commands import CardLocks
-from fluxer_panel.cards import ChannelLink
-from fluxer_panel.config import Config
-from fluxer_panel.db import Database
-from fluxer_panel.poller import Poller
-from fluxer_panel.polls import Poll, PollOption, PollView, Vote
-from fluxer_panel.resolver import CardStatus, StatusKind
-from fluxer_panel.rsvp import Counts
-from fluxer_panel.sessions import Session
-from fluxer_panel.sources.base import PlayerCounts
-from fluxer_panel.sources.registry import Sources
+from lamppost_fluxer import board, cards, play_now, render, wake_requests
+from lamppost_fluxer.card_commands import CardLocks
+from lamppost_fluxer.cards import ChannelLink
+from lamppost_fluxer.config import Config
+from lamppost_fluxer.db import Database
+from lamppost_fluxer.poller import Poller
+from lamppost_fluxer.polls import Poll, PollOption, PollView, Vote
+from lamppost_fluxer.resolver import CardStatus, StatusKind
+from lamppost_fluxer.rsvp import Counts
+from lamppost_fluxer.sessions import Session
+from lamppost_fluxer.sources.base import PlayerCounts
+from lamppost_fluxer.sources.registry import Sources
 from tests.fakes import FakeFluxerState, make_rest_app
 
 REQUESTER = "424242"        # a person with an open wake request

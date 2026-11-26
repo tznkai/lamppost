@@ -16,21 +16,21 @@ import pytest
 from fluxer_client import events
 from fluxer_client.roles import RoleCache
 from fluxer_client.rest import FluxerREST
-from fluxer_panel import cards, mirrors, rsvp, sessions, subscriptions
-from fluxer_panel.card_commands import CardLocks
-from fluxer_panel.config import Config
-from fluxer_panel.db import Database
-from fluxer_panel.dm_backoff import DmBackoff
-from fluxer_panel.dm_router import NonAdminLimiter
-from fluxer_panel.games import BotIdentity, GamesGuild
-from fluxer_panel.interactions import Interactions
-from fluxer_panel.mirror_post import MirrorPost
-from fluxer_panel.pacer import ChannelPacer
-from fluxer_panel.presses import Presses
-from fluxer_panel.seeding import Seeder
-from fluxer_panel.session_commands import SessionCommands
-from fluxer_panel.session_flow import SessionFlow
-from fluxer_panel.session_post import SessionPost
+from lamppost_fluxer import cards, mirrors, rsvp, sessions, subscriptions
+from lamppost_fluxer.card_commands import CardLocks
+from lamppost_fluxer.config import Config
+from lamppost_fluxer.db import Database
+from lamppost_fluxer.dm_backoff import DmBackoff
+from lamppost_fluxer.dm_router import NonAdminLimiter
+from lamppost_fluxer.games import BotIdentity, GamesGuild
+from lamppost_fluxer.interactions import Interactions
+from lamppost_fluxer.mirror_post import MirrorPost
+from lamppost_fluxer.pacer import ChannelPacer
+from lamppost_fluxer.presses import Presses
+from lamppost_fluxer.seeding import Seeder
+from lamppost_fluxer.session_commands import SessionCommands
+from lamppost_fluxer.session_flow import SessionFlow
+from lamppost_fluxer.session_post import SessionPost
 from tests.fakes import FakeFluxerState, Override, make_rest_app
 
 TOKEN = "session-mirror-token"

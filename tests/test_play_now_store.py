@@ -10,9 +10,9 @@ from pathlib import Path
 
 import pytest
 
-from fluxer_panel import cards, play_now, subscriptions
-from fluxer_panel.db import Database
-from fluxer_panel.play_now import PlayNow
+from lamppost_fluxer import cards, play_now, subscriptions
+from lamppost_fluxer.db import Database
+from lamppost_fluxer.play_now import PlayNow
 
 GUILD = "1001"
 CHANNEL = "2001"

@@ -7,7 +7,7 @@ from __future__ import annotations
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from fluxer_panel import poll_reply, session_time, text
+from lamppost_fluxer import poll_reply, session_time, text
 
 NY = ZoneInfo("America/New_York")
 NOW = datetime(2026, 11, 11, 12, 0, tzinfo=NY)  # a Wednesday

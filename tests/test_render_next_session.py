@@ -10,11 +10,11 @@ import dataclasses
 
 import pytest
 
-from fluxer_panel import render, text
-from fluxer_panel.cards import Location
-from fluxer_panel.config import INSTANCE_URL_MAX
-from fluxer_panel.render import NextSession
-from fluxer_panel.resolver import CardStatus, StatusKind
+from lamppost_fluxer import render, text
+from lamppost_fluxer.cards import Location
+from lamppost_fluxer.config import INSTANCE_URL_MAX
+from lamppost_fluxer.render import NextSession
+from lamppost_fluxer.resolver import CardStatus, StatusKind
 from tests.test_render import INSTANCE, READY_FULL, fields_of, full_card, make_card
 from tests.test_render_slots import WORST_STATUS, _worst_card, instance_url_of_length, instance_url_of_units
 

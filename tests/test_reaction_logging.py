@@ -25,19 +25,19 @@ import pytest
 
 from fluxer_client.rest import FluxerREST
 from fluxer_client.roles import RoleCache
-from fluxer_panel import cards, play_now
-from fluxer_panel.bot import Bot
-from fluxer_panel.card_commands import CardLocks
-from fluxer_panel.config import Config
-from fluxer_panel.db import Database
-from fluxer_panel.games import BotIdentity, GamesGuild
-from fluxer_panel.interactions import Interactions
-from fluxer_panel.logs import setup_logging
-from fluxer_panel.pacer import ChannelPacer
-from fluxer_panel.presses import FOLLOW_EMOJI, PLAY_NOW_EMOJI, WAKE_EMOJI, Presses
-from fluxer_panel.seeding import Seeder
-from fluxer_panel.sources.registry import Sources
-from fluxer_panel.wake import WakeRequests
+from lamppost_fluxer import cards, play_now
+from lamppost_fluxer.bot import Bot
+from lamppost_fluxer.card_commands import CardLocks
+from lamppost_fluxer.config import Config
+from lamppost_fluxer.db import Database
+from lamppost_fluxer.games import BotIdentity, GamesGuild
+from lamppost_fluxer.interactions import Interactions
+from lamppost_fluxer.logs import setup_logging
+from lamppost_fluxer.pacer import ChannelPacer
+from lamppost_fluxer.presses import FOLLOW_EMOJI, PLAY_NOW_EMOJI, WAKE_EMOJI, Presses
+from lamppost_fluxer.seeding import Seeder
+from lamppost_fluxer.sources.registry import Sources
+from lamppost_fluxer.wake import WakeRequests
 from tests.fakes import FakeFluxerState, Override, make_rest_app
 
 TOKEN = "SENTINEL-TOKEN-logging"

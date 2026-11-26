@@ -18,9 +18,9 @@ import aiohttp
 from _live import Live, LiveRefused, Redactor, Results, endpoint_secrets, live, load_env, main, out, wait_for_enter
 from fluxer_client.ids import is_snowflake
 from fluxer_client.rest import FluxerHTTPError, FluxerREST
-from fluxer_panel import cards, render
-from fluxer_panel.resolver import CardStatus, StatusKind
-from fluxer_panel.sources.base import PlayerCounts
+from lamppost_fluxer import cards, render
+from lamppost_fluxer.resolver import CardStatus, StatusKind
+from lamppost_fluxer.sources.base import PlayerCounts
 
 NO_MENTIONS: dict[str, list[str]] = {"parse": []}
 EDIT_BURST = 20

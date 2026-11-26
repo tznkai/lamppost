@@ -21,25 +21,25 @@ import pytest
 from fluxer_client import events
 from fluxer_client.roles import RoleCache
 from fluxer_client.rest import FluxerREST
-from fluxer_panel import board, cards, render, sessions, text
-from fluxer_panel.card_commands import CardLocks
-from fluxer_panel.config import Config
-from fluxer_panel.db import Database
-from fluxer_panel.dm_backoff import DmBackoff
-from fluxer_panel.dm_router import DmRouter, NonAdminLimiter
-from fluxer_panel.games import BotIdentity, GamesGuild
-from fluxer_panel.interactions import Interactions
-from fluxer_panel.logs import FIELDS_ATTR, JsonFormatter
-from fluxer_panel.pacer import ChannelPacer
-from fluxer_panel.poller import Poller
-from fluxer_panel.presses import Action, Press, Surface
-from fluxer_panel.purge import run_purge
-from fluxer_panel.seeding import Seeder
-from fluxer_panel.session_commands import SessionCommands
-from fluxer_panel.session_flow import SessionFlow
-from fluxer_panel.session_jobs import SessionJobs
-from fluxer_panel.session_post import SessionPost
-from fluxer_panel.sources.registry import Sources
+from lamppost_fluxer import board, cards, render, sessions, text
+from lamppost_fluxer.card_commands import CardLocks
+from lamppost_fluxer.config import Config
+from lamppost_fluxer.db import Database
+from lamppost_fluxer.dm_backoff import DmBackoff
+from lamppost_fluxer.dm_router import DmRouter, NonAdminLimiter
+from lamppost_fluxer.games import BotIdentity, GamesGuild
+from lamppost_fluxer.interactions import Interactions
+from lamppost_fluxer.logs import FIELDS_ATTR, JsonFormatter
+from lamppost_fluxer.pacer import ChannelPacer
+from lamppost_fluxer.poller import Poller
+from lamppost_fluxer.presses import Action, Press, Surface
+from lamppost_fluxer.purge import run_purge
+from lamppost_fluxer.seeding import Seeder
+from lamppost_fluxer.session_commands import SessionCommands
+from lamppost_fluxer.session_flow import SessionFlow
+from lamppost_fluxer.session_jobs import SessionJobs
+from lamppost_fluxer.session_post import SessionPost
+from lamppost_fluxer.sources.registry import Sources
 from tests.fakes import FakeFluxerState, make_rest_app
 from tests.test_board_poller import GAMES, GAMES_MESSAGES, TOKEN, FakeClock, board_posts, card_posts, cells
 

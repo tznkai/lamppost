@@ -14,20 +14,20 @@ import pytest
 
 from fluxer_client.rest import FluxerREST
 from fluxer_client.roles import RoleCache
-from fluxer_panel import cards, text, wake_requests
-from fluxer_panel.card_commands import CardLocks
-from fluxer_panel.cards import ManagerRef
-from fluxer_panel.config import Config
-from fluxer_panel.db import Database
-from fluxer_panel.games import BotIdentity, GamesGuild
-from fluxer_panel.interactions import Interactions
-from fluxer_panel.pacer import ChannelPacer
-from fluxer_panel.presses import Action, Press, Surface, SurfaceKind
-from fluxer_panel.resolver import CardStatus, StatusKind
-from fluxer_panel.seeding import Seeder
-from fluxer_panel.sources import pterodactyl
-from fluxer_panel.sources.registry import Sources
-from fluxer_panel.wake import WakeRequests
+from lamppost_fluxer import cards, text, wake_requests
+from lamppost_fluxer.card_commands import CardLocks
+from lamppost_fluxer.cards import ManagerRef
+from lamppost_fluxer.config import Config
+from lamppost_fluxer.db import Database
+from lamppost_fluxer.games import BotIdentity, GamesGuild
+from lamppost_fluxer.interactions import Interactions
+from lamppost_fluxer.pacer import ChannelPacer
+from lamppost_fluxer.presses import Action, Press, Surface, SurfaceKind
+from lamppost_fluxer.resolver import CardStatus, StatusKind
+from lamppost_fluxer.seeding import Seeder
+from lamppost_fluxer.sources import pterodactyl
+from lamppost_fluxer.sources.registry import Sources
+from lamppost_fluxer.wake import WakeRequests
 from tests.fakes import FakeFluxerState, Recorded, make_rest_app
 
 TOKEN = "SENTINEL-TOKEN-interactions-wake"

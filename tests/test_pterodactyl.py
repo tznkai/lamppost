@@ -13,12 +13,12 @@ from io import StringIO
 import aiohttp
 import pytest
 
-from fluxer_panel.cards import CardFieldError
-from fluxer_panel.config import Config
-from fluxer_panel.logs import setup_logging
-from fluxer_panel.sources import registry
-from fluxer_panel.sources.base import PowerAction, PowerState, SourceError
-from fluxer_panel.sources.pterodactyl import (
+from lamppost_fluxer.cards import CardFieldError
+from lamppost_fluxer.config import Config
+from lamppost_fluxer.logs import setup_logging
+from lamppost_fluxer.sources import registry
+from lamppost_fluxer.sources.base import PowerAction, PowerState, SourceError
+from lamppost_fluxer.sources.pterodactyl import (
     PterodactylManager,
     Schedule,
     Task,
@@ -33,7 +33,7 @@ SID = "abcdef12"
 PATH = f"/api/client/servers/{SID}"
 NOW = datetime(2026, 11, 2, 12, tzinfo=UTC)
 ERROR_BODY = b'{"errors":[{"detail":"SENTINEL-PANEL-BODY"}]}'
-PLUGIN_LOGGER = "fluxer_panel.sources.pterodactyl"
+PLUGIN_LOGGER = "lamppost_fluxer.sources.pterodactyl"
 PINNED_LOGGERS = ("a2s", "mcstatus")
 
 

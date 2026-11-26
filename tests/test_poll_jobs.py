@@ -17,17 +17,17 @@ import aiohttp
 import pytest
 
 from fluxer_client.rest import FluxerREST
-from fluxer_panel import cards, polls, render, text
-from fluxer_panel.card_commands import CardLocks
-from fluxer_panel.config import Config
-from fluxer_panel.db import Database
-from fluxer_panel.dm_backoff import DmBackoff
-from fluxer_panel.games import BotIdentity
-from fluxer_panel.logs import FIELDS_ATTR
-from fluxer_panel.pacer import ChannelPacer
-from fluxer_panel.poll_close import PollCloser
-from fluxer_panel.poll_jobs import PollJobs
-from fluxer_panel.poll_post import POLL_RUNOFF_EMOJI, POLL_SCHEDULE_EMOJI, PollPost
+from lamppost_fluxer import cards, polls, render, text
+from lamppost_fluxer.card_commands import CardLocks
+from lamppost_fluxer.config import Config
+from lamppost_fluxer.db import Database
+from lamppost_fluxer.dm_backoff import DmBackoff
+from lamppost_fluxer.games import BotIdentity
+from lamppost_fluxer.logs import FIELDS_ATTR
+from lamppost_fluxer.pacer import ChannelPacer
+from lamppost_fluxer.poll_close import PollCloser
+from lamppost_fluxer.poll_jobs import PollJobs
+from lamppost_fluxer.poll_post import POLL_RUNOFF_EMOJI, POLL_SCHEDULE_EMOJI, PollPost
 from tests.fakes import FakeFluxerState, Recorded, make_rest_app
 
 TOKEN = "SENTINEL-TOKEN-poll-jobs"
@@ -364,7 +364,7 @@ async def test_a_recipient_in_backoff_is_skipped_unmarked_and_reminded_once_the_
 
 async def test_a_reminder_whose_text_cannot_be_built_is_not_marked_and_other_polls_still_remind(
         world: World, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
-    caplog.set_level(logging.WARNING, logger="fluxer_panel.poll_jobs")
+    caplog.set_level(logging.WARNING, logger="lamppost_fluxer.poll_jobs")
     second_card = await world.db.run(_second_card)
     first = await store(world, starts=[ONE])
     second = await store(world, starts=[ONE], card_id=second_card, message=SECOND_MSG)
@@ -401,7 +401,7 @@ async def test_with_reminders_off_no_reminder_is_sent(world: World) -> None:
 
 async def test_the_reminder_log_names_the_poll_and_count_and_never_a_user(
         world: World, caplog: pytest.LogCaptureFixture) -> None:
-    caplog.set_level(logging.INFO, logger="fluxer_panel.poll_jobs")
+    caplog.set_level(logging.INFO, logger="lamppost_fluxer.poll_jobs")
     poll_id = await store(world, starts=[ONE])
     await send_ballots(world, poll_id)
 
@@ -411,7 +411,7 @@ async def test_the_reminder_log_names_the_poll_and_count_and_never_a_user(
     [logged] = events(caplog, "poll_reminded")
     assert logged == {"poll_id": poll_id, "count": len(VOTERS)}
     for record in caplog.records:
-        if record.name.startswith("fluxer_panel.poll_jobs"):
+        if record.name.startswith("lamppost_fluxer.poll_jobs"):
             assert not set(getattr(record, FIELDS_ATTR, {}).values()) & set(VOTERS)
 
 
@@ -461,7 +461,7 @@ async def test_due_gives_no_wake_up_for_a_reminder_that_cannot_be_sent_yet(world
 
 async def test_a_failing_reminder_step_does_not_stop_the_close_and_is_logged(
         world: World, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
-    caplog.set_level(logging.WARNING, logger="fluxer_panel.poll_jobs")
+    caplog.set_level(logging.WARNING, logger="lamppost_fluxer.poll_jobs")
     poll_id = await store(world, starts=[ONE])
 
     async def _remind() -> None:
@@ -478,7 +478,7 @@ async def test_a_failing_reminder_step_does_not_stop_the_close_and_is_logged(
 
 async def test_one_failing_close_does_not_stop_the_other_due_polls(
         world: World, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
-    caplog.set_level(logging.WARNING, logger="fluxer_panel.poll_jobs")
+    caplog.set_level(logging.WARNING, logger="lamppost_fluxer.poll_jobs")
     second_card = await world.db.run(_second_card)
     first = await store(world, starts=[ONE])
     second = await store(world, starts=[ONE], card_id=second_card, message=SECOND_MSG)

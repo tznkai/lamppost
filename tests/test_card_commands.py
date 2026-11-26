@@ -19,21 +19,21 @@ import pytest
 
 from fluxer_client.events import MessageCreate
 from fluxer_client.rest import FluxerREST
-from fluxer_panel import admin, cards, polls, render, sessions, text
-from fluxer_panel.card_commands import LIST_CHUNK, CardContext, chunks, help_fields_reply
-from fluxer_panel.cards import ChannelLink
-from fluxer_panel.config import Config
-from fluxer_panel.db import Database
-from fluxer_panel.dm_backoff import DmBackoff
-from fluxer_panel.games import BotIdentity
-from fluxer_panel.logs import FIELDS_ATTR, setup_logging
-from fluxer_panel.poll_close import PollCloser
-from fluxer_panel.poll_post import PollPost
-from fluxer_panel.pacer import ChannelPacer
-from fluxer_panel.rsvp import Counts
-from fluxer_panel.session_commands import SessionCommands
-from fluxer_panel.session_post import SessionPost
-from fluxer_panel.sources.registry import build_sources
+from lamppost_fluxer import admin, cards, polls, render, sessions, text
+from lamppost_fluxer.card_commands import LIST_CHUNK, CardContext, chunks, help_fields_reply
+from lamppost_fluxer.cards import ChannelLink
+from lamppost_fluxer.config import Config
+from lamppost_fluxer.db import Database
+from lamppost_fluxer.dm_backoff import DmBackoff
+from lamppost_fluxer.games import BotIdentity
+from lamppost_fluxer.logs import FIELDS_ATTR, setup_logging
+from lamppost_fluxer.poll_close import PollCloser
+from lamppost_fluxer.poll_post import PollPost
+from lamppost_fluxer.pacer import ChannelPacer
+from lamppost_fluxer.rsvp import Counts
+from lamppost_fluxer.session_commands import SessionCommands
+from lamppost_fluxer.session_post import SessionPost
+from lamppost_fluxer.sources.registry import build_sources
 from tests.fakes import FakeFluxerState, Override, make_rest_app
 
 TOKEN = "SENTINEL-TOKEN-7f3a9c"
@@ -201,12 +201,12 @@ async def test_new_with_a_taken_slug_is_refused_and_changes_nothing(world: World
 ])
 async def test_refused_author_or_place_changes_nothing_and_logs_denial(
         world: World, caplog: pytest.LogCaptureFixture, author: str, bot: bool, guild: str | None) -> None:
-    caplog.set_level(logging.DEBUG, logger="fluxer_panel.admin")
+    caplog.set_level(logging.DEBUG, logger="lamppost_fluxer.admin")
     await world.run("!card new x X", author=author, bot=bot, guild=guild)
 
     assert world.state.requests == []
     assert await world.db.run(lambda c: cards.list_cards(c)) == []
-    denials = [r for r in caplog.records if r.name == "fluxer_panel.admin" and r.getMessage() == "admin_denied"]
+    denials = [r for r in caplog.records if r.name == "lamppost_fluxer.admin" and r.getMessage() == "admin_denied"]
     assert len(denials) == 1
 
 
@@ -265,11 +265,11 @@ async def test_pterodactyl_ref_is_refused_when_the_manager_is_configured(ptero_w
 
 
 async def test_refused_field_is_logged_with_field_and_rule_only(world: World, caplog) -> None:
-    caplog.set_level(logging.INFO, logger="fluxer_panel.card_commands")
+    caplog.set_level(logging.INFO, logger="lamppost_fluxer.card_commands")
     await make_mc(world)
     await world.run(f"!card set mc sort {SENTINEL}")
 
-    [record] = [r for r in caplog.records if r.name == "fluxer_panel.card_commands"
+    [record] = [r for r in caplog.records if r.name == "lamppost_fluxer.card_commands"
                 and r.getMessage() == "card_field_refused"]
     assert record.panel_fields == {"field": "sort", "reason": "range", "user_id": "1001"}
 
@@ -1163,21 +1163,21 @@ async def test_command_logs_never_contain_card_text(world: World, json_logs: io.
 ])
 async def test_admin_command_logs_fixed_command_vocabulary(world: World, caplog, content: str,
                                                             command: str) -> None:
-    caplog.set_level(logging.INFO, logger="fluxer_panel.card_commands")
+    caplog.set_level(logging.INFO, logger="lamppost_fluxer.card_commands")
     await world.run(content)
 
-    [record] = [r for r in caplog.records if r.name == "fluxer_panel.card_commands"
+    [record] = [r for r in caplog.records if r.name == "lamppost_fluxer.card_commands"
                 and r.getMessage() == "admin_command"]
     assert record.panel_fields["command"] == command
     assert "field" not in record.panel_fields
 
 
 async def test_clear_logs_the_field_only_when_it_is_clearable(world: World, caplog) -> None:
-    caplog.set_level(logging.INFO, logger="fluxer_panel.card_commands")
+    caplog.set_level(logging.INFO, logger="lamppost_fluxer.card_commands")
     await make_mc(world)
     await world.run("!card clear mc title")   # title is settable but not clearable
 
-    [record] = [r for r in caplog.records if r.name == "fluxer_panel.card_commands"
+    [record] = [r for r in caplog.records if r.name == "lamppost_fluxer.card_commands"
                 and r.getMessage() == "admin_command" and r.panel_fields["command"] == "card_clear"]
     assert record.panel_fields == {"command": "card_clear", "field": "unknown", "card_id": 1, "user_id": "1001"}
 

@@ -17,14 +17,14 @@ import aiohttp
 import pytest
 
 from fluxer_client.rest import FluxerHTTPError, FluxerREST
-from fluxer_panel import cards, render, rsvp, sessions
-from fluxer_panel.config import Config
-from fluxer_panel.db import Database
-from fluxer_panel.dm_backoff import DmBackoff
-from fluxer_panel.interactions import GamesChannelRefused
-from fluxer_panel.logs import FIELDS_ATTR
-from fluxer_panel.pacer import ChannelPacer
-from fluxer_panel.session_post import SessionPost
+from lamppost_fluxer import cards, render, rsvp, sessions
+from lamppost_fluxer.config import Config
+from lamppost_fluxer.db import Database
+from lamppost_fluxer.dm_backoff import DmBackoff
+from lamppost_fluxer.interactions import GamesChannelRefused
+from lamppost_fluxer.logs import FIELDS_ATTR
+from lamppost_fluxer.pacer import ChannelPacer
+from lamppost_fluxer.session_post import SessionPost
 from tests.fakes import FakeFluxerState, Override, make_rest_app
 
 TOKEN = "session-post-token"
@@ -83,7 +83,7 @@ def writes(world: SimpleNamespace, method: str) -> list[Any]:
 
 
 def panel_records(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
-    return [r for r in caplog.records if r.name == "fluxer_panel.session_post"]
+    return [r for r in caplog.records if r.name == "lamppost_fluxer.session_post"]
 
 
 # AC10.1: the games channel is refused before any REST call.
@@ -139,7 +139,7 @@ async def test_seed_session_adds_the_three_rsvp_reactions_in_order_to_the_stored
 
 
 async def test_a_failed_seed_logs_and_stops_without_raising(world: SimpleNamespace, caplog) -> None:
-    caplog.set_level(logging.DEBUG, logger="fluxer_panel.session_post")
+    caplog.set_level(logging.DEBUG, logger="lamppost_fluxer.session_post")
     world.state.overrides[f"PUT /api/v1/channels/{CHANNEL}/messages/{MSG}/reactions/{rsvp.GOING_EMOJI}/@me"] = \
         Override(403, b'{"code":"MISSING_PERMISSIONS","message":"x"}')
     await world.post.seed_session(CHANNEL, MSG)
@@ -186,7 +186,7 @@ async def test_delete_unstored_removes_the_message(world: SimpleNamespace) -> No
 
 
 async def test_delete_unstored_swallows_a_failed_delete(world: SimpleNamespace, caplog) -> None:
-    caplog.set_level(logging.DEBUG, logger="fluxer_panel.session_post")
+    caplog.set_level(logging.DEBUG, logger="lamppost_fluxer.session_post")
     world.state.overrides[f"DELETE {PATCH}"] = Override(403, b'{"code":"MISSING_PERMISSIONS","message":"x"}')
     await world.post.delete_unstored(CHANNEL, MSG)
     assert [r.getMessage() for r in panel_records(caplog)] == ["session_discard_failed"]
@@ -194,7 +194,7 @@ async def test_delete_unstored_swallows_a_failed_delete(world: SimpleNamespace, 
 
 async def test_delete_unstored_refuses_the_games_channel_before_any_request_and_logs_it(
         world: SimpleNamespace, caplog) -> None:
-    caplog.set_level(logging.DEBUG, logger="fluxer_panel.session_post")
+    caplog.set_level(logging.DEBUG, logger="lamppost_fluxer.session_post")
     before = len(world.state.requests)
     await world.post.delete_unstored(GAMES, GAMES_MSG)
     assert len(world.state.requests) == before

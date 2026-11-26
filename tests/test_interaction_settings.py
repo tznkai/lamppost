@@ -10,8 +10,8 @@ from pathlib import Path
 
 import pytest
 
-from fluxer_panel import cards, interaction_settings
-from fluxer_panel.db import Database
+from lamppost_fluxer import cards, interaction_settings
+from lamppost_fluxer.db import Database
 
 CHANNEL = "2001"
 OTHER_CHANNEL = "2002"

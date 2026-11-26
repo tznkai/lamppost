@@ -7,8 +7,8 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from fluxer_panel import session_time, text
-from fluxer_panel.session_time import TimeRefused, local_kind, next_weekly, offered_slots, parse
+from lamppost_fluxer import session_time, text
+from lamppost_fluxer.session_time import TimeRefused, local_kind, next_weekly, offered_slots, parse
 
 NY = ZoneInfo("America/New_York")
 NOW = datetime(2026, 11, 11, 12, 0, tzinfo=NY)          # Wednesday noon, after the 2026 fall-back

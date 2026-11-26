@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from fluxer_panel.config import Config, ConfigError
+from lamppost_fluxer.config import Config, ConfigError
 from tests.fakes import instance_url_of_length, instance_url_of_units
 
 TOKEN = "SENTINEL-TOKEN-7f3a9c"

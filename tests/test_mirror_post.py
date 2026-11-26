@@ -17,14 +17,14 @@ import aiohttp
 import pytest
 
 from fluxer_client.rest import FluxerREST
-from fluxer_panel import cards, mirrors, sessions, subscriptions
-from fluxer_panel.cards import Card
-from fluxer_panel.config import Config
-from fluxer_panel.db import Database
-from fluxer_panel.games_guard import GamesChannelRefused
-from fluxer_panel.logs import FIELDS_ATTR
-from fluxer_panel.mirror_post import MirrorPost
-from fluxer_panel.subscriptions import Subscription
+from lamppost_fluxer import cards, mirrors, sessions, subscriptions
+from lamppost_fluxer.cards import Card
+from lamppost_fluxer.config import Config
+from lamppost_fluxer.db import Database
+from lamppost_fluxer.games_guard import GamesChannelRefused
+from lamppost_fluxer.logs import FIELDS_ATTR
+from lamppost_fluxer.mirror_post import MirrorPost
+from lamppost_fluxer.subscriptions import Subscription
 from tests.fakes import FakeFluxerState, Override, make_rest_app
 
 TOKEN = "mirror-post-token"
@@ -255,7 +255,7 @@ async def test_no_log_record_carries_a_user_id(world: SimpleNamespace, caplog: p
     world.state.overrides[f"PATCH /api/v1/channels/{CHANNEL_A}/messages/{message_id}"] = Override(
         403, b'{"code": "MISSING_ACCESS", "message": "no"}')
     await post_for(world, world.sub_a, CHANNEL_A, CHANGED)
-    records = [record for record in caplog.records if record.name.startswith("fluxer_panel")]
+    records = [record for record in caplog.records if record.name.startswith("lamppost_fluxer")]
     assert records, "the failure must have been logged"
     for record in records:
         assert "user_id" not in getattr(record, FIELDS_ATTR, {})

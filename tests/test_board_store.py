@@ -11,8 +11,8 @@ from pathlib import Path
 
 import pytest
 
-from fluxer_panel import board
-from fluxer_panel.db import Database
+from lamppost_fluxer import board
+from lamppost_fluxer.db import Database
 
 CHANNEL = "3001"
 OTHER_CHANNEL = "3002"

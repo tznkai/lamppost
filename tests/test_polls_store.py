@@ -10,9 +10,9 @@ from pathlib import Path
 
 import pytest
 
-from fluxer_panel import polls, subscriptions
-from fluxer_panel.db import Database
-from fluxer_panel.polls import MAX_OPTIONS, TooManyOptions
+from lamppost_fluxer import polls, subscriptions
+from lamppost_fluxer.db import Database
+from lamppost_fluxer.polls import MAX_OPTIONS, TooManyOptions
 
 
 @pytest.fixture

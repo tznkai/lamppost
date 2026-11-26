@@ -10,8 +10,8 @@ import aiohttp
 import pytest
 
 from fluxer_client.rest import FluxerREST
-from fluxer_panel.config import Config
-from fluxer_panel.games import BotIdentity, GamesGuild
+from lamppost_fluxer.config import Config
+from lamppost_fluxer.games import BotIdentity, GamesGuild
 from tests.fakes import FakeFluxerState, Override, Recorded, make_rest_app
 
 TOKEN = "SENTINEL-TOKEN-games"

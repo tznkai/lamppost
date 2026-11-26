@@ -21,23 +21,23 @@ import pytest
 
 from fluxer_client.roles import RoleCache
 from fluxer_client.rest import FluxerREST
-from fluxer_panel import cards, sessions, subscriptions, text
-from fluxer_panel.card_commands import CardLocks
-from fluxer_panel.cards import ManagerRef
-from fluxer_panel.config import Config
-from fluxer_panel.db import Database
-from fluxer_panel.dm_backoff import DmBackoff
-from fluxer_panel.dm_router import NonAdminLimiter
-from fluxer_panel.games import BotIdentity, GamesGuild
-from fluxer_panel.interactions import Interactions
-from fluxer_panel.logs import FIELDS_ATTR
-from fluxer_panel.pacer import ChannelPacer
-from fluxer_panel.resolver import CardStatus, StatusKind
-from fluxer_panel.seeding import Seeder
-from fluxer_panel.session_flow import SessionFlow
-from fluxer_panel.session_jobs import SessionJobs
-from fluxer_panel.session_post import SessionPost
-from fluxer_panel.sessions import Session
+from lamppost_fluxer import cards, sessions, subscriptions, text
+from lamppost_fluxer.card_commands import CardLocks
+from lamppost_fluxer.cards import ManagerRef
+from lamppost_fluxer.config import Config
+from lamppost_fluxer.db import Database
+from lamppost_fluxer.dm_backoff import DmBackoff
+from lamppost_fluxer.dm_router import NonAdminLimiter
+from lamppost_fluxer.games import BotIdentity, GamesGuild
+from lamppost_fluxer.interactions import Interactions
+from lamppost_fluxer.logs import FIELDS_ATTR
+from lamppost_fluxer.pacer import ChannelPacer
+from lamppost_fluxer.resolver import CardStatus, StatusKind
+from lamppost_fluxer.seeding import Seeder
+from lamppost_fluxer.session_flow import SessionFlow
+from lamppost_fluxer.session_jobs import SessionJobs
+from lamppost_fluxer.session_post import SessionPost
+from lamppost_fluxer.sessions import Session
 from tests.fakes import FakeFluxerState, Override, Recorded, make_rest_app
 
 TOKEN = "session-jobs-token"
@@ -277,7 +277,7 @@ async def test_an_end_kicks_the_poller_once(world: World) -> None:
 
 async def test_an_ended_session_whose_message_is_gone_stays_ended_and_cancels_nothing(
         world: World, caplog: pytest.LogCaptureFixture) -> None:
-    caplog.set_level(logging.WARNING, logger="fluxer_panel.session_jobs")
+    caplog.set_level(logging.WARNING, logger="lamppost_fluxer.session_jobs")
     sid = await add_session(world)
     await set_rsvps(world, sid, [(GOING, "going")])
     gone = []
@@ -290,7 +290,7 @@ async def test_an_ended_session_whose_message_is_gone_stays_ended_and_cancels_no
     assert (await row(world, sid)).state == "ended"
     assert gone == []                              # the hook runs only for an upcoming session
     assert dms_to(world, GOING) == []
-    failed = [r for r in caplog.records if r.name == "fluxer_panel.session_jobs"
+    failed = [r for r in caplog.records if r.name == "lamppost_fluxer.session_jobs"
               and getattr(r, FIELDS_ATTR, {}).get("session_id") == sid]
     assert [r.getMessage() for r in failed] == ["session_edit_failed"]
 
@@ -457,7 +457,7 @@ async def test_a_posted_occurrence_kicks_the_poller_once(world: World) -> None:
 
 async def test_an_occurrence_of_an_archived_card_clears_the_series_and_posts_nothing(
         world: World, caplog: pytest.LogCaptureFixture) -> None:
-    caplog.set_level(logging.INFO, logger="fluxer_panel.session_jobs")
+    caplog.set_level(logging.INFO, logger="lamppost_fluxer.session_jobs")
     sid = await add_session(world, recurrence="weekly")
     await world.db.run(lambda c: cards.set_state(c, world.card_id, "archived", 1))
     world.clock.now = S + DAY
@@ -730,7 +730,7 @@ async def test_draft_expiry_still_runs_through_run(world: World, monkeypatch: py
 async def test_a_failing_step_does_not_stop_the_others(world: World, monkeypatch: pytest.MonkeyPatch,
                                                        caplog: pytest.LogCaptureFixture) -> None:
     sid = await add_session(world, recurrence="weekly")
-    caplog.set_level(logging.WARNING, logger="fluxer_panel.session_jobs")
+    caplog.set_level(logging.WARNING, logger="lamppost_fluxer.session_jobs")
 
     def broken(conn: Any, now: int) -> list[Session]:
         raise RuntimeError("end query failed")
@@ -740,6 +740,6 @@ async def test_a_failing_step_does_not_stop_the_others(world: World, monkeypatch
     await world.jobs.run()
     assert len(posts(world)) == 1
     assert (await row(world, sid)).next_posted
-    failed = [r for r in caplog.records if r.name == "fluxer_panel.session_jobs"
+    failed = [r for r in caplog.records if r.name == "lamppost_fluxer.session_jobs"
               and getattr(r, FIELDS_ATTR, {}).get("kind") == "end"]
     assert len(failed) == 1

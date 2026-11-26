@@ -430,16 +430,16 @@ def test_no_source_bot_imports():
     assert offenders == [], f"source bot imports found: {offenders}"
 
 
-def test_fluxer_client_never_imports_fluxer_panel():
-    # Guard against a vacuous pass: the boundary is only meaningful once the panel package exists.
-    assert (PROJECT / "src" / "fluxer_panel" / "__init__.py").is_file(), "fluxer_panel package is missing"
+def test_fluxer_client_never_imports_lamppost_fluxer():
+    # Guard against a vacuous pass: the boundary is only meaningful once the bot package exists.
+    assert (PROJECT / "src" / "lamppost_fluxer" / "__init__.py").is_file(), "lamppost_fluxer package is missing"
     offenders = []
     for path in sorted((PROJECT / "src" / "fluxer_client").rglob("*.py")):
         tree = ast.parse(path.read_text("utf-8"), filename=str(path))
         for module in _imported_modules(tree):
-            if module == "fluxer_panel" or module.startswith("fluxer_panel."):
+            if module.split(".")[0] in ("lamppost_fluxer", "fluxer_panel", "lamppost"):
                 offenders.append(f"{path.relative_to(PROJECT)}: {module}")
-    assert offenders == [], f"fluxer_client imports fluxer_panel: {offenders}"
+    assert offenders == [], f"fluxer_client imports a bot package: {offenders}"
 
 
 def test_reuse_lint_passes():

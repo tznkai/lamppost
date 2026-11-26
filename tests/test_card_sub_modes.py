@@ -17,23 +17,23 @@ import pytest
 
 from fluxer_client import events
 from fluxer_client.roles import RoleCache
-from fluxer_panel import card_commands, cards, mirrors, play_now, polls, rsvp, sessions, subscriptions, text
-from fluxer_panel.db import Database
-from fluxer_panel.dm_backoff import DmBackoff
-from fluxer_panel.dm_router import NonAdminLimiter
-from fluxer_panel.games import BotIdentity, GamesGuild
-from fluxer_panel.interactions import Interactions
-from fluxer_panel.mirror_backfill import MirrorBackfill
-from fluxer_panel.mirror_post import MirrorPost
-from fluxer_panel.pacer import ChannelPacer
-from fluxer_panel.poll_close import PollCloser
-from fluxer_panel.poll_flow import PollFlow
-from fluxer_panel.poll_post import PollPost
-from fluxer_panel.presses import FOLLOW_EMOJI, PLAY_NOW_EMOJI, POLL_EMOJI, SESSION_EMOJI, WAKE_EMOJI, Presses
-from fluxer_panel.seeding import Seeder
-from fluxer_panel.session_commands import SessionCommands
-from fluxer_panel.session_flow import SessionFlow
-from fluxer_panel.session_post import SessionPost
+from lamppost_fluxer import card_commands, cards, mirrors, play_now, polls, rsvp, sessions, subscriptions, text
+from lamppost_fluxer.db import Database
+from lamppost_fluxer.dm_backoff import DmBackoff
+from lamppost_fluxer.dm_router import NonAdminLimiter
+from lamppost_fluxer.games import BotIdentity, GamesGuild
+from lamppost_fluxer.interactions import Interactions
+from lamppost_fluxer.mirror_backfill import MirrorBackfill
+from lamppost_fluxer.mirror_post import MirrorPost
+from lamppost_fluxer.pacer import ChannelPacer
+from lamppost_fluxer.poll_close import PollCloser
+from lamppost_fluxer.poll_flow import PollFlow
+from lamppost_fluxer.poll_post import PollPost
+from lamppost_fluxer.presses import FOLLOW_EMOJI, PLAY_NOW_EMOJI, POLL_EMOJI, SESSION_EMOJI, WAKE_EMOJI, Presses
+from lamppost_fluxer.seeding import Seeder
+from lamppost_fluxer.session_commands import SessionCommands
+from lamppost_fluxer.session_flow import SessionFlow
+from lamppost_fluxer.session_post import SessionPost
 from tests.fakes import FakeFluxerState, Override, make_rest_app, wait_until
 from tests.test_card_commands import DM_MESSAGES, World, build
 

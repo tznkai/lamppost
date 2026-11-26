@@ -10,9 +10,9 @@ import aiohttp
 import pytest
 
 from fluxer_client.rest import FluxerREST
-from fluxer_panel import notify
-from fluxer_panel.config import Config
-from fluxer_panel.logs import FIELDS_ATTR
+from lamppost_fluxer import notify
+from lamppost_fluxer.config import Config
+from lamppost_fluxer.logs import FIELDS_ATTR
 from tests.fakes import FakeFluxerState, Override, make_rest_app
 
 TOKEN = "SENTINEL-TOKEN-notify"
@@ -47,7 +47,7 @@ def make_config(admins: str) -> Config:
 
 def panel_records(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
     """The records the panel wrote; aiohttp's access log is left out."""
-    return [record for record in caplog.records if record.name.startswith("fluxer_panel")]
+    return [record for record in caplog.records if record.name.startswith("lamppost_fluxer")]
 
 
 def rendered(caplog: pytest.LogCaptureFixture) -> str:

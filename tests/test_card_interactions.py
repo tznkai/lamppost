@@ -18,14 +18,14 @@ import pytest
 
 from fluxer_client import events
 from fluxer_client.rest import encode_emoji
-from fluxer_panel import cards, interaction_settings, polls, sessions, subscriptions, text
-from fluxer_panel.db import Database
-from fluxer_panel.games import BotIdentity, GamesGuild
-from fluxer_panel.pacer import ChannelPacer
-from fluxer_panel.poll_post import POLL_RUNOFF_EMOJI, POLL_SCHEDULE_EMOJI
-from fluxer_panel.presses import (
+from lamppost_fluxer import cards, interaction_settings, polls, sessions, subscriptions, text
+from lamppost_fluxer.db import Database
+from lamppost_fluxer.games import BotIdentity, GamesGuild
+from lamppost_fluxer.pacer import ChannelPacer
+from lamppost_fluxer.poll_post import POLL_RUNOFF_EMOJI, POLL_SCHEDULE_EMOJI
+from lamppost_fluxer.presses import (
     FOLLOW_EMOJI, PLAY_NOW_EMOJI, POLL_EMOJI, SESSION_EMOJI, WAKE_EMOJI, Action, Press, Presses, Surface)
-from fluxer_panel.seeding import Seeder
+from lamppost_fluxer.seeding import Seeder
 from tests.fakes import FakeFluxerState, make_rest_app
 from tests.test_card_commands import World, build
 

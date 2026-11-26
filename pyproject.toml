@@ -5,9 +5,9 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "fluxer-activity-panel"
-version = "0.5.0"
-description = "Fluxer activity panel bot and a reusable Fluxer client"
+name = "lamppost"
+version = "0.6.0"
+description = "LampPost: game-server status, sessions and polls for Fluxer, and a reusable Fluxer client"
 readme = "README.md"
 license = "AGPL-3.0-or-later"
 license-files = ["LICENSES/AGPL-3.0-or-later.txt"]
@@ -28,9 +28,11 @@ dev = [
     "ruff>=0.17.2",
     "reuse>=6.2.0",
 ]
+draw = []
+web = []
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/fluxer_client", "src/fluxer_panel"]
+packages = ["src/fluxer_client", "src/lamppost_fluxer"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

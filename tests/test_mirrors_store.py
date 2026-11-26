@@ -11,8 +11,8 @@ from pathlib import Path
 
 import pytest
 
-from fluxer_panel import cards, mirrors, play_now, polls, sessions, subscriptions
-from fluxer_panel.db import Database
+from lamppost_fluxer import cards, mirrors, play_now, polls, sessions, subscriptions
+from lamppost_fluxer.db import Database
 
 GUILD = "1001"
 HOME_CHANNEL = "2001"

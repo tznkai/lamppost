@@ -18,16 +18,16 @@ import pytest
 
 from fluxer_client.rest import FluxerREST
 from fluxer_client.roles import RoleCache
-from fluxer_panel import cards, rsvp, sessions, text
-from fluxer_panel.card_commands import CardLocks
-from fluxer_panel.config import Config
-from fluxer_panel.db import Database
-from fluxer_panel.games import BotIdentity, GamesGuild
-from fluxer_panel.interactions import Interactions
-from fluxer_panel.logs import FIELDS_ATTR
-from fluxer_panel.pacer import ChannelPacer
-from fluxer_panel.seeding import Seeder
-from fluxer_panel.session_post import SessionPost
+from lamppost_fluxer import cards, rsvp, sessions, text
+from lamppost_fluxer.card_commands import CardLocks
+from lamppost_fluxer.config import Config
+from lamppost_fluxer.db import Database
+from lamppost_fluxer.games import BotIdentity, GamesGuild
+from lamppost_fluxer.interactions import Interactions
+from lamppost_fluxer.logs import FIELDS_ATTR
+from lamppost_fluxer.pacer import ChannelPacer
+from lamppost_fluxer.seeding import Seeder
+from lamppost_fluxer.session_post import SessionPost
 from tests.fakes import FakeFluxerState, Recorded, make_rest_app
 
 TOKEN = "SENTINEL-TOKEN-interactions-rsvp"
@@ -285,7 +285,7 @@ async def test_every_session_request_targets_the_stored_channel_and_never_the_ga
 # The RSVP log line carries the choice and outcome, and never the user id.
 
 async def test_the_rsvp_changed_log_carries_no_user_id(world: World, caplog: pytest.LogCaptureFixture) -> None:
-    caplog.set_level(logging.DEBUG, logger="fluxer_panel.interactions")
+    caplog.set_level(logging.DEBUG, logger="lamppost_fluxer.interactions")
     await world.interactions.rsvp_changed(world.session_id, ALPHA, "going", True)
     [logged] = [r for r in caplog.records if r.getMessage() == "rsvp_changed"]
     fields = getattr(logged, FIELDS_ATTR)

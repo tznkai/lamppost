@@ -15,11 +15,11 @@ from typing import Any
 import aiohttp
 import pytest
 
-from fluxer_panel import board, cards, render, subscriptions, text
-from fluxer_panel.games import GamesGuild
-from fluxer_panel.card_commands import SUBCOMMANDS
-from fluxer_panel.db import Database
-from fluxer_panel.poller import Poller
+from lamppost_fluxer import board, cards, render, subscriptions, text
+from lamppost_fluxer.games import GamesGuild
+from lamppost_fluxer.card_commands import SUBCOMMANDS
+from lamppost_fluxer.db import Database
+from lamppost_fluxer.poller import Poller
 from tests.fakes import FakeFluxerState, Override, Recorded, make_rest_app, settle, wait_until
 from tests.test_card_commands import World, build
 
@@ -383,7 +383,7 @@ def left_reply(*channels: str) -> str:
 
 async def test_archive_stopped_by_a_copy_that_fails_with_a_server_error_keeps_the_card_live_with_its_message(
         world: World, caplog: pytest.LogCaptureFixture) -> None:
-    caplog.set_level(logging.WARNING, logger="fluxer_panel.card_commands")
+    caplog.set_level(logging.WARNING, logger="lamppost_fluxer.card_commands")
     card = await make_card(world)
     await publish_with_copies(world, card, (CHANNELS[0],))
     delete_status(world, CHANNELS[0], copy_id(CHANNELS[0]), 500)
@@ -402,7 +402,7 @@ async def test_archive_stopped_by_a_copy_that_fails_with_a_server_error_keeps_th
 
 async def test_archive_stopped_by_a_copy_whose_delete_drops_the_connection_keeps_the_card_live(
         world: World, caplog: pytest.LogCaptureFixture) -> None:
-    caplog.set_level(logging.WARNING, logger="fluxer_panel.card_commands")
+    caplog.set_level(logging.WARNING, logger="lamppost_fluxer.card_commands")
     card = await make_card(world)
     await publish_with_copies(world, card, (CHANNELS[0],))
     world.state.drops.add(f"DELETE {copy_path(CHANNELS[0], copy_id(CHANNELS[0]))}")
@@ -417,7 +417,7 @@ async def test_archive_stopped_by_a_copy_whose_delete_drops_the_connection_keeps
 
 async def test_archive_leaves_a_copy_the_bot_is_refused_and_names_its_channel(
         world: World, caplog: pytest.LogCaptureFixture) -> None:
-    caplog.set_level(logging.WARNING, logger="fluxer_panel.card_commands")
+    caplog.set_level(logging.WARNING, logger="lamppost_fluxer.card_commands")
     card = await make_card(world)
     await publish_with_copies(world, card, (CHANNELS[0],))
     delete_status(world, CHANNELS[0], copy_id(CHANNELS[0]), 403)
@@ -436,7 +436,7 @@ async def test_archive_leaves_a_copy_the_bot_is_refused_and_names_its_channel(
 
 async def test_archive_leaves_the_card_message_the_bot_is_refused_and_names_its_channel(
         world: World, caplog: pytest.LogCaptureFixture) -> None:
-    caplog.set_level(logging.WARNING, logger="fluxer_panel.card_commands")
+    caplog.set_level(logging.WARNING, logger="lamppost_fluxer.card_commands")
     card = await make_card(world)
     await publish_with_copies(world, card, (CHANNELS[0],))
     delete_status(world, GAMES_ID, MAIN_MESSAGE, 403)
@@ -635,7 +635,7 @@ def test_the_help_lists_subscribe_and_unsubscribe_with_their_arguments() -> None
 
 async def test_subscribe_and_unsubscribe_are_logged_under_their_own_command_names(
         world: World, caplog: pytest.LogCaptureFixture) -> None:
-    caplog.set_level(logging.INFO, logger="fluxer_panel.card_commands")
+    caplog.set_level(logging.INFO, logger="lamppost_fluxer.card_commands")
     await make_card(world)
     await subscribe_by_ids(world, "mc", CHANNELS[0])
     await world.run(f"!card unsubscribe mc {GUILD} {CHANNELS[0]}")

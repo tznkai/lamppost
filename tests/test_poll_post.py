@@ -17,16 +17,16 @@ import aiohttp
 import pytest
 
 from fluxer_client.rest import FluxerREST
-from fluxer_panel import cards, polls
-from fluxer_panel.config import Config
-from fluxer_panel.db import Database
-from fluxer_panel.dm_backoff import DmBackoff
-from fluxer_panel.games import BotIdentity
-from fluxer_panel.interactions import GamesChannelRefused
-from fluxer_panel.logs import FIELDS_ATTR
-from fluxer_panel.pacer import ChannelPacer
-from fluxer_panel.poll_post import POLL_RUNOFF_EMOJI, POLL_SCHEDULE_EMOJI, PollPost, _Dirty
-from fluxer_panel.presses import POLL_EMOJI
+from lamppost_fluxer import cards, polls
+from lamppost_fluxer.config import Config
+from lamppost_fluxer.db import Database
+from lamppost_fluxer.dm_backoff import DmBackoff
+from lamppost_fluxer.games import BotIdentity
+from lamppost_fluxer.interactions import GamesChannelRefused
+from lamppost_fluxer.logs import FIELDS_ATTR
+from lamppost_fluxer.pacer import ChannelPacer
+from lamppost_fluxer.poll_post import POLL_RUNOFF_EMOJI, POLL_SCHEDULE_EMOJI, PollPost, _Dirty
+from lamppost_fluxer.presses import POLL_EMOJI
 from tests.fakes import FakeFluxerState, Override, make_rest_app
 
 TOKEN = "poll-post-token"

@@ -12,8 +12,8 @@ from typing import Any
 
 import pytest
 
-import fluxer_panel.db as dbmod
-from fluxer_panel.db import Database, DatabaseRefused
+import lamppost_fluxer.db as dbmod
+from lamppost_fluxer.db import Database, DatabaseRefused
 
 POLL_TABLES = ("polls", "poll_options", "poll_ballots", "poll_votes")
 

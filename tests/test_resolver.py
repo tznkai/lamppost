@@ -8,9 +8,9 @@ from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 
-from fluxer_panel import resolver
-from fluxer_panel.resolver import StatusKind, next_action_text, resolve, status_label
-from fluxer_panel.sources.base import (
+from lamppost_fluxer import resolver
+from lamppost_fluxer.resolver import StatusKind, next_action_text, resolve, status_label
+from lamppost_fluxer.sources.base import (
     PlayerCounts,
     PowerAction,
     PowerState,

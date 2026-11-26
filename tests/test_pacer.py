@@ -7,7 +7,7 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-from fluxer_panel.pacer import ChannelPacer
+from lamppost_fluxer.pacer import ChannelPacer
 
 
 class FakeClock:

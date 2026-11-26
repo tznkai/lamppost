@@ -17,14 +17,14 @@ import pytest
 from fluxer_client import events
 from fluxer_client.rest import FluxerREST
 from fluxer_client.roles import RoleCache
-from fluxer_panel import text
-from fluxer_panel.bot import Bot
-from fluxer_panel.card_commands import CardContext
-from fluxer_panel.config import Config
-from fluxer_panel.db import Database
-from fluxer_panel.dm_router import NON_ADMIN_LIMIT, NON_ADMIN_WINDOW, DmRouter, NonAdminLimiter
-from fluxer_panel.logs import FIELDS_ATTR
-from fluxer_panel.sources.registry import build_sources
+from lamppost_fluxer import text
+from lamppost_fluxer.bot import Bot
+from lamppost_fluxer.card_commands import CardContext
+from lamppost_fluxer.config import Config
+from lamppost_fluxer.db import Database
+from lamppost_fluxer.dm_router import NON_ADMIN_LIMIT, NON_ADMIN_WINDOW, DmRouter, NonAdminLimiter
+from lamppost_fluxer.logs import FIELDS_ATTR
+from lamppost_fluxer.sources.registry import build_sources
 from tests.fakes import FakeFluxerState, make_rest_app
 
 TOKEN = "SENTINEL-TOKEN-dm-router"
@@ -133,7 +133,7 @@ def captured(caplog: pytest.LogCaptureFixture) -> pytest.LogCaptureFixture:
 
 
 def panel_records(caplog: pytest.LogCaptureFixture, event: str) -> list[logging.LogRecord]:
-    return [r for r in caplog.records if r.name.startswith("fluxer_panel") and r.getMessage() == event]
+    return [r for r in caplog.records if r.name.startswith("lamppost_fluxer") and r.getMessage() == event]
 
 
 def make_router(rest: FluxerREST, card_ctx: CardContext | None, limiter: NonAdminLimiter, *,

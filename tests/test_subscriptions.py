@@ -11,8 +11,8 @@ from pathlib import Path
 
 import pytest
 
-from fluxer_panel import cards, subscriptions
-from fluxer_panel.db import Database
+from lamppost_fluxer import cards, subscriptions
+from lamppost_fluxer.db import Database
 
 GUILD = "1001"
 CHANNELS = tuple(str(2000 + n) for n in range(1, 7))   # 2001 to 2006: six channels

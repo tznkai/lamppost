@@ -10,7 +10,7 @@ from io import StringIO
 
 import pytest
 
-from fluxer_panel.logs import TokenRedactionFilter, log_event, setup_logging, token_variants
+from lamppost_fluxer.logs import TokenRedactionFilter, log_event, setup_logging, token_variants
 
 TOKEN = "SENTINEL-TOKEN-7f3a9c"
 PTERO = "SENTINEL-PTERO-KEY-91c2"
@@ -69,7 +69,7 @@ def assert_no_token_forms(text: str, token: str) -> None:
 
 
 def test_allowlist_keeps_known_keys_and_drops_content_and_guild_snowflake(captured):
-    log = logging.getLogger("fluxer_panel.test")
+    log = logging.getLogger("lamppost_fluxer.test")
     log_event(log, "x", user_id="1001", guild_id="12x", content=CONTENT, nickname="bob",
               command="ping", count=3)
     (record,) = parsed(captured)
@@ -84,7 +84,7 @@ def test_allowlist_keeps_known_keys_and_drops_content_and_guild_snowflake(captur
 
 
 def test_non_identifier_string_and_non_finite_number_are_dropped(captured):
-    log = logging.getLogger("fluxer_panel.test")
+    log = logging.getLogger("lamppost_fluxer.test")
     log_event(log, "y", command="has space", status=float("nan"))
     (record,) = parsed(captured)
     assert "command" not in record
@@ -92,7 +92,7 @@ def test_non_identifier_string_and_non_finite_number_are_dropped(captured):
 
 
 def test_card_fields_are_kept_when_identifier_like_and_dropped_otherwise(captured):
-    log = logging.getLogger("fluxer_panel.test")
+    log = logging.getLogger("lamppost_fluxer.test")
     log_event(log, "z", card_id=7, field="title", kind="pterodactyl", reason="timeout")
     log_event(log, "w", field="has space", reason="SENTINEL text with spaces")
     kept, dropped = parsed(captured)
@@ -106,7 +106,7 @@ def test_card_fields_are_kept_when_identifier_like_and_dropped_otherwise(capture
 
 
 def test_press_log_keys_are_kept_when_identifier_like(captured):
-    log = logging.getLogger("fluxer_panel.test")
+    log = logging.getLogger("lamppost_fluxer.test")
     log_event(log, "press", action="wake", surface="copy", outcome="added")
     (record,) = parsed(captured)
     assert record["action"] == "wake"
@@ -115,7 +115,7 @@ def test_press_log_keys_are_kept_when_identifier_like(captured):
 
 
 def test_press_log_action_with_emoji_is_dropped(captured):
-    log = logging.getLogger("fluxer_panel.test")
+    log = logging.getLogger("lamppost_fluxer.test")
     log_event(log, "press", action="\U0001F642", surface="copy", outcome="added")
     (record,) = parsed(captured)
     assert "action" not in record
@@ -124,7 +124,7 @@ def test_press_log_action_with_emoji_is_dropped(captured):
 
 
 def test_subscription_row_ids_and_mode_are_kept(captured):
-    log = logging.getLogger("fluxer_panel.test")
+    log = logging.getLogger("lamppost_fluxer.test")
     log_event(log, "s", sub_id=3, mode="both", scope_sub_id=4, via_sub_id=5, mirror_id=6)
     (record,) = parsed(captured)
     assert (record["sub_id"], record["mode"]) == (3, "both")
@@ -132,14 +132,14 @@ def test_subscription_row_ids_and_mode_are_kept(captured):
 
 
 def test_session_id_is_kept_as_an_integer_row_id(captured):
-    log = logging.getLogger("fluxer_panel.test")
+    log = logging.getLogger("lamppost_fluxer.test")
     log_event(log, "rsvp", session_id=42)
     (record,) = parsed(captured)
     assert record["session_id"] == 42
 
 
 def test_poll_id_is_kept_as_an_integer_row_id(captured):
-    log = logging.getLogger("fluxer_panel.test")
+    log = logging.getLogger("lamppost_fluxer.test")
     log_event(log, "poll_closed", poll_id=7)
     (record,) = parsed(captured)
     assert record["poll_id"] == 7
@@ -154,7 +154,7 @@ def test_plain_stdlib_record_is_valid_json_with_message_as_event(captured):
 
 
 def test_every_line_is_valid_json(captured):
-    log = logging.getLogger("fluxer_panel.test")
+    log = logging.getLogger("lamppost_fluxer.test")
     log_event(log, "a", user_id="1001", content=CONTENT)
     logging.getLogger("fluxer_client.rest").warning("rate limited on %s", "GET /x")
     log_event(log, "b", command="has space", status=float("nan"))

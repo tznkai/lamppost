@@ -23,21 +23,21 @@ import pytest
 from fluxer_client import events
 from fluxer_client.roles import RoleCache
 from fluxer_client.rest import FluxerREST
-from fluxer_panel import cards, poll_letters, polls, render, subscriptions, text
-from fluxer_panel.card_commands import CardLocks
-from fluxer_panel.config import Config
-from fluxer_panel.db import Database
-from fluxer_panel.dm_backoff import DmBackoff
-from fluxer_panel.games import BotIdentity, GamesGuild
-from fluxer_panel.interactions import Interactions
-from fluxer_panel.logs import FIELDS_ATTR
-from fluxer_panel.pacer import ChannelPacer
-from fluxer_panel.poll_flow import PollFlow
-from fluxer_panel.poll_post import PollPost
-from fluxer_panel import interaction_settings
-from fluxer_panel.presses import POLL_EMOJI, Action, Press, Presses, Surface
-from fluxer_panel.seeding import Seeder
-from fluxer_panel.session_flow import offered_slot_times
+from lamppost_fluxer import cards, poll_letters, polls, render, subscriptions, text
+from lamppost_fluxer.card_commands import CardLocks
+from lamppost_fluxer.config import Config
+from lamppost_fluxer.db import Database
+from lamppost_fluxer.dm_backoff import DmBackoff
+from lamppost_fluxer.games import BotIdentity, GamesGuild
+from lamppost_fluxer.interactions import Interactions
+from lamppost_fluxer.logs import FIELDS_ATTR
+from lamppost_fluxer.pacer import ChannelPacer
+from lamppost_fluxer.poll_flow import PollFlow
+from lamppost_fluxer.poll_post import PollPost
+from lamppost_fluxer import interaction_settings
+from lamppost_fluxer.presses import POLL_EMOJI, Action, Press, Presses, Surface
+from lamppost_fluxer.seeding import Seeder
+from lamppost_fluxer.session_flow import offered_slot_times
 from tests.fakes import FakeFluxerState, Override, make_rest_app, wait_until
 
 TOKEN = "SENTINEL-TOKEN-poll-flow"
@@ -195,7 +195,7 @@ def link_to(world: World, channel: str, message: str) -> str:
 
 
 def bot_named_fields(caplog: pytest.LogCaptureFixture) -> list[dict[str, Any]]:
-    return [getattr(r, FIELDS_ATTR, {}) for r in caplog.records if r.name.startswith("fluxer_panel")]
+    return [getattr(r, FIELDS_ATTR, {}) for r in caplog.records if r.name.startswith("lamppost_fluxer")]
 
 
 # AC2.2: one message, one row, one ballot per recipient ----------------------------------------------------

@@ -18,13 +18,13 @@ import pytest
 
 from fluxer_client.events import MessageDelete
 from fluxer_client.rest import FluxerHTTPError, FluxerREST
-from fluxer_panel import board, cards, text
-from fluxer_panel.card_commands import CardLocks
-from fluxer_panel.config import Config
-from fluxer_panel.db import Database
-from fluxer_panel.poller import Poller
-from fluxer_panel.sources.base import PlayerCounts, ProbeDetails, ProbeResult
-from fluxer_panel.sources.registry import Sources
+from lamppost_fluxer import board, cards, text
+from lamppost_fluxer.card_commands import CardLocks
+from lamppost_fluxer.config import Config
+from lamppost_fluxer.db import Database
+from lamppost_fluxer.poller import Poller
+from lamppost_fluxer.sources.base import PlayerCounts, ProbeDetails, ProbeResult
+from lamppost_fluxer.sources.registry import Sources
 from tests.fakes import FakeFluxerState, Override, Recorded, make_rest_app, settle, wait_until
 
 TOKEN = "SENTINEL-TOKEN-board-7c1e"

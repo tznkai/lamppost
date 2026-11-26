@@ -10,8 +10,8 @@ from pathlib import Path
 
 import pytest
 
-from fluxer_panel import cards, subscriptions
-from fluxer_panel.cards import (
+from lamppost_fluxer import cards, subscriptions
+from lamppost_fluxer.cards import (
     Address,
     CardFieldError,
     ChannelLink,
@@ -22,7 +22,7 @@ from fluxer_panel.cards import (
     ProbeRef,
     SubscriptionMissing,
 )
-from fluxer_panel.db import Database
+from lamppost_fluxer.db import Database
 
 NOW = 1_800_000_000
 HASH = "a" * 64

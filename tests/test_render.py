@@ -17,14 +17,14 @@ from typing import get_type_hints
 
 import pytest
 
-from fluxer_panel import render, resolver, text
-from fluxer_panel.config import INSTANCE_URL_MAX
-from fluxer_panel.cards import Address, Card, ChannelLink, Location, ManagerRef, ProbeRef
-from fluxer_panel.render import CHANNEL_LINK_RE, ZWJ, channel_link
-from fluxer_panel.resolver import CardStatus, StatusKind, next_action_text, resolve
-from fluxer_panel.sources.base import PlayerCounts, PowerAction, ProbeDetails, ProbeResult
-from fluxer_panel.sources.minecraft import JavaProbe
-from fluxer_panel.sources.pterodactyl import parse_schedules, select_next
+from lamppost_fluxer import render, resolver, text
+from lamppost_fluxer.config import INSTANCE_URL_MAX
+from lamppost_fluxer.cards import Address, Card, ChannelLink, Location, ManagerRef, ProbeRef
+from lamppost_fluxer.render import CHANNEL_LINK_RE, ZWJ, channel_link
+from lamppost_fluxer.resolver import CardStatus, StatusKind, next_action_text, resolve
+from lamppost_fluxer.sources.base import PlayerCounts, PowerAction, ProbeDetails, ProbeResult
+from lamppost_fluxer.sources.minecraft import JavaProbe
+from lamppost_fluxer.sources.pterodactyl import parse_schedules, select_next
 from tests.fake_probes import java_server
 from tests.fakes import instance_url_of_length, instance_url_of_units
 

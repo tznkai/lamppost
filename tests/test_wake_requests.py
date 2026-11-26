@@ -10,9 +10,9 @@ from pathlib import Path
 
 import pytest
 
-from fluxer_panel import cards, wake_requests
-from fluxer_panel.db import Database
-from fluxer_panel.wake_requests import AdminDm
+from lamppost_fluxer import cards, wake_requests
+from lamppost_fluxer.db import Database
+from lamppost_fluxer.wake_requests import AdminDm
 
 ALICE = "1101"
 BOB = "1102"

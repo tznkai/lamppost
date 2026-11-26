@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 K. Chen
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Process-level behaviour of `python -m fluxer_panel` against in-test fakes.
+"""Process-level behaviour of `python -m lamppost_fluxer` against in-test fakes.
 
 The child env is built from scratch and never inherits os.environ, so no real token can leak in.
 The child runs with cwd=tmp_path. Every wait is bounded, and a child still alive at the end is killed.
@@ -25,17 +25,17 @@ from typing import Any
 import pytest
 from aiohttp import web
 
-import fluxer_panel.__main__ as panel_main
+import lamppost_fluxer.__main__ as panel_main
 from fluxer_client.gateway import FatalGatewayError
-from fluxer_panel import cards
-from fluxer_panel import text as panel_text
-from fluxer_panel.__main__ import IDENTIFY_PROPERTIES, purge_once, run
-from fluxer_panel.config import Config
-from fluxer_panel.db import LATEST_VERSION, Database
-from fluxer_panel.games import BotIdentity, GamesGuild
-from fluxer_panel.pacer import ChannelPacer
-from fluxer_panel.session_post import SessionPost
-from fluxer_panel.wake import WakeRequests
+from lamppost_fluxer import cards
+from lamppost_fluxer import text as panel_text
+from lamppost_fluxer.__main__ import IDENTIFY_PROPERTIES, purge_once, run
+from lamppost_fluxer.config import Config
+from lamppost_fluxer.db import LATEST_VERSION, Database
+from lamppost_fluxer.games import BotIdentity, GamesGuild
+from lamppost_fluxer.pacer import ChannelPacer
+from lamppost_fluxer.session_post import SessionPost
+from lamppost_fluxer.wake import WakeRequests
 from tests.fakes import (
     GATEWAY_STATE,
     FakeFluxerState,
@@ -88,7 +88,7 @@ async def wait_for_ok_status(path: Path) -> None:
 
 async def run_panel(env: dict[str, str], tmp_path: Path, *args: str) -> tuple[int, str, str]:
     proc = await asyncio.create_subprocess_exec(
-        sys.executable, "-m", "fluxer_panel", *args, env=env, cwd=str(tmp_path),
+        sys.executable, "-m", "lamppost_fluxer", *args, env=env, cwd=str(tmp_path),
         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
     )
     try:
@@ -117,7 +117,7 @@ async def test_sigterm_after_ready_exits_zero(aiohttp_server, tmp_path):
                     FLUXER_GATEWAY_URL=gateway_url, GAMES_CHANNEL_ID=GAMES_CHANNEL)
 
     proc = await asyncio.create_subprocess_exec(
-        sys.executable, "-m", "fluxer_panel", env=env, cwd=str(tmp_path),
+        sys.executable, "-m", "lamppost_fluxer", env=env, cwd=str(tmp_path),
         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
     )
     seen: list[str] = []
@@ -142,7 +142,7 @@ async def test_sigterm_after_ready_exits_zero(aiohttp_server, tmp_path):
 
     out = "".join(seen) + rest_out.decode()
     ready = [e for e in json_lines(out) if e["event"] == "ready"]
-    assert ready == [{"ts": ready[0]["ts"], "level": "INFO", "logger": "fluxer_panel.bot",
+    assert ready == [{"ts": ready[0]["ts"], "level": "INFO", "logger": "lamppost_fluxer.bot",
                       "event": "ready", "user_id": "5000"}]
     assert proc.returncode == 0
     events = [e["event"] for e in json_lines(out)]
@@ -195,7 +195,7 @@ async def test_a_live_card_is_posted_by_the_running_process_and_sigterm_exits_ze
                     FLUXER_GATEWAY_URL=gateway_url, GAMES_CHANNEL_ID=GAMES_CHANNEL)
 
     proc = await asyncio.create_subprocess_exec(
-        sys.executable, "-m", "fluxer_panel", env=env, cwd=str(tmp_path),
+        sys.executable, "-m", "lamppost_fluxer", env=env, cwd=str(tmp_path),
         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
     )
     try:
@@ -258,7 +258,7 @@ async def test_a_publish_by_direct_message_kicks_the_poller_before_the_poll_inte
                     FLUXER_GATEWAY_URL=gateway_url, GAMES_CHANNEL_ID=GAMES_CHANNEL, POLL_INTERVAL_SECONDS="3600")
 
     proc = await asyncio.create_subprocess_exec(
-        sys.executable, "-m", "fluxer_panel", env=env, cwd=str(tmp_path),
+        sys.executable, "-m", "lamppost_fluxer", env=env, cwd=str(tmp_path),
         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
     )
     try:
@@ -311,7 +311,7 @@ async def test_a_message_delete_in_the_running_process_reposts_the_card(aiohttp_
                     FLUXER_GATEWAY_URL=gateway_url, GAMES_CHANNEL_ID=GAMES_CHANNEL, POLL_INTERVAL_SECONDS="3600")
 
     proc = await asyncio.create_subprocess_exec(
-        sys.executable, "-m", "fluxer_panel", env=env, cwd=str(tmp_path),
+        sys.executable, "-m", "lamppost_fluxer", env=env, cwd=str(tmp_path),
         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
     )
     try:
@@ -351,7 +351,7 @@ def _games_posts(state: FakeFluxerState) -> list[Any]:
 ])
 def test_config_errors_exit_2_and_name_the_variable(name, overrides, tmp_path):
     env = child_env(tmp_path, **overrides)
-    proc = subprocess.run([sys.executable, "-m", "fluxer_panel"], env=env, cwd=str(tmp_path),
+    proc = subprocess.run([sys.executable, "-m", "lamppost_fluxer"], env=env, cwd=str(tmp_path),
                           capture_output=True, text=True, timeout=BOUND)
 
     assert proc.returncode == 2
@@ -380,7 +380,7 @@ async def test_unknown_subcommand_exits_2_with_usage(tmp_path):
     code, out, err = await run_panel(child_env(tmp_path), tmp_path, "frobnicate")
 
     assert code == 2
-    assert "usage: python -m fluxer_panel [run|purge]" in err
+    assert "usage: python -m lamppost_fluxer [run|purge]" in err
     assert TOKEN not in out + err
 
 
@@ -439,7 +439,7 @@ async def test_sigterm_during_discovery_exits_zero_promptly(aiohttp_server, tmp_
     env = child_env(tmp_path, FLUXER_INSTANCE_URL=str(server.make_url("/")))
 
     proc = await asyncio.create_subprocess_exec(
-        sys.executable, "-m", "fluxer_panel", env=env, cwd=str(tmp_path),
+        sys.executable, "-m", "lamppost_fluxer", env=env, cwd=str(tmp_path),
         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
     )
     try:

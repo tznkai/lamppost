@@ -21,21 +21,21 @@ import pytest
 from fluxer_client import events
 from fluxer_client.roles import RoleCache
 from fluxer_client.rest import FluxerREST, encode_emoji
-from fluxer_panel import cards, interaction_settings, play_now, rsvp, sessions, subscriptions, text
-from fluxer_panel.card_commands import CardLocks
-from fluxer_panel.cards import ChannelLink
-from fluxer_panel.config import Config
-from fluxer_panel.db import Database
-from fluxer_panel.dm_backoff import DmBackoff
-from fluxer_panel.dm_router import NonAdminLimiter
-from fluxer_panel.games import BotIdentity, GamesGuild
-from fluxer_panel.interactions import Interactions
-from fluxer_panel.logs import FIELDS_ATTR
-from fluxer_panel.pacer import ChannelPacer
-from fluxer_panel.presses import SESSION_EMOJI, Action, Press, Presses, Surface
-from fluxer_panel.seeding import Seeder
-from fluxer_panel.session_flow import FLOW_TIMEOUT_SECONDS, SessionFlow, offered_slot_times
-from fluxer_panel.session_post import SessionPost
+from lamppost_fluxer import cards, interaction_settings, play_now, rsvp, sessions, subscriptions, text
+from lamppost_fluxer.card_commands import CardLocks
+from lamppost_fluxer.cards import ChannelLink
+from lamppost_fluxer.config import Config
+from lamppost_fluxer.db import Database
+from lamppost_fluxer.dm_backoff import DmBackoff
+from lamppost_fluxer.dm_router import NonAdminLimiter
+from lamppost_fluxer.games import BotIdentity, GamesGuild
+from lamppost_fluxer.interactions import Interactions
+from lamppost_fluxer.logs import FIELDS_ATTR
+from lamppost_fluxer.pacer import ChannelPacer
+from lamppost_fluxer.presses import SESSION_EMOJI, Action, Press, Presses, Surface
+from lamppost_fluxer.seeding import Seeder
+from lamppost_fluxer.session_flow import FLOW_TIMEOUT_SECONDS, SessionFlow, offered_slot_times
+from lamppost_fluxer.session_post import SessionPost
 from tests.fakes import FakeFluxerState, Override, make_rest_app, wait_until
 
 TOKEN = "SENTINEL-TOKEN-session-flow"
@@ -697,7 +697,7 @@ async def test_a_failed_store_deletes_the_posted_message_and_tells_the_proposer(
 async def test_a_calendar_press_during_a_backoff_makes_no_request_and_starts_no_draft(
         build: Any, caplog: pytest.LogCaptureFixture) -> None:
     world = await build()
-    caplog.set_level(logging.INFO, logger="fluxer_panel.session_flow")
+    caplog.set_level(logging.INFO, logger="lamppost_fluxer.session_flow")
     world.backoff.failed(PROPOSER)
 
     await world.flow.start(press(world.card_id))
@@ -774,7 +774,7 @@ async def test_publish_for_a_proposer_at_the_cap_returns_the_cap_text_and_posts_
 async def test_the_flow_logs_never_carry_a_user_id_or_the_typed_text(build: Any,
                                                                      caplog: pytest.LogCaptureFixture) -> None:
     world = await build()
-    caplog.set_level(logging.INFO, logger="fluxer_panel.session_flow")
+    caplog.set_level(logging.INFO, logger="lamppost_fluxer.session_flow")
     await open_prompt(world)
     await world.flow.on_reply(typed(PROPOSER, dm_channel_of(world), "sat 2pm"))
     await world.flow.on_reply(typed(PROPOSER, dm_channel_of(world), "tomorrow 19:30"))
@@ -948,7 +948,7 @@ async def test_the_calendar_prompt_offers_exactly_offered_slot_times(build: Any)
 
 
 def panel_records(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
-    return [r for r in caplog.records if r.name.startswith("fluxer_panel.session_flow")]
+    return [r for r in caplog.records if r.name.startswith("lamppost_fluxer.session_flow")]
 
 
 # AC2.4: a local or both copy runs sessions in its own scope ------------------------------------------------

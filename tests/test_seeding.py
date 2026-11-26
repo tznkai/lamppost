@@ -14,14 +14,14 @@ import aiohttp
 import pytest
 
 from fluxer_client.rest import FluxerREST
-from fluxer_panel import cards, interaction_settings
-from fluxer_panel.cards import ChannelLink, FollowRole
-from fluxer_panel.config import Config
-from fluxer_panel.db import Database
-from fluxer_panel.logs import FIELDS_ATTR
-from fluxer_panel.presses import FOLLOW_EMOJI, PLAY_NOW_EMOJI, POLL_EMOJI, SESSION_EMOJI, WAKE_EMOJI
-from fluxer_panel.seeding import Seeder, follow_for, has_play_now_target, has_session_channel, wanted_emoji
-from fluxer_panel.subscriptions import Subscription
+from lamppost_fluxer import cards, interaction_settings
+from lamppost_fluxer.cards import ChannelLink, FollowRole
+from lamppost_fluxer.config import Config
+from lamppost_fluxer.db import Database
+from lamppost_fluxer.logs import FIELDS_ATTR
+from lamppost_fluxer.presses import FOLLOW_EMOJI, PLAY_NOW_EMOJI, POLL_EMOJI, SESSION_EMOJI, WAKE_EMOJI
+from lamppost_fluxer.seeding import Seeder, follow_for, has_play_now_target, has_session_channel, wanted_emoji
+from lamppost_fluxer.subscriptions import Subscription
 from tests.fakes import FakeFluxerState, Override, make_rest_app
 
 TOKEN = "SENTINEL-TOKEN-seeding"
@@ -84,7 +84,7 @@ class RecordingPacer:
 
 
 def panel_records(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
-    return [record for record in caplog.records if record.name.startswith("fluxer_panel")]
+    return [record for record in caplog.records if record.name.startswith("lamppost_fluxer")]
 
 
 def raw_paths(state: FakeFluxerState, method: str) -> list[str]:

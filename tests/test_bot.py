@@ -23,16 +23,16 @@ from fluxer_client.events import MessageDelete
 from fluxer_client.gateway import Gateway
 from fluxer_client.rest import FluxerREST, encode_emoji
 from fluxer_client.roles import RoleCache
-from fluxer_panel import cards, text
-from fluxer_panel.bot import Bot
-from fluxer_panel.card_commands import CardContext
-from fluxer_panel.config import Config
-from fluxer_panel.db import Database
-from fluxer_panel.games import BotIdentity, GamesGuild
-from fluxer_panel.logs import setup_logging
-from fluxer_panel.pacer import ChannelPacer
-from fluxer_panel.presses import WAKE_EMOJI, Action, Press, Presses, Surface
-from fluxer_panel.sources.registry import build_sources
+from lamppost_fluxer import cards, text
+from lamppost_fluxer.bot import Bot
+from lamppost_fluxer.card_commands import CardContext
+from lamppost_fluxer.config import Config
+from lamppost_fluxer.db import Database
+from lamppost_fluxer.games import BotIdentity, GamesGuild
+from lamppost_fluxer.logs import setup_logging
+from lamppost_fluxer.pacer import ChannelPacer
+from lamppost_fluxer.presses import WAKE_EMOJI, Action, Press, Presses, Surface
+from lamppost_fluxer.sources.registry import build_sources
 from tests.fakes import (
     GATEWAY_STATE,
     FakeFluxerState,
@@ -161,7 +161,7 @@ def assert_clean(text: str) -> None:
 
 async def test_ready_records_bot_user_id(fake, session, caplog) -> None:
     _, base = fake
-    caplog.set_level(logging.INFO, logger="fluxer_panel.bot")
+    caplog.set_level(logging.INFO, logger="lamppost_fluxer.bot")
     bot = make_bot(make_rest(session, base))
     await bot.on_dispatch("READY", READY)
     assert bot.user_id == "5000"
@@ -185,7 +185,7 @@ async def test_own_and_bot_messages_and_guild_messages_get_no_reply(fake, sessio
 
 async def test_reactions_are_logged_with_ids_only(fake, session, caplog) -> None:
     _, base = fake
-    caplog.set_level(logging.INFO, logger="fluxer_panel.bot")
+    caplog.set_level(logging.INFO, logger="lamppost_fluxer.bot")
     bot = make_bot(make_rest(session, base))
     await bot.on_dispatch("MESSAGE_REACTION_ADD", {
         "user_id": "1001", "channel_id": "3001", "message_id": "8001", "guild_id": "2001",

@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 K. Chen
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Integration tests for fluxer_panel.purge against a real Database under tmp_path."""
+"""Integration tests for lamppost_fluxer.purge against a real Database under tmp_path."""
 
 from __future__ import annotations
 
@@ -18,16 +18,16 @@ import aiohttp
 import pytest
 
 from fluxer_client.rest import FluxerHTTPError, FluxerREST
-from fluxer_panel import cards, render, sessions
-from fluxer_panel import purge as purge_module
-from fluxer_panel.config import Config
-from fluxer_panel.db import Database
-from fluxer_panel.dm_backoff import DmBackoff
-from fluxer_panel.logs import FIELDS_ATTR
-from fluxer_panel.pacer import ChannelPacer
-from fluxer_panel.purge import PurgeResult, purge, purge_loop, run_purge, write_status
-from fluxer_panel.session_post import SessionPost
-from fluxer_panel.sessions import Session
+from lamppost_fluxer import cards, render, sessions
+from lamppost_fluxer import purge as purge_module
+from lamppost_fluxer.config import Config
+from lamppost_fluxer.db import Database
+from lamppost_fluxer.dm_backoff import DmBackoff
+from lamppost_fluxer.logs import FIELDS_ATTR
+from lamppost_fluxer.pacer import ChannelPacer
+from lamppost_fluxer.purge import PurgeResult, purge, purge_loop, run_purge, write_status
+from lamppost_fluxer.session_post import SessionPost
+from lamppost_fluxer.sessions import Session
 from tests.fakes import FakeFluxerState, make_rest_app, wait_until
 
 NOW = 2_000_000_000
@@ -314,7 +314,7 @@ async def test_successful_run_logs_purge_done_with_count_and_duration(
         _play_now(conn, card, state="expired", created_at=REQ_CUT - 1, message_id="5001")
 
     await db.run(seed)
-    caplog.set_level(logging.INFO, logger="fluxer_panel.purge")
+    caplog.set_level(logging.INFO, logger="lamppost_fluxer.purge")
 
     await _run(db, status, NOW)
 
@@ -334,8 +334,8 @@ async def test_failed_status_write_keeps_the_previous_file_and_never_raises(
     def failing_replace(src: object, dst: object) -> None:
         raise OSError("simulated disk failure")
 
-    monkeypatch.setattr("fluxer_panel.fsutil.os.replace", failing_replace)
-    caplog.set_level(logging.ERROR, logger="fluxer_panel.purge")
+    monkeypatch.setattr("lamppost_fluxer.fsutil.os.replace", failing_replace)
+    caplog.set_level(logging.ERROR, logger="lamppost_fluxer.purge")
 
     result = await _run(db, status, NOW + 60)
 
@@ -354,7 +354,7 @@ async def test_failing_purge_rolls_back_and_keeps_the_previous_success(
     await db.run(lambda conn: _rsvps(conn, _session(conn, _card(conn), closed_at=CUT - 1), "1001", "1002"))
     await db.run(lambda conn: _request(conn, _card(conn), status="open", created_at=REQ_CUT - 1))
     await db.run(lambda conn: conn.execute(FAIL_TRIGGER))
-    caplog.set_level(logging.ERROR, logger="fluxer_panel.purge")
+    caplog.set_level(logging.ERROR, logger="lamppost_fluxer.purge")
 
     result = await _run(db, status, NOW)
 
@@ -419,7 +419,7 @@ async def test_purge_loop_survives_an_iteration_that_raises(db: Database, status
         return await original(database, status_path, now, **kwargs)
 
     monkeypatch.setattr(purge_module, "run_purge", first_call_raises)
-    caplog.set_level(logging.ERROR, logger="fluxer_panel.purge")
+    caplog.set_level(logging.ERROR, logger="lamppost_fluxer.purge")
     clock = itertools.count(NOW)
     task = asyncio.create_task(purge_loop(db, status, interval=0.05, clock=lambda: next(clock)))
     try:
@@ -511,7 +511,7 @@ async def test_a_failed_scrub_is_logged_and_the_rows_are_deleted_anyway(
         return session_id
 
     session_id = await db.run(seed)
-    caplog.set_level(logging.WARNING, logger="fluxer_panel.purge")
+    caplog.set_level(logging.WARNING, logger="lamppost_fluxer.purge")
 
     result = await _purge(db, NOW, scrub=_Scrubber(db, fail=failure))
 
@@ -556,7 +556,7 @@ async def test_a_cancel_raised_by_a_scrub_propagates_and_the_next_session_is_not
 
     first, second = await db.run(seed)
     scrub = _Scrubber(db, fail=asyncio.CancelledError())
-    caplog.set_level(logging.WARNING, logger="fluxer_panel.purge")
+    caplog.set_level(logging.WARNING, logger="lamppost_fluxer.purge")
 
     with pytest.raises(asyncio.CancelledError):
         await _purge(db, NOW, scrub=scrub)
@@ -578,7 +578,7 @@ async def test_a_task_cancelled_during_a_scrub_ends_run_purge_without_deleting_o
         in_scrub.set()
         await never_released.wait()                # blocks until the task is cancelled
 
-    caplog.set_level(logging.WARNING, logger="fluxer_panel.purge")
+    caplog.set_level(logging.WARNING, logger="lamppost_fluxer.purge")
     task = asyncio.create_task(run_purge(db, status, NOW, scrub=blocking_scrub))
     await asyncio.wait_for(in_scrub.wait(), 5)     # the scrub is running; the cancel lands inside it
     task.cancel()
@@ -835,7 +835,7 @@ async def test_run_purge_status_file_counts_deleted_polls_and_the_log_count_incl
         _poll(conn, _card(conn), state="closed", created_at=CUT - 2 * DAY, closed_at=CUT - 1)
 
     await db.run(seed)
-    caplog.set_level(logging.INFO, logger="fluxer_panel.purge")
+    caplog.set_level(logging.INFO, logger="lamppost_fluxer.purge")
 
     await _run(db, status, NOW)
 
@@ -892,7 +892,7 @@ async def test_any_status_write_failure_is_logged_and_survived(db: Database, sta
         raise RuntimeError("not an OSError")
 
     monkeypatch.setattr(purge_module, "write_status", broken_write)
-    caplog.set_level(logging.ERROR, logger="fluxer_panel.purge")
+    caplog.set_level(logging.ERROR, logger="lamppost_fluxer.purge")
 
     assert await _run(db, status, NOW) == PurgeResult(sessions=0, rsvps=0, requests=0, play_now=0)
     assert any(r.getMessage() == "purge_status_write_failed" for r in caplog.records)

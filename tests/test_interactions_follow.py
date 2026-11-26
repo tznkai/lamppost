@@ -18,15 +18,15 @@ import pytest
 from fluxer_client import events
 from fluxer_client.rest import FluxerREST
 from fluxer_client.roles import RoleCache
-from fluxer_panel import cards, play_now, render, subscriptions, text
-from fluxer_panel.card_commands import CardLocks
-from fluxer_panel.config import Config
-from fluxer_panel.db import Database
-from fluxer_panel.games import BotIdentity, GamesGuild
-from fluxer_panel.interactions import Interactions
-from fluxer_panel.pacer import ChannelPacer
-from fluxer_panel.presses import FOLLOW_EMOJI, Action, Press, Presses, Surface
-from fluxer_panel.seeding import Seeder
+from lamppost_fluxer import cards, play_now, render, subscriptions, text
+from lamppost_fluxer.card_commands import CardLocks
+from lamppost_fluxer.config import Config
+from lamppost_fluxer.db import Database
+from lamppost_fluxer.games import BotIdentity, GamesGuild
+from lamppost_fluxer.interactions import Interactions
+from lamppost_fluxer.pacer import ChannelPacer
+from lamppost_fluxer.presses import FOLLOW_EMOJI, Action, Press, Presses, Surface
+from lamppost_fluxer.seeding import Seeder
 from tests.fakes import FakeFluxerState, Override, Recorded, make_rest_app
 
 TOKEN = "SENTINEL-TOKEN-interactions-follow"
@@ -182,7 +182,7 @@ def dm_channel_texts(state: FakeFluxerState, user: str) -> list[str]:
 
 
 def panel_records(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
-    return [record for record in caplog.records if record.name.startswith("fluxer_panel")]
+    return [record for record in caplog.records if record.name.startswith("lamppost_fluxer")]
 
 
 def jump_to_games_card() -> str:
@@ -206,7 +206,7 @@ async def test_press_with_the_role_removes_it_and_says_stopped(harness) -> None:
 
 
 async def test_the_role_call_carries_the_audit_reason_and_no_user_id_is_logged(harness, caplog) -> None:
-    caplog.set_level(logging.INFO, logger="fluxer_panel")
+    caplog.set_level(logging.INFO, logger="lamppost_fluxer")
     h = await harness()
     await h.presses.on_reaction(follow_press())
     [put] = [r for r in h.state.requests if r.method == "PUT" and r.path == ROLE_PATH]

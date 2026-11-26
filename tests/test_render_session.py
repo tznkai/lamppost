@@ -10,10 +10,10 @@ from typing import Any
 
 import pytest
 
-from fluxer_panel import render, text
-from fluxer_panel.cards import Address, ChannelLink, Location
-from fluxer_panel.rsvp import Counts
-from fluxer_panel.sessions import Session
+from lamppost_fluxer import render, text
+from lamppost_fluxer.cards import Address, ChannelLink, Location
+from lamppost_fluxer.rsvp import Counts
+from lamppost_fluxer.sessions import Session
 from tests.test_render import fields_of, make_card
 
 URL = "https://fluxer.invalid"

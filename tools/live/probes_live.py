@@ -23,8 +23,8 @@ from _live import (
     require_vars,
     use_redactor,
 )
-from fluxer_panel.sources.base import ProbeFailed, ProbeResult
-from fluxer_panel.sources.registry import PROBES
+from lamppost_fluxer.sources.base import ProbeFailed, ProbeResult
+from lamppost_fluxer.sources.registry import PROBES
 
 PROBE_TIMEOUT = 3.0   # seconds, the same default as PROBE_TIMEOUT_SECONDS in the bot
 PORT = re.compile(r"[0-9]{1,5}")

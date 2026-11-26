@@ -8,11 +8,11 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from fluxer_panel import render
-from fluxer_panel.cards import ChannelLink
-from fluxer_panel.polls import Poll, PollOption, PollView, Vote
-from fluxer_panel.rsvp import Counts
-from fluxer_panel.sessions import Session
+from lamppost_fluxer import render
+from lamppost_fluxer.cards import ChannelLink
+from lamppost_fluxer.polls import Poll, PollOption, PollView, Vote
+from lamppost_fluxer.rsvp import Counts
+from lamppost_fluxer.sessions import Session
 from tests.test_render import make_card
 
 URL = "https://fluxer.invalid"

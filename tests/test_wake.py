@@ -15,16 +15,16 @@ import aiohttp
 import pytest
 
 from fluxer_client.rest import FluxerREST
-from fluxer_panel import cards, notify, render, wake_requests
-from fluxer_panel.card_commands import CardLocks
-from fluxer_panel.cards import ManagerRef
-from fluxer_panel.config import Config
-from fluxer_panel.db import Database
-from fluxer_panel.logs import FIELDS_ATTR
-from fluxer_panel.resolver import CardStatus, StatusKind
-from fluxer_panel.sources import pterodactyl
-from fluxer_panel.sources.registry import Sources
-from fluxer_panel.wake import WakeRequests
+from lamppost_fluxer import cards, notify, render, wake_requests
+from lamppost_fluxer.card_commands import CardLocks
+from lamppost_fluxer.cards import ManagerRef
+from lamppost_fluxer.config import Config
+from lamppost_fluxer.db import Database
+from lamppost_fluxer.logs import FIELDS_ATTR
+from lamppost_fluxer.resolver import CardStatus, StatusKind
+from lamppost_fluxer.sources import pterodactyl
+from lamppost_fluxer.sources.registry import Sources
+from lamppost_fluxer.wake import WakeRequests
 from tests.fakes import FakeFluxerState, Override, Recorded, make_rest_app
 
 TOKEN = "SENTINEL-TOKEN-wake"
@@ -350,7 +350,7 @@ async def test_a_press_logs_the_card_and_outcome_but_no_user_id(db: Database, ha
 
     await harness.wake().press(card, ALICE)
 
-    records = [r for r in caplog.records if r.name.startswith("fluxer_panel")]
+    records = [r for r in caplog.records if r.name.startswith("lamppost_fluxer")]
     [press] = [r for r in records if r.getMessage() == "wake_press"]
     assert getattr(press, FIELDS_ATTR) == {"card_id": card, "outcome": "opened"}
     assert ALICE not in " ".join(r.getMessage() + repr(getattr(r, FIELDS_ATTR, {})) for r in records)

@@ -8,7 +8,7 @@ This project holds two Python packages under `src/`:
 
 - `fluxer_client`: a panel-agnostic Fluxer client with REST, gateway, role cache
   and snowflake id helpers.
-- `fluxer_panel`: the activity panel bot built on `fluxer_client`.
+- `lamppost_fluxer`: the activity panel bot built on `fluxer_client`.
 
 Configuration comes from environment variables. See `.env.example` for the names. The code
 never loads `.env`; the operator sources it in the shell.
@@ -128,8 +128,8 @@ bot never reads them. `.env.example` lists them all.
 
 ## Commands
 
-- `python -m fluxer_panel run` (the default) connects to Fluxer and runs the bot.
-- `python -m fluxer_panel purge` runs one retention purge, writes the status file and exits.
+- `python -m lamppost_fluxer run` (the default) connects to Fluxer and runs the bot.
+- `python -m lamppost_fluxer purge` runs one retention purge, writes the status file and exits.
   It needs the same configuration as the bot (`FLUXER_TOKEN`, the instance URL and
   `ADMIN_USER_IDS` are all required), but it never connects to Fluxer. It exits 0 when the
   purge succeeded, 1 when it failed (the log has `purge_failed`), 2 on a configuration error
@@ -583,7 +583,7 @@ Every reply names the field and the rule, never the value you sent. Replies use 
 
 ## Adding a host manager or probe
 
-Plugins are modules in `src/fluxer_panel/sources/`.
+Plugins are modules in `src/lamppost_fluxer/sources/`.
 
 1. Write a module that implements a protocol from `sources/base.py`: `HostManager` (`kind`,
    `validate_ref`, `power_state`, `next_power_action`) or `Probe` (`kind`, `probe`).

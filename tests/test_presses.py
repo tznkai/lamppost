@@ -19,12 +19,12 @@ import pytest
 
 from fluxer_client import events
 from fluxer_client.rest import FluxerREST, encode_emoji
-from fluxer_panel import board, cards, interaction_settings, play_now, polls, subscriptions, text
-from fluxer_panel.config import Config
-from fluxer_panel.db import Database
-from fluxer_panel.games import BotIdentity, GamesGuild
-from fluxer_panel.pacer import ChannelPacer
-from fluxer_panel.presses import (
+from lamppost_fluxer import board, cards, interaction_settings, play_now, polls, subscriptions, text
+from lamppost_fluxer.config import Config
+from lamppost_fluxer.db import Database
+from lamppost_fluxer.games import BotIdentity, GamesGuild
+from lamppost_fluxer.pacer import ChannelPacer
+from lamppost_fluxer.presses import (
     FOLLOW_EMOJI, PLAY_NOW_EMOJI, POLL_EMOJI, RUNOFF_EMOJI, SESSION_EMOJI, WAKE_EMOJI, Action, Press, Presses, Surface)
 from tests.fakes import FakeFluxerState, Override, make_rest_app
 
@@ -266,7 +266,7 @@ def dm_texts(state: FakeFluxerState, user: str) -> list[str]:
 
 
 def panel_records(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
-    return [record for record in caplog.records if record.name.startswith("fluxer_panel")]
+    return [record for record in caplog.records if record.name.startswith("lamppost_fluxer")]
 
 
 # Press shapes ------------------------------------------------------------------------------------------
@@ -340,7 +340,7 @@ async def test_me_too_on_a_play_now_post_goes_to_the_handler_for_adds_and_remove
 @pytest.mark.parametrize("name", [SESSION_EMOJI, SESSION_EMOJI + "\ufe0f", RUNOFF_EMOJI, RUNOFF_EMOJI + "\ufe0f"])
 async def test_schedule_and_runoff_on_a_poll_message_reach_the_handler_and_are_not_presses(
         harness, caplog, name: str) -> None:
-    caplog.set_level(logging.INFO, logger="fluxer_panel")
+    caplog.set_level(logging.INFO, logger="lamppost_fluxer")
     h = await harness()
     poll_id = await h.db.run(store_poll)
     await h.presses.on_reaction(reaction_add(channel=POLL_CHANNEL, message=POLL_MSG, name=name))
@@ -394,7 +394,7 @@ async def test_a_handled_press_removes_the_reaction_after_the_handler(harness) -
 
 
 async def test_a_failing_handler_logs_dms_the_presser_and_still_removes(harness, caplog) -> None:
-    caplog.set_level(logging.INFO, logger="fluxer_panel")
+    caplog.set_level(logging.INFO, logger="lamppost_fluxer")
     h = await harness()
     h.handler.fail = True
     await h.presses.on_reaction(reaction_add())
@@ -460,7 +460,7 @@ async def test_a_paused_copy_is_ignored(harness) -> None:
 # Rate limits -------------------------------------------------------------------------------------------
 
 async def test_the_same_press_within_the_user_window_is_absorbed_but_still_removed(harness, caplog) -> None:
-    caplog.set_level(logging.INFO, logger="fluxer_panel")
+    caplog.set_level(logging.INFO, logger="lamppost_fluxer")
     h = await harness()
     h.clock.now = 0
     await h.presses.on_reaction(reaction_add())
@@ -503,7 +503,7 @@ async def test_the_same_press_is_handled_again_after_the_user_window(harness) ->
 
 
 async def test_presses_beyond_the_card_burst_are_absorbed_silently(harness, caplog) -> None:
-    caplog.set_level(logging.INFO, logger="fluxer_panel")
+    caplog.set_level(logging.INFO, logger="lamppost_fluxer")
     h = await harness(PRESS_CARD_BURST="3")
     for user in (PRESSER, PRESSER_2, PRESSER_3, PRESSER_4):
         await h.presses.on_reaction(reaction_add(user=user))
@@ -540,7 +540,7 @@ async def test_a_card_with_no_presses_left_in_its_window_leaves_the_card_map(har
 # Degraded channels -------------------------------------------------------------------------------------
 
 async def test_a_403_on_removal_degrades_the_channel_and_dms_each_admin_once(harness, caplog) -> None:
-    caplog.set_level(logging.INFO, logger="fluxer_panel")
+    caplog.set_level(logging.INFO, logger="lamppost_fluxer")
     h = await harness()
     forbid_removals(h.state, GAMES, CARD_MSG, WAKE_EMOJI, PRESSER)
     await h.presses.on_reaction(reaction_add())
@@ -595,7 +595,7 @@ async def test_a_failed_retry_stays_degraded_with_no_dm_and_no_second_try_that_d
 async def test_two_presses_in_flight_that_both_get_403_dm_each_admin_once_and_log_once(harness, caplog) -> None:
     """The gateway runs dispatches concurrently, so two presses in one channel can both be refused before either marks
     the channel degraded. The barrier holds both removals until both are in flight."""
-    caplog.set_level(logging.INFO, logger="fluxer_panel")
+    caplog.set_level(logging.INFO, logger="lamppost_fluxer")
     h = await harness(pacer=BarrierPacer(parties=2))
     forbid_removals(h.state, GAMES, CARD_MSG, WAKE_EMOJI, PRESSER)
     forbid_removals(h.state, GAMES, SECOND_MSG, WAKE_EMOJI, PRESSER_2)
@@ -609,7 +609,7 @@ async def test_two_presses_in_flight_that_both_get_403_dm_each_admin_once_and_lo
 
 
 async def test_a_404_on_a_retry_is_inconclusive_and_does_not_spend_the_day(harness, caplog) -> None:
-    caplog.set_level(logging.INFO, logger="fluxer_panel")
+    caplog.set_level(logging.INFO, logger="lamppost_fluxer")
     h = await harness()
     await h.db.run(lambda c: interaction_settings.mark_degraded(c, GAMES, 0))
     not_found_removals(h.state, GAMES, CARD_MSG, WAKE_EMOJI, PRESSER)
@@ -633,7 +633,7 @@ async def test_a_404_on_a_retry_is_inconclusive_and_does_not_spend_the_day(harne
 # Logs --------------------------------------------------------------------------------------------------
 
 async def test_press_logs_carry_the_action_but_no_user_id_unless_absorbed(harness, caplog) -> None:
-    caplog.set_level(logging.INFO, logger="fluxer_panel")
+    caplog.set_level(logging.INFO, logger="lamppost_fluxer")
     h = await harness()
     await h.presses.on_reaction(reaction_add())
     [press] = [r for r in panel_records(caplog) if r.getMessage() == "press"]
@@ -645,7 +645,7 @@ async def test_press_logs_carry_the_action_but_no_user_id_unless_absorbed(harnes
 
 
 async def test_no_press_log_carries_emoji_text_or_content(harness, caplog) -> None:
-    caplog.set_level(logging.INFO, logger="fluxer_panel")
+    caplog.set_level(logging.INFO, logger="lamppost_fluxer")
     h = await harness()
     h.handler.fail = True
     await h.presses.on_reaction(reaction_add(name=WAKE_EMOJI))

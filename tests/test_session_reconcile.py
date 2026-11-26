@@ -19,18 +19,18 @@ import pytest
 
 from fluxer_client.rest import FluxerREST, ReactionUsersPage
 from fluxer_client.roles import RoleCache
-from fluxer_panel import cards, rsvp, sessions, text
-from fluxer_panel.card_commands import CardLocks
-from fluxer_panel.config import Config
-from fluxer_panel.db import Database
-from fluxer_panel.games import BotIdentity, GamesGuild
-from fluxer_panel.interactions import MAX_REACTOR_PAGES, Interactions
-from fluxer_panel.logs import FIELDS_ATTR
-from fluxer_panel.pacer import ChannelPacer
-from fluxer_panel.poller import Poller
-from fluxer_panel.seeding import Seeder
-from fluxer_panel.session_post import SessionPost
-from fluxer_panel.sources.registry import Sources
+from lamppost_fluxer import cards, rsvp, sessions, text
+from lamppost_fluxer.card_commands import CardLocks
+from lamppost_fluxer.config import Config
+from lamppost_fluxer.db import Database
+from lamppost_fluxer.games import BotIdentity, GamesGuild
+from lamppost_fluxer.interactions import MAX_REACTOR_PAGES, Interactions
+from lamppost_fluxer.logs import FIELDS_ATTR
+from lamppost_fluxer.pacer import ChannelPacer
+from lamppost_fluxer.poller import Poller
+from lamppost_fluxer.seeding import Seeder
+from lamppost_fluxer.session_post import SessionPost
+from lamppost_fluxer.sources.registry import Sources
 from tests.fakes import FakeFluxerState, Override, Recorded, make_rest_app
 
 TOKEN = "SENTINEL-TOKEN-session-reconcile"
@@ -263,7 +263,7 @@ async def test_a_failed_reactor_read_leaves_the_rows_untouched_and_skips_the_ses
     world.state.overrides[f"GET {REACTORS_PATH}/{rsvp.MAYBE_EMOJI}/users"] = Override(
         500, b'{"code": "X", "message": "boom"}')
     before = await rows(world)
-    caplog.set_level(logging.DEBUG, logger="fluxer_panel.interactions")
+    caplog.set_level(logging.DEBUG, logger="lamppost_fluxer.interactions")
     await world.interactions.reconcile_sessions()
     assert await rows(world) == before
     assert patches(world) == []
@@ -297,7 +297,7 @@ async def test_a_reconcile_that_promotes_a_waiting_user_dms_them_once(world: Wor
 
 async def test_the_reconcile_logs_each_session_as_changed_or_unchanged(world: World,
                                                                         caplog: pytest.LogCaptureFixture) -> None:
-    caplog.set_level(logging.DEBUG, logger="fluxer_panel.interactions")
+    caplog.set_level(logging.DEBUG, logger="lamppost_fluxer.interactions")
     set_reactors(world, going=[PROPOSER])
     await world.interactions.reconcile_sessions()
     await world.interactions.reconcile_sessions()
@@ -369,7 +369,7 @@ async def test_a_malformed_reactor_page_skips_only_its_own_session(world: World,
     await add_rows(world, [(GAMMA, "maybe")])
     before = await rows(world)
     script_reactors(world, lambda n: ReactionUsersPage(users=[item], has_more=False, next_after=None))
-    caplog.set_level(logging.DEBUG, logger="fluxer_panel.interactions")
+    caplog.set_level(logging.DEBUG, logger="lamppost_fluxer.interactions")
     await world.interactions.reconcile_sessions()
     assert await rows(world) == before
     assert event_fields(caplog, "session_reconcile_skipped") == [
@@ -396,7 +396,7 @@ async def test_a_session_that_raises_does_not_stop_the_next_session(world: World
         return real(conn, session, actual, now, via=via, kept=kept)
 
     monkeypatch.setattr(sessions, "reconcile_presence", failing_for_the_first)
-    caplog.set_level(logging.DEBUG, logger="fluxer_panel.interactions")
+    caplog.set_level(logging.DEBUG, logger="lamppost_fluxer.interactions")
     await world.interactions.reconcile_sessions()
     assert await rows(world) == before
     assert event_fields(caplog, "session_reconcile_failed") == [
@@ -416,7 +416,7 @@ async def test_a_stalled_reactor_list_leaves_the_rows_untouched(world: World, ca
     set_reactors(world, going=[ALPHA])
     script_reactors(world, make_page)
     before = await rows(world)
-    caplog.set_level(logging.DEBUG, logger="fluxer_panel.interactions")
+    caplog.set_level(logging.DEBUG, logger="lamppost_fluxer.interactions")
     await world.interactions.reconcile_sessions()
     assert await rows(world) == before
     assert patches(world) == []
@@ -433,7 +433,7 @@ async def test_a_reactor_list_past_the_page_cap_leaves_the_rows_untouched(world:
     calls = script_reactors(world, lambda n: ReactionUsersPage(
         users=[{"id": f"7{n:03d}"}], has_more=True, next_after=f"7{n:03d}"))
     before = await rows(world)
-    caplog.set_level(logging.DEBUG, logger="fluxer_panel.interactions")
+    caplog.set_level(logging.DEBUG, logger="lamppost_fluxer.interactions")
     await world.interactions.reconcile_sessions()
     assert len(calls) == MAX_REACTOR_PAGES
     assert await rows(world) == before

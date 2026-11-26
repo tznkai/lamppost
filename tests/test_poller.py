@@ -26,7 +26,7 @@ from fluxer_client.events import MessageCreate, MessageDelete
 from fluxer_client.gateway import Gateway
 from fluxer_client.rest import FluxerREST
 from fluxer_client.roles import RoleCache
-from fluxer_panel import (
+from lamppost_fluxer import (
     admin,
     board,
     cards,
@@ -39,31 +39,31 @@ from fluxer_panel import (
     text,
     wake_requests,
 )
-from fluxer_panel.bot import Bot
-from fluxer_panel.card_commands import CardContext, CardLocks
-from fluxer_panel.config import Config
-from fluxer_panel.db import Database
-from fluxer_panel.dm_backoff import DmBackoff
-from fluxer_panel.dm_router import NonAdminLimiter
-from fluxer_panel.games import BotIdentity, GamesGuild
-from fluxer_panel.interactions import Interactions
-from fluxer_panel.logs import FIELDS_ATTR, setup_logging
-from fluxer_panel.pacer import ChannelPacer
-from fluxer_panel.poll_close import PollCloser
-from fluxer_panel.poll_jobs import PollJobs
-from fluxer_panel.poll_post import PollPost
-from fluxer_panel import poller as poller_module
-from fluxer_panel.poller import _DELETED_CAP, Poller
-from fluxer_panel.presses import WAKE_EMOJI, Presses
-from fluxer_panel.resolver import StatusKind
-from fluxer_panel.seeding import Seeder
-from fluxer_panel.session_flow import SessionFlow
-from fluxer_panel.session_jobs import SessionJobs
-from fluxer_panel.session_post import SessionPost
-from fluxer_panel.sources.base import PlayerCounts, ProbeDetails, ProbeFailed, ProbeResult
-from fluxer_panel.sources.pterodactyl import PterodactylManager
-from fluxer_panel.sources.registry import Sources
-from fluxer_panel.wake import WakeRequests
+from lamppost_fluxer.bot import Bot
+from lamppost_fluxer.card_commands import CardContext, CardLocks
+from lamppost_fluxer.config import Config
+from lamppost_fluxer.db import Database
+from lamppost_fluxer.dm_backoff import DmBackoff
+from lamppost_fluxer.dm_router import NonAdminLimiter
+from lamppost_fluxer.games import BotIdentity, GamesGuild
+from lamppost_fluxer.interactions import Interactions
+from lamppost_fluxer.logs import FIELDS_ATTR, setup_logging
+from lamppost_fluxer.pacer import ChannelPacer
+from lamppost_fluxer.poll_close import PollCloser
+from lamppost_fluxer.poll_jobs import PollJobs
+from lamppost_fluxer.poll_post import PollPost
+from lamppost_fluxer import poller as poller_module
+from lamppost_fluxer.poller import _DELETED_CAP, Poller
+from lamppost_fluxer.presses import WAKE_EMOJI, Presses
+from lamppost_fluxer.resolver import StatusKind
+from lamppost_fluxer.seeding import Seeder
+from lamppost_fluxer.session_flow import SessionFlow
+from lamppost_fluxer.session_jobs import SessionJobs
+from lamppost_fluxer.session_post import SessionPost
+from lamppost_fluxer.sources.base import PlayerCounts, ProbeDetails, ProbeFailed, ProbeResult
+from lamppost_fluxer.sources.pterodactyl import PterodactylManager
+from lamppost_fluxer.sources.registry import Sources
+from lamppost_fluxer.wake import WakeRequests
 from tests.fake_ptero import FakePanelState, FakeServer, Scripted, make_panel_app
 from tests.fake_ptero import schedule as panel_schedule
 from tests.fake_ptero import task as panel_task
@@ -398,7 +398,7 @@ async def test_a_changed_rendering_produces_exactly_one_edit_without_a_content_k
 
 async def test_an_edit_that_returns_404_posts_a_new_message_and_stores_its_id(
         world: World, poller: Poller, db: Database, caplog: pytest.LogCaptureFixture):
-    caplog.set_level(logging.INFO, logger="fluxer_panel.poller")
+    caplog.set_level(logging.INFO, logger="lamppost_fluxer.poller")
     card_id = await seed(db, "alpha", title="Alpha")
     await poller.tick()
     world.fluxer.deleted.add((GAMES, "5001"))
@@ -417,7 +417,7 @@ async def test_an_edit_that_returns_404_posts_a_new_message_and_stores_its_id(
 @pytest.mark.parametrize("status", [500, 403], ids=["server-error", "forbidden"])
 async def test_an_edit_that_fails_for_another_reason_keeps_the_message_and_posts_nothing(
         world: World, poller: Poller, db: Database, caplog: pytest.LogCaptureFixture, status: int):
-    caplog.set_level(logging.WARNING, logger="fluxer_panel.poller")
+    caplog.set_level(logging.WARNING, logger="lamppost_fluxer.poller")
     card_id = await seed(db, "alpha", title="Alpha")
     await poller.tick()
     await set_title(db, card_id, "Beta")
@@ -468,7 +468,7 @@ async def test_reconcile_keeps_a_message_that_still_exists(world: World, poller:
 
 async def test_reconcile_leaves_the_message_alone_when_the_lookup_fails_for_another_reason(
         world: World, poller: Poller, db: Database, caplog: pytest.LogCaptureFixture):
-    caplog.set_level(logging.WARNING, logger="fluxer_panel.poller")
+    caplog.set_level(logging.WARNING, logger="lamppost_fluxer.poller")
     card_id = await seed(db, "alpha")
     await poller.tick()
     world.fluxer.overrides[f"GET {POSTED}"] = Override(500, b'{"code": "X", "message": "no"}')
@@ -485,7 +485,7 @@ async def test_reconcile_leaves_the_message_alone_when_the_lookup_fails_for_anot
 
 async def test_a_transport_error_on_one_lookup_does_not_stop_the_reconcile_of_later_cards(
         world: World, poller: Poller, db: Database, caplog: pytest.LogCaptureFixture):
-    caplog.set_level(logging.WARNING, logger="fluxer_panel.poller")
+    caplog.set_level(logging.WARNING, logger="lamppost_fluxer.poller")
     first = await seed(db, "alpha")
     second = await seed(db, "beta")
     await db.run(lambda c: cards.set_message(c, first, GAMES, "5101", "0" * 64))
@@ -678,7 +678,7 @@ async def test_a_late_delete_of_a_replaced_message_clears_nothing_and_kicks_noth
 
 async def test_a_failing_card_does_not_stop_the_other_cards(
         world: World, poller: Poller, db: Database, caplog: pytest.LogCaptureFixture):
-    caplog.set_level(logging.WARNING, logger="fluxer_panel.poller")
+    caplog.set_level(logging.WARNING, logger="lamppost_fluxer.poller")
     failing = await seed(db, "alpha", probe=cards.ProbeRef("boom", HOST, PORT))
     other = await seed(db, "beta")
 
@@ -693,7 +693,7 @@ async def test_a_failing_card_does_not_stop_the_other_cards(
 
 async def test_a_failed_tick_is_logged_and_the_loop_keeps_running(
         world: World, poller: Poller, db: Database, caplog: pytest.LogCaptureFixture):
-    caplog.set_level(logging.ERROR, logger="fluxer_panel.poller")
+    caplog.set_level(logging.ERROR, logger="lamppost_fluxer.poller")
     await seed(db, "alpha")
     # A real database failure: the card's runtime table is unreadable, so every tick's card load raises.
     await db.run(lambda c: c.execute("ALTER TABLE card_runtime RENAME TO card_runtime_away"))
@@ -866,7 +866,7 @@ async def test_an_unconfigured_manager_kind_shows_unknown_without_a_panel_reques
 
 async def test_an_unknown_probe_kind_reads_as_a_failed_probe(
         world: World, poller: Poller, db: Database, caplog: pytest.LogCaptureFixture):
-    caplog.set_level(logging.WARNING, logger="fluxer_panel.poller")
+    caplog.set_level(logging.WARNING, logger="lamppost_fluxer.poller")
     await seed(db, "alpha", probe=cards.ProbeRef("nope", HOST, PORT))
 
     await poller.tick()
@@ -942,7 +942,7 @@ async def test_the_alert_flag_is_saved_before_the_dm_is_sent(world: World, polle
 
 async def test_one_admin_dm_failure_does_not_stop_the_other_alert(
         world: World, poller: Poller, db: Database, caplog: pytest.LogCaptureFixture):
-    caplog.set_level(logging.WARNING, logger="fluxer_panel.poller")
+    caplog.set_level(logging.WARNING, logger="lamppost_fluxer.poller")
     await _failing_running_card(world, db)
     world.fluxer.overrides[f"POST {FIRST_DM}"] = Override(500, b'{"code": "X", "message": "no"}')
     for now in (0, 600):
@@ -1002,7 +1002,7 @@ def _admin_message(content: str) -> MessageCreate:
 
 async def test_a_missing_games_channel_is_logged_once_and_nothing_is_posted(
         world: World, db: Database, caplog: pytest.LogCaptureFixture):
-    caplog.set_level(logging.WARNING, logger="fluxer_panel.poller")
+    caplog.set_level(logging.WARNING, logger="lamppost_fluxer.poller")
     await seed(db, "alpha")
     poller = world.make_poller(config=config_for(GAMES_CHANNEL_ID=""))
 
@@ -1171,7 +1171,7 @@ async def test_an_unverified_voice_is_never_checked(world: World, poller: Poller
 
 async def test_a_failed_voice_check_is_logged_and_the_card_still_posts(
         world: World, poller: Poller, db: Database, caplog: pytest.LogCaptureFixture):
-    caplog.set_level(logging.WARNING, logger="fluxer_panel.poller")
+    caplog.set_level(logging.WARNING, logger="lamppost_fluxer.poller")
     card_id = await seed(db, "alpha", voice=cards.ChannelLink(GUILD, VOICE, "Old", True))
     world.fluxer.overrides[f"GET /api/v1/channels/{VOICE}"] = Override(500, b'{"code": "X", "message": "no"}')
 
@@ -1262,7 +1262,7 @@ async def test_an_unverified_text_channel_is_never_checked(world: World, poller:
 
 async def test_a_failed_text_channel_check_is_logged_by_card_and_reason_and_the_card_still_posts(
         world: World, poller: Poller, db: Database, caplog: pytest.LogCaptureFixture):
-    caplog.set_level(logging.WARNING, logger="fluxer_panel.poller")
+    caplog.set_level(logging.WARNING, logger="lamppost_fluxer.poller")
     card_id = await seed(db, "alpha", text_channel=(1, cards.ChannelLink(GUILD, TEXT, "Old", True)))
     world.fluxer.overrides[f"GET /api/v1/channels/{TEXT}"] = Override(500, b'{"code": "X", "message": "no"}')
 
@@ -1417,7 +1417,7 @@ async def test_a_copy_deleted_while_its_edit_is_in_flight_is_not_written_back(
 
 async def test_a_copy_gone_when_edited_is_posted_again_and_its_new_id_is_stored(
         world: World, poller: Poller, db: Database, caplog: pytest.LogCaptureFixture):
-    caplog.set_level(logging.INFO, logger="fluxer_panel.poller")
+    caplog.set_level(logging.INFO, logger="lamppost_fluxer.poller")
     card_id = await seed(db, "alpha", title="Alpha")
     await subscribe(db, card_id, SUB)
     await poller.tick()
@@ -1508,7 +1508,7 @@ async def test_a_resumed_copy_is_posted_on_the_next_tick(world: World, poller: P
 
 async def test_a_failed_copy_post_is_logged_by_ids_and_type_and_retried_on_the_next_tick(
         world: World, poller: Poller, db: Database, caplog: pytest.LogCaptureFixture):
-    caplog.set_level(logging.WARNING, logger="fluxer_panel.poller")
+    caplog.set_level(logging.WARNING, logger="lamppost_fluxer.poller")
     card_id = await seed(db, "alpha")
     await subscribe(db, card_id, SUB)
     world.fluxer.overrides[f"POST {SUB_MESSAGES}"] = Override(500, b'{"code": "X", "message": "boom"}')
@@ -1540,7 +1540,7 @@ async def test_a_failing_copy_does_not_stop_the_card_or_the_other_copies(world: 
 
 async def test_a_failing_card_post_still_posts_its_copy_and_is_logged_by_ids_and_type(
         world: World, poller: Poller, db: Database, caplog: pytest.LogCaptureFixture):
-    caplog.set_level(logging.WARNING, logger="fluxer_panel.poller")
+    caplog.set_level(logging.WARNING, logger="lamppost_fluxer.poller")
     card_id = await seed(db, "alpha")
     await subscribe(db, card_id, SUB)
     world.fluxer.overrides[f"POST {GAMES_MESSAGES}"] = Override(500, b'{"code": "X", "message": "boom"}')
@@ -1610,7 +1610,7 @@ async def test_publishing_again_posts_every_active_copy_and_not_a_paused_one(
 
 async def test_startup_keeps_a_copy_whose_lookup_fails_with_a_server_error(
         world: World, poller: Poller, db: Database, caplog: pytest.LogCaptureFixture):
-    caplog.set_level(logging.WARNING, logger="fluxer_panel.poller")
+    caplog.set_level(logging.WARNING, logger="lamppost_fluxer.poller")
     card_id = await seed(db, "alpha")
     await subscribe(db, card_id, SUB)
     await db.run(lambda c: subscriptions.set_message(c, card_id, SUB, SUB_MESSAGE, "0" * 64))
@@ -1626,7 +1626,7 @@ async def test_startup_keeps_a_copy_whose_lookup_fails_with_a_server_error(
 
 async def test_startup_keeps_a_copy_whose_lookup_loses_its_connection(
         world: World, poller: Poller, db: Database, caplog: pytest.LogCaptureFixture):
-    caplog.set_level(logging.WARNING, logger="fluxer_panel.poller")
+    caplog.set_level(logging.WARNING, logger="lamppost_fluxer.poller")
     card_id = await seed(db, "alpha")
     await subscribe(db, card_id, SUB)
     await db.run(lambda c: subscriptions.set_message(c, card_id, SUB, SUB_MESSAGE, "0" * 64))
@@ -1703,7 +1703,7 @@ async def test_a_copy_refused_again_after_a_resume_alerts_the_admins_once_more(
 
 async def test_a_copy_whose_request_drops_is_logged_and_does_not_stop_the_other_copies(
         world: World, poller: Poller, db: Database, caplog: pytest.LogCaptureFixture):
-    caplog.set_level(logging.WARNING, logger="fluxer_panel.poller")
+    caplog.set_level(logging.WARNING, logger="lamppost_fluxer.poller")
     card_id = await seed(db, "alpha")
     await subscribe(db, card_id, SUB)
     await subscribe(db, card_id, SUB2)
@@ -2122,7 +2122,7 @@ async def test_a_failed_after_tick_step_still_runs_the_session_jobs_and_refreshe
 
 async def test_a_failing_session_job_run_does_not_replace_the_tick_error(
         world: World, poller: Poller, caplog: pytest.LogCaptureFixture) -> None:
-    caplog.set_level(logging.ERROR, logger="fluxer_panel.poller")
+    caplog.set_level(logging.ERROR, logger="lamppost_fluxer.poller")
     poller.set_session_jobs(StubJobs(due=None, run_error=ValueError("jobs failed")))
     poller.set_wake(FailingWake())
     with pytest.raises(RuntimeError, match="wake pass failed"):
@@ -2429,7 +2429,7 @@ async def test_a_tick_whose_card_pass_raises_still_runs_the_poll_jobs_and_refres
 
 async def test_a_failing_poll_job_run_does_not_replace_the_tick_error(
         world: World, poller: Poller, caplog: pytest.LogCaptureFixture) -> None:
-    caplog.set_level(logging.ERROR, logger="fluxer_panel.poller")
+    caplog.set_level(logging.ERROR, logger="lamppost_fluxer.poller")
     poller.set_poll_jobs(StubJobs(due=None, run_error=ValueError("jobs failed")))
     poller.set_wake(FailingWake())
     with pytest.raises(RuntimeError, match="wake pass failed"):

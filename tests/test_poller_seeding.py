@@ -17,15 +17,15 @@ import pytest
 
 from fluxer_client.rest import FluxerHTTPError
 from fluxer_client.roles import RoleCache
-from fluxer_panel import board, cards, interaction_settings, subscriptions
-from fluxer_panel.db import Database
-from fluxer_panel.games import BotIdentity, GamesGuild
-from fluxer_panel.logs import FIELDS_ATTR
-from fluxer_panel.pacer import ChannelPacer
-from fluxer_panel.poller import Poller
-from fluxer_panel.presses import FOLLOW_EMOJI, PLAY_NOW_EMOJI, POLL_EMOJI, SESSION_EMOJI, WAKE_EMOJI
-from fluxer_panel.seeding import Seeder
-from fluxer_panel.sources.registry import Sources
+from lamppost_fluxer import board, cards, interaction_settings, subscriptions
+from lamppost_fluxer.db import Database
+from lamppost_fluxer.games import BotIdentity, GamesGuild
+from lamppost_fluxer.logs import FIELDS_ATTR
+from lamppost_fluxer.pacer import ChannelPacer
+from lamppost_fluxer.poller import Poller
+from lamppost_fluxer.presses import FOLLOW_EMOJI, PLAY_NOW_EMOJI, POLL_EMOJI, SESSION_EMOJI, WAKE_EMOJI
+from lamppost_fluxer.seeding import Seeder
+from lamppost_fluxer.sources.registry import Sources
 from tests.fakes import FakeFluxerState, Override, make_rest_app
 from tests.test_card_commands import World, build
 

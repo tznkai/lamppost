@@ -10,8 +10,8 @@ from pathlib import Path
 
 import pytest
 
-import fluxer_panel.db as dbmod
-from fluxer_panel.db import Database
+import lamppost_fluxer.db as dbmod
+from lamppost_fluxer.db import Database
 
 
 async def test_fresh_database_reaches_the_latest_version(tmp_path: Path) -> None:

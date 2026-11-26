@@ -6,12 +6,12 @@
 Last verified: 2026-11-23
 
 Standalone project with two packages under `src/`: `fluxer_client` (a panel-agnostic Fluxer REST and
-gateway client) and `fluxer_panel` (the activity panel bot built on it). `README.md` has the
+gateway client) and `lamppost_fluxer` (the activity panel bot built on it). `README.md` has the
 user-facing description, the purge status file format and the "Exit 3" recovery steps.
 
 ## Purpose and boundary
 
-- `fluxer_client` never imports `fluxer_panel`. `fluxer_panel` imports only `fluxer_client`'s public modules.
+- `fluxer_client` never imports `lamppost_fluxer`. `lamppost_fluxer` imports only `fluxer_client`'s public modules.
 - No code here imports the source bot package (`tests/test_repo_hygiene.py` enforces both).
 
 ## Layout
@@ -19,7 +19,7 @@ user-facing description, the purge status file format and the "Exit 3" recovery 
 - `src/fluxer_client/`: `ids.py` (snowflake checks), `rest.py` (REST client), `gateway.py`, `events.py`
   (gateway dispatches to frozen dataclasses; unknown or malformed payloads give `None` and log the field name only),
   `roles.py`.
-- `src/fluxer_panel/`: `__main__.py` (`run|purge` entry point), `config.py`, `db.py` (single SQLite connection),
+- `src/lamppost_fluxer/`: `__main__.py` (`run|purge` entry point), `config.py`, `db.py` (single SQLite connection),
   `migrations/` (numbered SQL, see Database), `purge.py`, `admin.py`, `bot.py`, `logs.py`, `fsutil.py`. Sessions:
   `scope.py` (the scope a press or a row belongs to: home, or one local/both subscription; `resolve_scope` reads the
   mode again inside the caller's transaction), `scope_cleanup.py` (ends a scope and deletes its mirrors and rows, for a
@@ -50,7 +50,7 @@ user-facing description, the purge status file format and the "Exit 3" recovery 
   or expiry), `wake_requests.py` (the request store), `request_commands.py` (`!request list|clear`). `play_now.py` is
   the play-now store: one row per press, live until its expiry, then expired. The play-now send itself is
   `interactions.send_play_now`.
-- `src/fluxer_panel/sources/`: `base.py` (result types and the `HostManager`/`Probe` protocols), `registry.py`
+- `src/lamppost_fluxer/sources/`: `base.py` (result types and the `HostManager`/`Probe` protocols), `registry.py`
   (the kind-to-plugin map), `pterodactyl.py` (host manager), `minecraft.py` (Bedrock and Java probes), `a2s.py`
   (A2S probe), `_probe_util.py` (the shared guard and limits).
 - `tests/`: pytest suite. `tests/fakes.py` holds the fake REST and gateway servers. `tests/fake_ptero.py` and `tests/fake_probes.py` hold the Panel and probe fakes. `tests/test_review_refs.py`
@@ -67,7 +67,7 @@ user-facing description, the purge status file format and the "Exit 3" recovery 
 - Tests: `.venv/bin/python -m pytest -q -W error` (warnings are errors)
 - Lint: `.venv/bin/ruff check src tests tools`
 - Licensing: `.venv/bin/reuse --root . lint`
-- Run: `.venv/bin/python -m fluxer_panel [run|purge]` (`run` is the default). `purge` runs one retention purge,
+- Run: `.venv/bin/python -m lamppost_fluxer [run|purge]` (`run` is the default). `purge` runs one retention purge,
   writes the status file and exits without connecting to Fluxer.
 - CI runs exactly these three checks on every push and pull request.
 - Config comes from environment variables only (names in `config.py` and `.env.example`). The code never loads
@@ -103,7 +103,7 @@ user-facing description, the purge status file format and the "Exit 3" recovery 
 line. `tests/test_review_refs.py` checks every reference, so a code move or edit that shifts an anchor fails the test.
 Any change that moves referenced code must update `REVIEW.md` in the same change.
 
-## fluxer_panel rules
+## lamppost_fluxer rules
 
 - Exit codes: 0 clean stop (a signal, or a gateway that returns without error); 1 fatal runtime or gateway error
   (`FatalGatewayError` or any uncaught exception, including a failure to open the DB that is not a refusal); 2 config
@@ -389,7 +389,7 @@ Any change that moves referenced code must update `REVIEW.md` in the same change
 ## Reactions rules
 
 - `presses.py` is the only code that knows presses are reactions.
-- Every reaction REST call in `fluxer_panel` goes through `ChannelPacer.wait()`, so each channel's reaction calls share
+- Every reaction REST call in `lamppost_fluxer` goes through `ChannelPacer.wait()`, so each channel's reaction calls share
   one budget.
 - Seeding (`seeding.py`; the poller's `_seed_posted` and `_seed_surface`): the poller seeds a card's message or a copy
   after posting it, never after an edit, and on reconcile it checks each stored card message and copy. It adds only the
@@ -495,7 +495,7 @@ Any change that moves referenced code must update `REVIEW.md` in the same change
   `rsvp_reaction.via_message_id` (migration 0010) is the origin mirror's message id the reaction was seen on, or NULL
   for home. `mirror_message` holds one row per home session, poll or play-now post re-posted in a `both` subscription
   (exactly one object id per row, cascading with the subscription and the object).
-- Migrations: `src/fluxer_panel/migrations/NNNN_name.sql`, numbered and contiguous from `0001`. Never edit a migration
+- Migrations: `src/lamppost_fluxer/migrations/NNNN_name.sql`, numbered and contiguous from `0001`. Never edit a migration
   after release; add a new file instead. Do not put `BEGIN`, `COMMIT` or `PRAGMA user_version` in a file: the runner adds them.
 - `secure_delete = ON` is set, so purged rows do not survive in free pages. `.pre-v<N>` backups are not covered by that
   and keep rows purged before they were taken.

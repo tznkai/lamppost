@@ -11,8 +11,8 @@ import pytest
 
 from fluxer_client.events import MessageCreate
 from fluxer_client.rest import FluxerREST
-from fluxer_panel.admin import authorize, handle, is_admin_id, parse_command, parse_head
-from fluxer_panel.config import Config
+from lamppost_fluxer.admin import authorize, handle, is_admin_id, parse_command, parse_head
+from lamppost_fluxer.config import Config
 from tests.fakes import FakeFluxerState, make_rest_app
 
 TOKEN = "SENTINEL-TOKEN-7f3a9c"
@@ -38,7 +38,7 @@ def make_rest(session: aiohttp.ClientSession, base: str) -> FluxerREST:
 
 
 def admin_records(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
-    return [r for r in caplog.records if r.name == "fluxer_panel.admin"]
+    return [r for r in caplog.records if r.name == "lamppost_fluxer.admin"]
 
 
 @pytest.fixture
@@ -106,7 +106,7 @@ async def test_admin_dm_ping_gets_pong_in_that_dm(fake, session) -> None:
 
 async def test_non_admin_dm_gets_no_reply_and_logs_ids_only(fake, session, caplog) -> None:
     state, base = fake
-    caplog.set_level(logging.DEBUG, logger="fluxer_panel.admin")
+    caplog.set_level(logging.DEBUG, logger="lamppost_fluxer.admin")
     await handle(make_message(f"!admin ping {CONTENT}", author="2002"), make_config(), make_rest(session, base))
     assert state.requests == []
     [record] = admin_records(caplog)
@@ -145,7 +145,7 @@ async def test_custom_prefix_is_honoured(fake, session) -> None:
 
 async def test_non_command_dm_is_silent(fake, session, caplog) -> None:
     state, base = fake
-    caplog.set_level(logging.DEBUG, logger="fluxer_panel.admin")
+    caplog.set_level(logging.DEBUG, logger="lamppost_fluxer.admin")
     await handle(make_message("hello"), make_config(), make_rest(session, base))
     assert state.requests == []
     assert admin_records(caplog) == []
