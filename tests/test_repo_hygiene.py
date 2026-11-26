@@ -442,6 +442,18 @@ def test_fluxer_client_never_imports_lamppost_fluxer():
     assert offenders == [], f"fluxer_client imports a bot package: {offenders}"
 
 
+def test_fluxer_panel_is_only_the_shim():
+    # Guard against a vacuous pass: the shim must exist before its shape can be checked.
+    shim = PROJECT / "src" / "fluxer_panel"
+    assert (shim / "__main__.py").is_file(), "fluxer_panel shim is missing"
+    files = sorted(p.name for p in shim.iterdir() if p.is_file() and p.suffix == ".py")
+    assert files == ["__init__.py", "__main__.py"], f"fluxer_panel holds more than the shim: {files}"
+    tree = ast.parse((shim / "__main__.py").read_text("utf-8"), filename="fluxer_panel/__main__.py")
+    project_imports = {m for m in _imported_modules(tree)
+                       if m.split(".")[0] in ("lamppost_fluxer", "fluxer_client", "fluxer_panel", "lamppost")}
+    assert project_imports == {"lamppost_fluxer.__main__"}, f"shim imports beyond the entry point: {project_imports}"
+
+
 def test_reuse_lint_passes():
     result = subprocess.run(
         [sys.executable, "-m", "reuse", "--root", str(PROJECT), "lint"],

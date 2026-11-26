@@ -211,7 +211,7 @@ def purge_once(config: Config, db: Database) -> int:
     return 0 if result is not None else 1
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None, *, deprecated_entry: bool = False) -> int:
     args = sys.argv[1:] if argv is None else argv
     command = args[0] if args else "run"
     if command not in ("run", "purge") or len(args) > 1:
@@ -223,6 +223,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Configuration error: {exc}", file=sys.stderr)
         return 2
     setup_logging(config.log_level, [s for s in (config.token, config.pterodactyl_api_key) if s])
+    if deprecated_entry:
+        log_event(log, "deprecated_entry_point", level=logging.WARNING)
     try:
         db = Database.open(config.db_path)
     except DatabaseRefused:

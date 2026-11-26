@@ -86,9 +86,10 @@ async def wait_for_ok_status(path: Path) -> None:
         await asyncio.sleep(0.05)
 
 
-async def run_panel(env: dict[str, str], tmp_path: Path, *args: str) -> tuple[int, str, str]:
+async def run_panel(env: dict[str, str], tmp_path: Path, *args: str,
+                    module: str = "lamppost_fluxer") -> tuple[int, str, str]:
     proc = await asyncio.create_subprocess_exec(
-        sys.executable, "-m", "lamppost_fluxer", *args, env=env, cwd=str(tmp_path),
+        sys.executable, "-m", module, *args, env=env, cwd=str(tmp_path),
         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
     )
     try:
@@ -101,7 +102,8 @@ async def run_panel(env: dict[str, str], tmp_path: Path, *args: str) -> tuple[in
     return proc.returncode, out.decode(), err.decode()
 
 
-async def test_sigterm_after_ready_exits_zero(aiohttp_server, tmp_path):
+@pytest.mark.parametrize("module", ["lamppost_fluxer", "fluxer_panel"])
+async def test_sigterm_after_ready_exits_zero(module, aiohttp_server, tmp_path):
     async def gateway_script(ws, index, state):
         await send(ws, 10, {"heartbeat_interval": 30000})
         await expect(ws, 2)
@@ -117,7 +119,7 @@ async def test_sigterm_after_ready_exits_zero(aiohttp_server, tmp_path):
                     FLUXER_GATEWAY_URL=gateway_url, GAMES_CHANNEL_ID=GAMES_CHANNEL)
 
     proc = await asyncio.create_subprocess_exec(
-        sys.executable, "-m", "lamppost_fluxer", env=env, cwd=str(tmp_path),
+        sys.executable, "-m", module, env=env, cwd=str(tmp_path),
         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
     )
     seen: list[str] = []
@@ -150,6 +152,8 @@ async def test_sigterm_after_ready_exits_zero(aiohttp_server, tmp_path):
     assert "purge_done" in events
     assert "poller_started" in events
     assert "poller_tick_failed" not in events
+    # AC1.2: only the deprecated entry point logs the notice, and it logs it exactly once
+    assert events.count("deprecated_entry_point") == (1 if module == "fluxer_panel" else 0)
     assert TOKEN not in out
     assert TOKEN not in err.decode()
     assert "Traceback" not in err.decode()
@@ -159,6 +163,27 @@ async def test_sigterm_after_ready_exits_zero(aiohttp_server, tmp_path):
     assert gateway_state.errors == []
     [identify] = [f for f in gateway_state.connections[0] if f.get("op") == 2]
     assert identify["d"]["properties"] == IDENTIFY_PROPERTIES
+
+
+async def test_deprecated_purge_logs_the_notice_once_and_exits_zero(tmp_path):
+    env = child_env(tmp_path, DATA_DIR=str(tmp_path))
+    code, out, err = await run_panel(env, tmp_path, "purge", module="fluxer_panel")
+
+    assert code == 0
+    events = [e["event"] for e in json_lines(out)]
+    assert events.count("deprecated_entry_point") == 1
+    assert "purge_done" in events
+    assert TOKEN not in out + err
+
+
+async def test_deprecated_entry_point_logs_no_notice_on_a_config_error(tmp_path):
+    # Config errors exit before logging is set up: they print as today and log nothing
+    code, out, err = await run_panel(child_env(tmp_path, FLUXER_TOKEN=None), tmp_path, "purge",
+                                     module="fluxer_panel")
+
+    assert code == 2
+    assert "Configuration error:" in err
+    assert out == ""
 
 
 def _seed_live_card(conn: sqlite3.Connection) -> None:
@@ -349,9 +374,10 @@ def _games_posts(state: FakeFluxerState) -> list[Any]:
     ("LOG_LEVEL", {"LOG_LEVEL": "LOUD"}),
     ("PURGE_INTERVAL_SECONDS", {"PURGE_INTERVAL_SECONDS": "0"}),
 ])
-def test_config_errors_exit_2_and_name_the_variable(name, overrides, tmp_path):
+@pytest.mark.parametrize("module", ["lamppost_fluxer", "fluxer_panel"])
+def test_config_errors_exit_2_and_name_the_variable(name, overrides, module, tmp_path):
     env = child_env(tmp_path, **overrides)
-    proc = subprocess.run([sys.executable, "-m", "lamppost_fluxer"], env=env, cwd=str(tmp_path),
+    proc = subprocess.run([sys.executable, "-m", module], env=env, cwd=str(tmp_path),
                           capture_output=True, text=True, timeout=BOUND)
 
     assert proc.returncode == 2
