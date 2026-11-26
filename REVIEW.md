@@ -314,7 +314,7 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 
 - `tests/test_repo_hygiene.py:496` `return Path(common).parent / DENYLIST_RELATIVE` — the denylist lives in the main checkout's `docs/private/`, found through the git common directory, so a worktree reads the same file. The path is computed and the file is not opened here.
 - `tests/test_repo_hygiene.py:524` `offenders.append(f"{path.relative_to(root)}:{number}")` — a finding is the path and the line only. The denylisted literal is never printed. Secret files are skipped before any read.
-- `tests/test_repo_hygiene.py:572` `pytest.skip("private denylist absent")` — where the denylist is absent, as in the published split repository, the test skips.
+- `tests/test_repo_hygiene.py:579` `pytest.skip("private denylist absent")` — where the denylist is absent, as in the published split repository, the test skips.
 
 ## Session time parser
 

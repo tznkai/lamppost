@@ -566,6 +566,13 @@ def test_denylist_path_points_at_the_main_checkout_from_a_worktree(tmp_path):
 
 
 @pytest.mark.skipif(shutil.which("git") is None, reason="git is not on PATH")
+def test_denylist_path_for_this_project_is_the_lamppost_denylist():
+    path = denylist_path(PROJECT)
+    assert path is not None, "git must answer for the project's denylist location"
+    assert path.parts[-4:] == ("docs", "private", "lamppost", "denylist.txt")
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git is not on PATH")
 def test_no_denylisted_literal_in_tracked_files():
     path = denylist_path(PROJECT)
     if path is None or not path.is_file():

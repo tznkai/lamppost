@@ -421,6 +421,34 @@ def test_main_scans_the_named_prefix_with_the_given_denylist(tmp_path: Path, cap
     assert "patch:denylist" in capsys.readouterr().out
 
 
+def test_default_prefix_is_lamppost() -> None:
+    assert history_scan.DEFAULT_PREFIX == "lamppost"
+
+
+@needs_git
+@pytest.mark.parametrize(("sample", "kind"), [(LONG_RUN, "long-digits"), (SAMPLE_HOST, "host")])
+def test_default_prefix_reports_a_planted_sample_under_lamppost(tmp_path: Path, capsys, monkeypatch,
+                                                              sample: str, kind: str) -> None:
+    repo = _repo(tmp_path / "mono", [("add notes", {"lamppost/notes.txt": f"has {sample} inside\n"})])
+    monkeypatch.setattr(history_scan, "_monorepo_root", lambda start: repo)
+    monkeypatch.setattr(history_scan, "denylist_path", lambda root: _denylist(tmp_path, LITERAL + "\n"))
+
+    assert history_scan.main([]) == 1
+    out = capsys.readouterr().out
+    assert re.search(rf"^[0-9a-f]{{12}} patch:{kind}$", out, re.MULTILINE), out
+    assert sample not in out, "the matched sample must never be printed"
+
+
+@needs_git
+def test_default_prefix_exits_0_for_a_clean_lamppost_commit(tmp_path: Path, capsys, monkeypatch) -> None:
+    repo = _repo(tmp_path / "mono", [("add notes", {"lamppost/notes.txt": "plain text\n"})])
+    monkeypatch.setattr(history_scan, "_monorepo_root", lambda start: repo)
+    monkeypatch.setattr(history_scan, "denylist_path", lambda root: _denylist(tmp_path, LITERAL + "\n"))
+
+    assert history_scan.main([]) == 0
+    assert "clean" in capsys.readouterr().out
+
+
 @needs_git
 def test_monorepo_root_of_a_subdirectory_is_the_top_level(tmp_path: Path) -> None:
     repo = _repo(tmp_path / "mono", [("add file", {"proj/a.txt": "plain text\n"})])
