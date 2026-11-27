@@ -49,7 +49,10 @@ def test_migration_is_a_package_resource() -> None:
     assert "0001_init.sql" in {entry.name for entry in folder.iterdir()}
     assert "CREATE TABLE cards" in (folder / "0001_init.sql").read_text("utf-8")
     assert [version for version, _ in dbmod.load_migrations()] == list(range(1, len(dbmod.load_migrations()) + 1))
-    assert [version for version, _ in dbmod.load_migrations("lamppost.store")] == list(range(1, 12))
+    # Named by package, the core set loads the same files and reaches at least 0011 (schema_versions); never the latest.
+    by_package = [version for version, _ in dbmod.load_migrations("lamppost.store")]
+    assert by_package == [version for version, _ in dbmod.load_migrations()]
+    assert by_package[:11] == list(range(1, 12))
 
 
 def test_migrations_leave_transactions_and_version_to_the_runner() -> None:
