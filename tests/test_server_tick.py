@@ -21,7 +21,7 @@ from lamppost.ports import ActorRef, PlayerCounts, PowerState, ProbeFailed, Show
 from lamppost.store.db import Database
 from lamppost.views import Board, NextSession, ServerCard
 from tests.dummy_source import DummyProbe
-from tests.fake_chat import FakeChatAdapter
+from tests.fake_chat import Call, FakeChatAdapter
 
 PROJECT = Path(__file__).resolve().parents[1]
 ADMIN_A = ActorRef("fluxer", "1001")
@@ -322,3 +322,19 @@ def test_the_core_tick_loads_no_fluxer_module() -> None:
     code = ("import lamppost.jobs.server_tick, tests.fake_chat, sys; "
             "assert not any(m.startswith(('fluxer_client', 'lamppost_fluxer')) for m in sys.modules)")
     subprocess.run([sys.executable, "-c", code], cwd=PROJECT, check=True)
+
+
+async def test_a_publish_updates_its_home_and_copy_surfaces_before_its_after_publish(tmp_path: Path) -> None:
+    db = Database.open(tmp_path / "lamppost.db", ())
+    chat = FakeChatAdapter()
+    card_id = await live_card(db, "alpha")
+    sub = await add_copy(db, card_id, "4001")
+
+    await make_tick(db, chat, Clock()).run_once({})
+
+    order = [(call.method, call.surface) for call in chat.calls]
+    before_tick = order.index(("before_tick", None))
+    after_publish = order.index(("after_publish", None))
+    assert before_tick < order.index(("update", server(card_id))) < after_publish
+    assert before_tick < order.index(("update", copy_surface(card_id, sub))) < after_publish
+    assert chat.calls[after_publish] == Call("after_publish", None, card_id)

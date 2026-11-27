@@ -158,9 +158,11 @@ async def test_followers_returns_the_configured_list():
     chat = FakeChatAdapter()
     members = [ActorRef("fluxer", "1001"), ActorRef("fluxer", "1002")]
     chat.followers_list = members
-    got = await chat.followers(PlaceRef("fluxer", "9"), RoleRef("fluxer", "8"))
+    place, role = PlaceRef("fluxer", "9"), RoleRef("fluxer", "8")
+    got = await chat.followers(place, role)
     assert got == members
     assert got is not members
+    assert chat.calls[-1] == Call("followers", None, (place, role))
 
 
 async def test_before_tick_and_after_publish_record_their_ids():
@@ -169,6 +171,7 @@ async def test_before_tick_and_after_publish_record_their_ids():
     await chat.after_publish(7)
     assert chat.ticks == [[1, 2]]
     assert chat.published == [7]
+    assert chat.calls == [Call("before_tick", None, (1, 2)), Call("after_publish", None, 7)]
 
 
 async def test_announce_records_the_place_and_the_notice():

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+
 from lamppost.domain.cards import Card
 from lamppost.ports import ActorRef, Delivery, Notice, PlaceRef, RoleRef, ShowOutcome, SurfaceRef
 from lamppost.views import View
@@ -17,9 +18,12 @@ from lamppost.views import View
 
 @dataclass(frozen=True)
 class Call:
+    """One port call in call order. `payload` is what the call carried: the view or the notice, the card ids of a tick,
+    the card id of a publish, or the (place, role) pair of a followers lookup. None when there is nothing to carry."""
+
     method: str
     surface: SurfaceRef | None
-    view_or_notice: View | Notice | None
+    payload: object
 
 
 @dataclass
@@ -39,9 +43,12 @@ class FakeChatAdapter:
         return None
 
     async def before_tick(self, servers: Sequence[Card]) -> None:
-        self.ticks.append([card.id for card in servers])
+        ids = [card.id for card in servers]
+        self.calls.append(Call("before_tick", None, tuple(ids)))
+        self.ticks.append(ids)
 
     async def after_publish(self, card_id: int) -> None:
+        self.calls.append(Call("after_publish", None, card_id))
         self.published.append(card_id)
 
     async def show(self, surface: SurfaceRef, view: View) -> ShowOutcome:
@@ -66,6 +73,7 @@ class FakeChatAdapter:
         return Delivery.DELIVERED
 
     async def followers(self, place: PlaceRef, role: RoleRef) -> list[ActorRef]:
+        self.calls.append(Call("followers", None, (place, role)))
         return list(self.followers_list)
 
     async def announce(self, place: PlaceRef, notice: Notice) -> Delivery:
@@ -75,7 +83,7 @@ class FakeChatAdapter:
 
     def updates_for(self, surface: SurfaceRef) -> list[View]:
         """The views passed to `update` for this surface, in call order."""
-        return [c.view_or_notice for c in self.calls if c.method == "update" and c.surface == surface]
+        return [c.payload for c in self.calls if c.method == "update" and c.surface == surface]
 
     def last_view(self, surface: SurfaceRef) -> View | None:
         """The view the surface currently shows, or None."""
