@@ -14,11 +14,11 @@ from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from lamppost_fluxer import sessions
+from lamppost.domain import sessions
 from lamppost.store.db import Database
 from lamppost.store.fsutil import atomic_write
 from lamppost.logs import log_event
-from lamppost_fluxer.sessions import Session
+from lamppost.domain.sessions import Session
 
 log = logging.getLogger(__name__)
 DAY = 86400

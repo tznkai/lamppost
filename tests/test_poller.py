@@ -28,16 +28,8 @@ from fluxer_client.rest import FluxerREST
 from fluxer_client.roles import RoleCache
 from tests import fluxer_seed
 from tests.dbutil import open_test_db
-from lamppost_fluxer import (
-    admin,
-    mirrors,
-    play_now,
-    polls,
-    render,
-    sessions,
-    text,
-    wake_requests,
-)
+from lamppost_fluxer import admin, mirrors, play_now, polls, render, text, wake_requests
+from lamppost.domain import sessions
 from lamppost.domain import cards, subscriptions
 from lamppost_fluxer.bot import Bot
 from lamppost_fluxer.chat import FluxerChat

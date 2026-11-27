@@ -22,7 +22,8 @@ from typing import Literal, Protocol
 
 from fluxer_client import events
 from fluxer_client.rest import FluxerHTTPError, FluxerREST
-from lamppost_fluxer import bindings, interaction_settings, mirrors, notify, play_now, polls, sessions, text, rsvp_reactions
+from lamppost_fluxer import bindings, interaction_settings, mirrors, notify, play_now, polls, text, rsvp_reactions
+from lamppost.domain import sessions
 from lamppost.domain import rsvp
 from lamppost.domain import cards
 from lamppost.domain.subscriptions import Subscription

@@ -21,7 +21,8 @@ from fluxer_client.roles import RoleCache
 from fluxer_client.rest import FluxerREST, encode_emoji
 from tests import fluxer_seed
 from tests.dbutil import open_test_db
-from lamppost_fluxer import poll_members, polls, render, sessions, text
+from lamppost_fluxer import poll_members, polls, render, text
+from lamppost.domain import sessions
 from lamppost.domain import cards, subscriptions
 from lamppost.domain.locks import CardLocks
 from lamppost_fluxer.config import Config

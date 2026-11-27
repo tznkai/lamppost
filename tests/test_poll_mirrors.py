@@ -20,7 +20,8 @@ import pytest
 from fluxer_client.rest import FluxerREST
 from tests import fluxer_seed
 from tests.dbutil import open_test_db
-from lamppost_fluxer import mirrors, polls, sessions
+from lamppost_fluxer import mirrors, polls
+from lamppost.domain import sessions
 from lamppost.domain import cards, subscriptions
 from lamppost.domain.locks import CardLocks
 from lamppost_fluxer.config import Config

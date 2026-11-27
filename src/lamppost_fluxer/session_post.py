@@ -11,7 +11,8 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from fluxer_client.rest import FluxerHTTPError, FluxerREST
-from lamppost_fluxer import mirrors, notify, render, sessions, text, rsvp_reactions
+from lamppost_fluxer import mirrors, notify, render, text, rsvp_reactions
+from lamppost.domain import sessions
 from lamppost.domain import cards, subscriptions
 from lamppost.domain.cards import Card
 from lamppost_fluxer.config import Config
@@ -22,7 +23,7 @@ from lamppost.logs import log_event
 from lamppost_fluxer.mirror_post import MirrorPost
 from lamppost_fluxer.pacer import ChannelPacer
 from lamppost.domain.rsvp import Counts
-from lamppost_fluxer.sessions import Session
+from lamppost.domain.sessions import Session
 
 log = logging.getLogger(__name__)
 

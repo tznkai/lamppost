@@ -17,18 +17,8 @@ import aiohttp
 from fluxer_client.events import MessageCreate
 from fluxer_client.rest import FluxerHTTPError, FluxerREST
 from fluxer_client.roles import RoleCache
-from lamppost_fluxer import (
-    bindings,
-    card_fields,
-    follow_roles,
-    interaction_settings,
-    play_now,
-    polls,
-    render,
-    scope_cleanup,
-    sessions,
-    text,
-)
+from lamppost_fluxer import bindings, card_fields, follow_roles, interaction_settings, play_now, polls, render, scope_cleanup, text
+from lamppost.domain import sessions
 from lamppost.domain import cards, subscriptions
 from lamppost.domain.cards import SHOW_ITEMS, CardFieldError, ChannelLink
 from lamppost_fluxer.config import Config
@@ -128,6 +118,16 @@ async def _refuse(ctx: CardContext, event: MessageCreate, err: CardFieldError) -
 
 async def _find(ctx: CardContext, slug: str) -> cards.Card | None:
     return await ctx.db.run(lambda c: cards.get_by_slug(c, slug))
+
+
+def _preview_sessions(conn: Any, card: cards.Card, now: int
+                      ) -> tuple[render.NextSession | None, render.NextSession | None]:
+    """The next session for the embed preview, with its link, and for the outside preview, without one."""
+    view = sessions.next_session_view(conn, card, now)
+    if view is None:
+        return None, None
+    near = render.next_session_for_render(conn, view, None)
+    return near, render.next_session_for_render(conn, view, None, jump=False)
 
 
 async def handle(args: str, event: MessageCreate, ctx: CardContext) -> None:
@@ -444,7 +444,7 @@ async def _show(event: MessageCreate, ctx: CardContext, rest: str) -> _Result:
         return _Result()
     # The embed preview shows the next session as a card does, with its link. The outside preview shows it without one,
     # the way a far copy does, and never the location text.
-    near, far = await ctx.db.run(lambda c: sessions.next_session_views(c, card, int(time.time())))
+    near, far = await ctx.db.run(lambda c: _preview_sessions(c, card, int(time.time())))
     embed = render.render_embed(card, None, None, instance_url=ctx.config.instance_url, next_session=near)
     await ctx.rest.send_message(event.channel_id, content=text.SHOW_NOTE, embeds=[embed],
                                 allowed_mentions={"parse": []})

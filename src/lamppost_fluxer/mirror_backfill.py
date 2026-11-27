@@ -12,7 +12,8 @@ from __future__ import annotations
 import logging
 from collections.abc import Sequence
 
-from lamppost_fluxer import polls, sessions
+from lamppost_fluxer import polls
+from lamppost.domain import sessions
 from lamppost.domain import cards, subscriptions
 from lamppost_fluxer.config import Config
 from lamppost.store.db import Database

@@ -29,8 +29,8 @@ from lamppost.jobs.server_tick import ServerTick, TickSettings
 from lamppost.logs import log_event
 from lamppost.ports import ActorRef
 from lamppost.store.db import Database
-from lamppost.views import NextSession
-from lamppost_fluxer import bindings, sessions, wake_requests
+from lamppost_fluxer import bindings, wake_requests
+from lamppost.domain import sessions
 from lamppost_fluxer.chat import _DELETED_CAP, FluxerChat, _board_state, clear_posted  # noqa: F401 - the tests' names
 from lamppost_fluxer.config import Config
 from lamppost_fluxer.games import GamesGuild
@@ -76,7 +76,7 @@ class Poller:
                                   probe_grace_seconds=config.probe_grace_seconds,
                                   schedule_refresh_seconds=config.schedule_refresh_seconds),
             admins=Admins(frozenset(ActorRef("fluxer", user_id) for user_id in config.admin_user_ids)),
-            next_sessions=_core_next_sessions, board_enabled=config.games_channel_id is not None)
+            next_sessions=sessions.tick_views, board_enabled=config.games_channel_id is not None)
 
     @property
     def _deleted(self) -> Any:
@@ -267,36 +267,6 @@ class Poller:
 
     async def _forget_message(self, channel_id: str, message_id: str) -> None:
         await self._db.run(lambda c: clear_posted(c, channel_id, message_id))
-
-
-def _core_next_sessions(conn: Any, card: cards.Card, now: int
-                        ) -> tuple[NextSession | None, dict[int, NextSession | None]]:
-    """The card's home next session and each local or both subscription's next session, read in one go. A local copy
-    shows its own sessions only; a both copy shows the sooner of its own and the home session."""
-    near = _core_view(conn, card, sessions.next_for_card(conn, card.id, now))
-    scopes = {sub.id: _core_view(conn, card, _scope_session(conn, card, sub, now))
-              for sub in subscriptions.list_scopes(conn, card.id)}
-    return near, scopes
-
-
-def _scope_session(conn: Any, card: cards.Card, sub: subscriptions.Subscription, now: int) -> Any:
-    own = sessions.next_for_scope(conn, card.id, sub.id, now)
-    if sub.mode != "both":
-        return own
-    home = sessions.next_for_card(conn, card.id, now)
-    if home is None:
-        return own
-    if own is not None and (own.starts_at, own.id) < (home.starts_at, home.id):
-        return own
-    return home
-
-
-def _core_view(conn: Any, card: cards.Card, session: Any) -> NextSession | None:
-    if session is None:
-        return None
-    return NextSession(session_id=session.id, starts_at=session.starts_at,
-                       going=sessions.counts_of(conn, session.id).going,
-                       has_location=sessions.effective_location(session, card) is not None)
 
 
 def _reconcile_failed(card_id: int, exc: Exception) -> None:

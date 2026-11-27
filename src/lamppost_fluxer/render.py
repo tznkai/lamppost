@@ -11,21 +11,25 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import sqlite3
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from fluxer_client.ids import require_snowflake
-from lamppost_fluxer import poll_count, poll_letters, text
+from lamppost.domain import sessions
 from lamppost.domain.cards import Address, Card, ChannelLink
 from lamppost.domain.resolver import CardStatus, StatusKind
+from lamppost.views import NextSession as CoreNextSession
+from lamppost_fluxer import mirrors, poll_count, poll_letters, text
 from lamppost_fluxer.status_text import status_label
 
-if TYPE_CHECKING:  # type-only: sessions imports render at runtime in a later phase, so these must not be runtime imports
+if TYPE_CHECKING:  # type-only imports
     from lamppost_fluxer.bindings import CardMessage
     from lamppost.domain.rsvp import Counts
+    from lamppost.domain.sessions import Session
+    from lamppost.domain.subscriptions import Subscription
     from lamppost_fluxer.polls import PollOption, PollView
-    from lamppost_fluxer.sessions import Session
 
 ZWJ = "\u200d"  # zero-width joiner, written as an escape so no invisible character sits in the source
 
@@ -167,6 +171,26 @@ class NextSession:
     going: int
     jump: tuple[str, str, str] | None
     has_location: bool
+
+
+def next_session_for_render(conn: sqlite3.Connection, view: CoreNextSession, scope: Subscription | None, *,
+                            jump: bool = True) -> NextSession:
+    """The render line for a core next-session view. `scope` is the copy the card is shown in (None for the home card
+    or a redirect copy). A session of that scope links to its own message. In a local or both copy a home session links
+    to the copy's mirror of it, or to nothing when there is none. `jump=False` renders the line without a link, as a far
+    copy outside the games community does."""
+    link = _session_link(conn, view.session_id, scope) if jump else None
+    return NextSession(starts_at=view.starts_at, going=view.going, jump=link, has_location=view.has_location)
+
+
+def _session_link(conn: sqlite3.Connection, session_id: int, scope: Subscription | None) -> tuple[str, str, str] | None:
+    session = sessions.get(conn, session_id)
+    if session is None:
+        return None
+    if scope is None or session.scope_sub_id == scope.id:
+        return session.guild_id, session.channel_id, session.message_id
+    mirror = mirrors.get(conn, "session", session.id, scope.id)
+    return None if mirror is None else (scope.guild_id, mirror.channel_id, mirror.message_id)
 
 
 def _next_session_value(session: NextSession, instance_url: str | None) -> str:

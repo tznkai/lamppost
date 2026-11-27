@@ -21,7 +21,8 @@ from fluxer_client.rest import FluxerREST, ReactionUsersPage
 from fluxer_client.roles import RoleCache
 from tests import fluxer_seed
 from tests.dbutil import open_test_db
-from lamppost_fluxer import sessions, text, rsvp_reactions
+from lamppost_fluxer import text, rsvp_reactions
+from lamppost.domain import sessions
 from lamppost.domain import rsvp
 from lamppost.domain import cards
 from lamppost.domain.locks import CardLocks

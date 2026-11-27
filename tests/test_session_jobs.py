@@ -22,7 +22,8 @@ import pytest
 from fluxer_client.roles import RoleCache
 from fluxer_client.rest import FluxerREST
 from tests.dbutil import open_test_db
-from lamppost_fluxer import sessions, text
+from lamppost_fluxer import text
+from lamppost.domain import sessions
 from lamppost.domain import cards, subscriptions
 from lamppost.domain.locks import CardLocks
 from lamppost.domain.cards import ManagerRef
@@ -39,7 +40,7 @@ from lamppost_fluxer.seeding import Seeder
 from lamppost_fluxer.session_flow import SessionFlow
 from lamppost_fluxer.session_jobs import SessionJobs
 from lamppost_fluxer.session_post import SessionPost
-from lamppost_fluxer.sessions import Session
+from lamppost.domain.sessions import Session
 from tests.fakes import FakeFluxerState, Override, Recorded, make_rest_app
 
 TOKEN = "session-jobs-token"

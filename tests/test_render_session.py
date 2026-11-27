@@ -13,7 +13,7 @@ import pytest
 from lamppost_fluxer import render, text
 from lamppost.domain.cards import Address, ChannelLink, Location
 from lamppost.domain.rsvp import Counts
-from lamppost_fluxer.sessions import Session
+from lamppost.domain.sessions import Session
 from tests.test_render import fields_of, make_card
 
 URL = "https://fluxer.invalid"

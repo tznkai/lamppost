@@ -19,7 +19,8 @@ import pytest
 from fluxer_client.rest import FluxerREST
 from fluxer_client.roles import RoleCache
 from tests.dbutil import open_test_db
-from lamppost_fluxer import mirrors, play_now, polls, scope_cleanup, sessions
+from lamppost_fluxer import mirrors, play_now, polls, scope_cleanup
+from lamppost.domain import sessions
 from lamppost.domain import cards, subscriptions
 from lamppost_fluxer.card_commands import CardContext
 from lamppost.domain.locks import CardLocks

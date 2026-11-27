@@ -14,7 +14,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from fluxer_client.rest import FluxerHTTPError
-from lamppost_fluxer import mirrors, play_now, polls, sessions
+from lamppost_fluxer import mirrors, play_now, polls
+from lamppost.domain import sessions
 from lamppost.logs import log_event
 from lamppost_fluxer.play_now import PlayNow
 

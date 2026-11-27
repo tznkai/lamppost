@@ -28,7 +28,8 @@ from zoneinfo import ZoneInfo
 
 from fluxer_client.ids import is_snowflake
 from fluxer_client.rest import FluxerREST
-from lamppost_fluxer import notify, render, scope, sessions, text
+from lamppost_fluxer import notify, render, scope, text
+from lamppost.domain import sessions
 from lamppost.domain import rsvp, session_time
 from lamppost.domain import cards, subscriptions
 from lamppost.domain.locks import CardLocks
@@ -39,7 +40,7 @@ from lamppost_fluxer.dm_backoff import DmBackoff
 from lamppost.logs import log_event
 from lamppost.domain.resolver import CardStatus, StatusKind
 from lamppost_fluxer.session_post import SessionPost
-from lamppost_fluxer.sessions import Session, SessionCapReached
+from lamppost.domain.sessions import Session, SessionCapReached
 
 if TYPE_CHECKING:
     from lamppost_fluxer.session_flow import SessionFlow

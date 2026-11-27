@@ -768,6 +768,10 @@ CORE_TEXT_ALLOWED: frozenset[str] = frozenset({
     "  (unformattable args)",
     # The text of DatabaseRefused (`store/db.py`). The exit path reads only its `reason` key; the text is for tracebacks.
     "database refused:  ",
+    # The retention purge's due predicate over the sessions table (`sessions.PURGE_DUE_SQL`, a SQL fragment, not prose).
+    "state <> 'upcoming' AND closed_at < ? AND NOT (recurrence IS 'weekly' AND next_posted = 0)",
+    # The message id of a session's mirror in one subscription (`sessions._MIRROR_MESSAGE`, a SQL subquery).
+    "(SELECT message_id FROM mirror_message WHERE session_id = ? AND sub_id = ?)",
 })
 
 

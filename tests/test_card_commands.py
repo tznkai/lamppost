@@ -21,7 +21,8 @@ from fluxer_client.events import MessageCreate
 from fluxer_client.rest import FluxerREST
 from tests import fluxer_seed
 from tests.dbutil import open_test_db
-from lamppost_fluxer import admin, polls, render, sessions, text
+from lamppost_fluxer import admin, polls, render, text
+from lamppost.domain import sessions
 from lamppost.domain import cards
 from lamppost_fluxer.card_commands import LIST_CHUNK, CardContext, chunks, help_fields_reply
 from lamppost.domain.cards import ChannelLink

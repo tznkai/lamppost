@@ -20,7 +20,8 @@ import pytest
 from fluxer_client import events
 from fluxer_client.rest import FluxerREST
 from tests.dbutil import open_test_db
-from lamppost_fluxer import card_fields, render, sessions, text
+from lamppost_fluxer import card_fields, render, text
+from lamppost.domain import sessions
 from lamppost.domain import cards
 from lamppost.domain.locks import CardLocks
 from lamppost.domain.cards import CardFieldError

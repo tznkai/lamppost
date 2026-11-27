@@ -14,11 +14,12 @@ from typing import Any
 import pytest
 
 from tests.dbutil import open_test_db
-from lamppost_fluxer import sessions
+from lamppost.domain import sessions
 from lamppost.domain import rsvp
 from lamppost.domain import cards, subscriptions
 from lamppost.store.db import Database
-from lamppost_fluxer.sessions import SessionCapReached
+from lamppost.domain.sessions import SessionCapReached
+from lamppost_fluxer import render
 
 NOW = 1_800_000_000
 HOUR = 3600
@@ -636,18 +637,22 @@ async def test_scope_session_view_shows_only_its_own_scope_and_links_into_its_co
                             starts_at=NOW + 2 * HOUR, ends_at=NOW + 3 * HOUR, proposer_id="1001", now=NOW,
                             scope_sub_id=sub_id)
 
-    await db.run(add_local)
+    local_id = await db.run(add_local)
 
-    def views(c: sqlite3.Connection) -> tuple[Any, Any]:
+    def views(c: sqlite3.Connection) -> tuple[Any, Any, Any]:
         loaded = cards.get_by_id(c, card)
         assert loaded is not None
-        return (sessions.scope_session_view(c, loaded, sub_id, NOW),
-                sessions.scope_session_view(c, loaded, sub_id + 1, NOW))
+        sub = subscriptions.get_by_id(c, sub_id)
+        assert sub is not None
+        local = sessions.scope_session_view(c, loaded, sub_id, NOW)
+        link = None if local is None else render.next_session_for_render(c, local, sub)
+        return (local, link, sessions.scope_session_view(c, loaded, sub_id + 1, NOW))
 
-    local_view, other_view = await db.run(views)
+    local_view, link, other_view = await db.run(views)
     assert local_view is not None
+    assert local_view.session_id == local_id
     assert local_view.starts_at == NOW + 2 * HOUR
-    assert local_view.jump == ("3009", "3011", local_message)
+    assert link is not None and link.jump == ("3009", "3011", local_message)
     assert other_view is None
 
 

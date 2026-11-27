@@ -19,7 +19,8 @@ import pytest
 
 from fluxer_client.rest import FluxerHTTPError, FluxerREST
 from tests.dbutil import open_test_db
-from lamppost_fluxer import render, sessions
+from lamppost_fluxer import render
+from lamppost.domain import sessions
 from lamppost.domain import cards
 from lamppost_fluxer import purge as purge_module
 from lamppost_fluxer.config import Config
@@ -29,7 +30,7 @@ from lamppost.logs import FIELDS_ATTR
 from lamppost_fluxer.pacer import ChannelPacer
 from lamppost_fluxer.purge import PurgeResult, purge, purge_loop, run_purge, write_status
 from lamppost_fluxer.session_post import SessionPost
-from lamppost_fluxer.sessions import Session
+from lamppost.domain.sessions import Session
 from tests.fakes import FakeFluxerState, make_rest_app, wait_until
 
 NOW = 2_000_000_000

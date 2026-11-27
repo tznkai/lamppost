@@ -19,7 +19,8 @@ from typing import TYPE_CHECKING, Any
 from fluxer_client.ids import is_snowflake
 from fluxer_client.rest import FluxerHTTPError, FluxerREST
 from fluxer_client.roles import RoleCache
-from lamppost_fluxer import bindings, follow_roles, mirrors, notify, play_now, render, scope, sessions, text, rsvp_reactions
+from lamppost_fluxer import bindings, follow_roles, mirrors, notify, play_now, render, scope, text, rsvp_reactions
+from lamppost.domain import sessions
 from lamppost.domain import rsvp
 from lamppost.domain import cards, subscriptions
 from lamppost.domain.locks import CardLocks
@@ -42,7 +43,7 @@ if TYPE_CHECKING:   # type-only imports: they would otherwise be circular
     from lamppost_fluxer.poll_flow import PollFlow
     from lamppost_fluxer.session_flow import SessionFlow
     from lamppost_fluxer.session_post import SessionPost
-    from lamppost_fluxer.sessions import Session
+    from lamppost.domain.sessions import Session
 
 log = logging.getLogger(__name__)
 

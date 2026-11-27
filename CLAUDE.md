@@ -53,7 +53,7 @@ Migrations: core migrations live in `src/lamppost/store/migrations/`. From core 
   posts, edits, reposts and seeds the messages it is given, and remembers their ids through `bindings`). Sessions:
   `scope.py` (the Fluxer scope targets and the checked play-now channel; its `resolve_scope` wraps the core's
   `domain/scope.py`), `scope_cleanup.py` (ends a scope and deletes its mirrors and rows, for a
-  mode change away from local/both and for unsubscribe), `sessions.py` (the session, presence and RSVP store), `rsvp_reactions.py`
+  mode change away from local/both and for unsubscribe), `lamppost/domain/sessions.py` (the session, presence and RSVP store, now core), `rsvp_reactions.py`
   (the RSVP emoji and `choice_for`; the pure engine is core `domain/rsvp.py`, and the typed-time parser and slots are core
   `domain/session_time.py`), `session_flow.py` (the 📅 DM flow;
   in-memory drafts), `session_post.py` (every REST call on a session message; the games-channel guard),

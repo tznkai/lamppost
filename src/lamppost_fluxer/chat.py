@@ -23,7 +23,7 @@ from lamppost.logs import log_event
 from lamppost.ports import ActorRef, Delivery, Notice, PlaceRef, RoleRef, ShowOutcome, SurfaceRef
 from lamppost.store.db import Database
 from lamppost.views import Board, ServerCard
-from lamppost_fluxer import bindings, mirrors, render, sessions, text
+from lamppost_fluxer import bindings, render, text
 from lamppost_fluxer.card_commands import TEXT_CHANNEL_TYPE, VOICE_CHANNEL_TYPE, channel_name
 from lamppost_fluxer.config import Config
 from lamppost_fluxer.games import GamesGuild
@@ -457,12 +457,8 @@ class FluxerChat:
         session's link may be shown: a far copy outside the games community shows the line without it."""
         next_session = None
         if view.next_session is not None:
-            link = None
-            if jump:
-                link = await self._db.run(lambda c: _session_link(c, view.next_session.session_id, scope))
-            next_session = render.NextSession(starts_at=view.next_session.starts_at,
-                                              going=view.next_session.going, jump=link,
-                                              has_location=view.next_session.has_location)
+            next_session = await self._db.run(
+                lambda c: render.next_session_for_render(c, view.next_session, scope, jump=jump))
         next_text = None
         if view.next_action is not None:
             next_text = next_action_text(view.next_action, datetime.fromtimestamp(view.as_of, UTC))
@@ -621,20 +617,6 @@ def _card_messages(conn: Any, listed: Sequence[cards.Card]) -> dict[int, binding
         if posted is not None:
             messages[card.id] = posted
     return messages
-
-
-def _session_link(conn: Any, session_id: int, scope: subscriptions.Subscription | None
-                  ) -> tuple[str, str, str] | None:
-    """The jump link a next-session line shows. A home session links to its own message; in a local or both copy's
-    scope a session of that scope links to its own message too, and a home session shown in a both copy links to the
-    copy's mirror of it, or to nothing when there is no mirror."""
-    session = sessions.get(conn, session_id)
-    if session is None:
-        return None
-    if scope is None or session.scope_sub_id == scope.id:
-        return session.guild_id, session.channel_id, session.message_id
-    mirror = mirrors.get(conn, "session", session.id, scope.id)
-    return None if mirror is None else (scope.guild_id, mirror.channel_id, mirror.message_id)
 
 
 def _verified_links(card: cards.Card) -> list[tuple[str, int, cards.ChannelLink, int]]:

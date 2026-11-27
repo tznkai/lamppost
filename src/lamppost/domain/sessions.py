@@ -11,11 +11,11 @@ from __future__ import annotations
 
 import sqlite3
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from lamppost_fluxer import mirrors, render
-from lamppost.domain import rsvp
+from lamppost.domain import rsvp, subscriptions
+from lamppost.views import NextSession
 
 if TYPE_CHECKING:
     from lamppost.domain.cards import Card
@@ -25,6 +25,12 @@ MAX_PER_PROPOSER = 3   # upcoming sessions per proposer per card
 MAX_PER_CARD = 10      # upcoming sessions per card
 RECURRENCE_LEAD = 86400   # a weekly series posts its next occurrence this long after the current start
 HEADSUP_WINDOW = 1800     # the admins' heads-up goes out this long before a session with people going
+
+
+def _arrival_key(user_id: str) -> int:
+    """The order that reconcile and the voter list use for user ids: numeric, as they have always been sorted. Core user
+    ids are opaque strings, so this is the one place that reads them as numbers, and it keeps today's order."""
+    return int(user_id)
 
 
 class SessionCapReached(Exception):
@@ -69,17 +75,20 @@ def _load(row: tuple) -> Session:
 
 
 def _rows(conn: sqlite3.Connection, sql: str, params: tuple = ()) -> list[Session]:
-    return [_load(row) for row in conn.execute(f"SELECT {_COLUMNS} FROM sessions {sql}", params).fetchall()]
+    """Runs a SELECT over the sessions columns (`sql` is the whole statement) and loads each row."""
+    return [_load(row) for row in conn.execute(sql, params).fetchall()]
 
 
 def count_upcoming(conn: sqlite3.Connection, card_id: int, proposer_id: str | None = None, *,
                    scope_sub_id: int | None = None) -> int:
     """Upcoming sessions of one scope (NULL is the home card), optionally of one proposer."""
-    sql = "SELECT COUNT(*) FROM sessions WHERE card_id = ? AND state = 'upcoming' AND scope_sub_id IS ?"
-    params: tuple = (card_id, scope_sub_id)
-    if proposer_id is not None:
-        sql += " AND proposer_id = ?"
-        params += (proposer_id,)
+    if proposer_id is None:
+        sql = "SELECT COUNT(*) FROM sessions WHERE card_id = ? AND state = 'upcoming' AND scope_sub_id IS ?"
+        params: tuple = (card_id, scope_sub_id)
+    else:
+        sql = ("SELECT COUNT(*) FROM sessions WHERE card_id = ? AND state = 'upcoming' AND scope_sub_id IS ? "
+               "AND proposer_id = ?")
+        params = (card_id, scope_sub_id, proposer_id)
     return int(conn.execute(sql, params).fetchone()[0])
 
 
@@ -117,7 +126,7 @@ def add(conn: sqlite3.Connection, *, card_id: int, guild_id: str, channel_id: st
                  "VALUES (?, ?, 'going', ?, 1, 1)", (session_id, proposer_id, now))
     conn.execute("INSERT INTO rsvps (session_id, user_id, choice, responded_at, waitlist_pos) "
                  "VALUES (?, ?, 'going', ?, NULL)", (session_id, proposer_id, now))
-    voters = sorted(set(maybe) - {proposer_id}, key=int)
+    voters = sorted(set(maybe) - {proposer_id}, key=_arrival_key)
     if voters:
         for user_id in voters:
             conn.execute("INSERT INTO rsvp_reaction (session_id, user_id, choice, added_at, seq, implicit) "
@@ -139,27 +148,27 @@ def provisional(*, card_id: int, guild_id: str, channel_id: str, starts_at: int,
 
 
 def get(conn: sqlite3.Connection, session_id: int) -> Session | None:
-    rows = _rows(conn, "WHERE id = ?", (session_id,))
+    rows = _rows(conn, f"SELECT {_COLUMNS} FROM sessions WHERE id = ?", (session_id,))
     return rows[0] if rows else None
 
 
 def get_by_message(conn: sqlite3.Connection, message_id: str) -> Session | None:
-    rows = _rows(conn, "WHERE message_id = ?", (message_id,))
+    rows = _rows(conn, f"SELECT {_COLUMNS} FROM sessions WHERE message_id = ?", (message_id,))
     return rows[0] if rows else None
 
 
 def upcoming_for_card(conn: sqlite3.Connection, card_id: int) -> list[Session]:
-    return _rows(conn, "WHERE card_id = ? AND state = 'upcoming' ORDER BY starts_at, id", (card_id,))
+    return _rows(conn, f"SELECT {_COLUMNS} FROM sessions WHERE card_id = ? AND state = 'upcoming' ORDER BY starts_at, id", (card_id,))
 
 
 def upcoming_for_scope(conn: sqlite3.Connection, card_id: int, scope_sub_id: int | None) -> list[Session]:
-    return _rows(conn, "WHERE card_id = ? AND state = 'upcoming' AND scope_sub_id IS ? ORDER BY starts_at, id",
+    return _rows(conn, f"SELECT {_COLUMNS} FROM sessions WHERE card_id = ? AND state = 'upcoming' AND scope_sub_id IS ? ORDER BY starts_at, id",
                  (card_id, scope_sub_id))
 
 
 def next_for_scope(conn: sqlite3.Connection, card_id: int, scope_sub_id: int | None, now: int) -> Session | None:
     """The soonest upcoming session of one scope of the card that has not yet ended."""
-    rows = _rows(conn, "WHERE card_id = ? AND state = 'upcoming' AND ends_at > ? AND scope_sub_id IS ? "
+    rows = _rows(conn, f"SELECT {_COLUMNS} FROM sessions WHERE card_id = ? AND state = 'upcoming' AND ends_at > ? AND scope_sub_id IS ? "
                        "ORDER BY starts_at, id LIMIT 1", (card_id, now, scope_sub_id))
     return rows[0] if rows else None
 
@@ -171,11 +180,11 @@ def next_for_card(conn: sqlite3.Connection, card_id: int, now: int) -> Session |
 
 def list_for_scope(conn: sqlite3.Connection, scope_sub_id: int) -> list[Session]:
     """Every session of one subscription scope, in any state. The unsubscribe delete reads them."""
-    return _rows(conn, "WHERE scope_sub_id = ? ORDER BY id", (scope_sub_id,))
+    return _rows(conn, f"SELECT {_COLUMNS} FROM sessions WHERE scope_sub_id = ? ORDER BY id", (scope_sub_id,))
 
 
 def all_upcoming(conn: sqlite3.Connection) -> list[Session]:
-    return _rows(conn, "WHERE state = 'upcoming' ORDER BY starts_at, id")
+    return _rows(conn, f"SELECT {_COLUMNS} FROM sessions WHERE state = 'upcoming' ORDER BY starts_at, id")
 
 
 def conflicts_for(conn: sqlite3.Connection, user_id: str, starts_at: int, ends_at: int) -> list[tuple[Session, str]]:
@@ -215,7 +224,7 @@ def upcoming_with_titles(conn: sqlite3.Connection) -> list[tuple[Session, str]]:
 
 def due_to_end(conn: sqlite3.Connection, now: int) -> list[Session]:
     """Upcoming sessions whose end time has passed."""
-    return _rows(conn, "WHERE state = 'upcoming' AND ends_at <= ? ORDER BY ends_at, id", (now,))
+    return _rows(conn, f"SELECT {_COLUMNS} FROM sessions WHERE state = 'upcoming' AND ends_at <= ? ORDER BY ends_at, id", (now,))
 
 
 # A closed session the retention purge may delete, with one parameter: the cutoff. The strict `<` keeps a session
@@ -234,13 +243,13 @@ def closed_before(conn: sqlite3.Connection, cutoff: int) -> list[Session]:
 def recurrence_due(conn: sqlite3.Connection, now: int) -> list[Session]:
     """Weekly occurrences whose successor is not posted yet and is due. Any state: a cancelled or ended occurrence
     still spawns its successor."""
-    return _rows(conn, "WHERE recurrence = 'weekly' AND next_posted = 0 AND starts_at + ? <= ? ORDER BY starts_at, id",
+    return _rows(conn, f"SELECT {_COLUMNS} FROM sessions WHERE recurrence = 'weekly' AND next_posted = 0 AND starts_at + ? <= ? ORDER BY starts_at, id",
                  (RECURRENCE_LEAD, now))
 
 
 def headsup_candidates(conn: sqlite3.Connection, now: int) -> list[Session]:
     """Upcoming sessions that have not started and are inside their heads-up window, and have not had one yet."""
-    return _rows(conn, "WHERE state = 'upcoming' AND headsup_sent = 0 AND starts_at > ? AND starts_at - ? <= ? "
+    return _rows(conn, f"SELECT {_COLUMNS} FROM sessions WHERE state = 'upcoming' AND headsup_sent = 0 AND starts_at > ? AND starts_at - ? <= ? "
                        "ORDER BY starts_at, id", (now, HEADSUP_WINDOW, now))
 
 
@@ -420,7 +429,7 @@ def predated_origin_rows(conn: sqlite3.Connection, session_id: int) -> list[tupl
         "SELECT r.user_id, r.choice, r.via_sub_id FROM rsvp_reaction r JOIN mirror_message m "
         "ON m.session_id = r.session_id AND m.sub_id = r.via_sub_id "
         "WHERE r.session_id = ? AND r.implicit = 0 AND r.via_message_id IS NOT m.message_id", (session_id,)).fetchall()
-    return sorted(((user_id, choice, sub_id) for user_id, choice, sub_id in rows), key=lambda row: int(row[0]))
+    return sorted(((user_id, choice, sub_id) for user_id, choice, sub_id in rows), key=lambda row: _arrival_key(row[0]))
 
 
 def presence_from_subs(conn: sqlite3.Connection, session_id: int, sub_ids: Iterable[int]) -> list[tuple[str, str, int]]:
@@ -433,7 +442,7 @@ def presence_from_subs(conn: sqlite3.Connection, session_id: int, sub_ids: Itera
     rows = conn.execute(
         f"SELECT user_id, choice, via_sub_id FROM rsvp_reaction WHERE session_id = ? AND implicit = 0 "
         f"AND via_sub_id IN ({marks})", (session_id, *ids)).fetchall()
-    return sorted(((user_id, choice, sub_id) for user_id, choice, sub_id in rows), key=lambda row: int(row[0]))
+    return sorted(((user_id, choice, sub_id) for user_id, choice, sub_id in rows), key=lambda row: _arrival_key(row[0]))
 
 
 def set_presence_via(conn: sqlite3.Connection, session_id: int, user_id: str, via_sub_id: int | None) -> None:
@@ -458,7 +467,7 @@ def reconcile_presence(conn: sqlite3.Connection, session: Session, actual: dict[
     reactions were made while the bot was down is unknown, so this order is accepted. Returns whether a row changed (an
     origin change alone is not a change to the roster)."""
     changed = False
-    for user_id in sorted({user for users in actual.values() for user in users}, key=int):
+    for user_id in sorted({user for users in actual.values() for user in users}, key=_arrival_key):
         cur = conn.execute("DELETE FROM rsvp_reaction WHERE session_id = ? AND user_id = ? AND implicit = 1",
                            (session.id, user_id))
         if cur.rowcount > 0:
@@ -469,7 +478,7 @@ def reconcile_presence(conn: sqlite3.Connection, session: Session, actual: dict[
         if user_id not in actual.get(choice, set()) and remove_presence(conn, session.id, user_id, choice):
             changed = True
     for choice in RECONCILE_ORDER:
-        for user_id in sorted(actual.get(choice, set()), key=int):
+        for user_id in sorted(actual.get(choice, set()), key=_arrival_key):
             if (user_id, choice) in kept:
                 continue
             origin = None if via is None else via.get(user_id)
@@ -526,47 +535,45 @@ def effective_location(session: Session, card: Card) -> str | None:
     return card.location.text if card.location is not None else None
 
 
-def next_session_views(conn: sqlite3.Connection, card: Card, now: int
-                       ) -> tuple[render.NextSession | None, render.NextSession | None]:
-    """The card's next session as the card shows it, read in one go: the near view, with the jump link to the session's
-    message, and the far view, the same without the link (a copy outside the games community). Both are None when the card
-    has no session that has not ended yet. Only whether a location is set is passed on, never its text."""
+def next_session_view(conn: sqlite3.Connection, card: Card, now: int) -> NextSession | None:
+    """The card's next home session, as the home card shows it. None when the card has no session that has not ended
+    yet. Only whether a location is set is passed on, never its text."""
     session = next_for_card(conn, card.id, now)
-    if session is None:
-        return None, None
-    near = _next_view(conn, card, session)
-    return near, replace(near, jump=None)
+    return None if session is None else _view(conn, card, session)
 
 
-def scope_session_view(conn: sqlite3.Connection, card: Card, sub_id: int, now: int) -> render.NextSession | None:
-    """The next session of one subscription scope, as that scope's copy shows it, with the jump link to the session's
-    message. The session lives in the subscription's own community, so the link stays inside it. None when the scope has
-    no upcoming session that has not ended."""
+def scope_session_view(conn: sqlite3.Connection, card: Card, sub_id: int, now: int) -> NextSession | None:
+    """The next session of one subscription scope. None when the scope has no upcoming session that has not ended."""
     session = next_for_scope(conn, card.id, sub_id, now)
-    return None if session is None else _next_view(conn, card, session)
+    return None if session is None else _view(conn, card, session)
 
 
-def both_session_view(conn: sqlite3.Connection, card: Card, sub: Subscription, now: int
-                      ) -> render.NextSession | None:
-    """The next session of a both copy: the sooner (by start, then id) of the copy's own next session, with its own
-    jump, and the card's next home session. The home session is shown with the link to its mirror in this copy, or with
-    no link when the copy has no mirror of it. It never carries the home message's link. None when neither exists."""
+def both_session_view(conn: sqlite3.Connection, card: Card, sub: Subscription, now: int) -> NextSession | None:
+    """The next session of a both copy: the sooner (by start, then id) of the copy's own next session and the card's
+    next home session. The adapter decides the link: a home session shown here links to this copy's mirror of it, or to
+    nothing. None when neither exists."""
     own = next_for_scope(conn, card.id, sub.id, now)
     home = next_for_scope(conn, card.id, None, now)
     if home is None:
-        return None if own is None else _next_view(conn, card, own)
+        return None if own is None else _view(conn, card, own)
     if own is not None and (own.starts_at, own.id) < (home.starts_at, home.id):
-        return _next_view(conn, card, own)
-    mirror = mirrors.get(conn, "session", home.id, sub.id)
-    jump = None if mirror is None else (sub.guild_id, mirror.channel_id, mirror.message_id)
-    return _view(conn, card, home, jump)
+        return _view(conn, card, own)
+    return _view(conn, card, home)
 
 
-def _next_view(conn: sqlite3.Connection, card: Card, session: Session) -> render.NextSession:
-    return _view(conn, card, session, (session.guild_id, session.channel_id, session.message_id))
+def tick_views(conn: sqlite3.Connection, card: Card, now: int
+              ) -> tuple[NextSession | None, dict[int, NextSession | None]]:
+    """The card's home next session and each local or both subscription's next session, read in one go for the server
+    tick. A local copy shows its own sessions only; a both copy shows the sooner of its own and the home session."""
+    near = next_session_view(conn, card, now)
+    scopes: dict[int, NextSession | None] = {}
+    for sub in subscriptions.list_scopes(conn, card.id):
+        scopes[sub.id] = both_session_view(conn, card, sub, now) if sub.mode == "both" \
+            else scope_session_view(conn, card, sub.id, now)
+    return near, scopes
 
 
-def _view(conn: sqlite3.Connection, card: Card, session: Session, jump: tuple[str, str, str] | None
-          ) -> render.NextSession:
-    return render.NextSession(starts_at=session.starts_at, going=counts_of(conn, session.id).going, jump=jump,
-                              has_location=effective_location(session, card) is not None)
+def _view(conn: sqlite3.Connection, card: Card, session: Session) -> NextSession:
+    return NextSession(session_id=session.id, starts_at=session.starts_at,
+                       going=counts_of(conn, session.id).going,
+                       has_location=effective_location(session, card) is not None)

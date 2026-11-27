@@ -20,7 +20,8 @@ from fluxer_client import events
 from fluxer_client.rest import encode_emoji
 from tests import fluxer_seed
 from tests.dbutil import open_test_db
-from lamppost_fluxer import interaction_settings, polls, sessions, text
+from lamppost_fluxer import interaction_settings, polls, text
+from lamppost.domain import sessions
 from lamppost.domain import cards
 from lamppost.store.db import Database
 from lamppost_fluxer.games import BotIdentity, GamesGuild

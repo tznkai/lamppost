@@ -12,7 +12,8 @@ from pathlib import Path
 import pytest
 
 from tests.dbutil import open_test_db
-from lamppost_fluxer import mirrors, play_now, polls, sessions
+from lamppost_fluxer import mirrors, play_now, polls
+from lamppost.domain import sessions
 from lamppost.domain import cards, subscriptions
 from lamppost.store.db import Database
 
