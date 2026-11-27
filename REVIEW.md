@@ -376,9 +376,9 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 
 ## Subscription scopes and mirrors
 
-- `src/lamppost_fluxer/scope.py:64` `if surface.home_community else ELSEWHERE` — a far card or play-now post has no home scope. It resolves to ELSEWHERE, so its presses never create a scope object.
-- `src/lamppost_fluxer/scope.py:70` `return ELSEWHERE` — a far surface whose subscription is not a scope (a redirect copy) resolves to ELSEWHERE, never to the home scope.
-- `src/lamppost_fluxer/scope.py:92` `return scope.sub.local_channel_id or scope.sub.channel_id` — a local or both copy's scope posts only in its own channel: its local channel, else the copy's own channel.
+- `src/lamppost/domain/scope.py:58` `if home_community else ELSEWHERE` — a far card or play-now post has no home scope. It resolves to ELSEWHERE, so its presses never create a scope object.
+- `src/lamppost/domain/scope.py:64` `return ELSEWHERE` — a far surface whose subscription is not a scope (a redirect copy) resolves to ELSEWHERE, never to the home scope.
+- `src/lamppost_fluxer/scope.py:46` `return scope.sub.local_channel_id or scope.sub.channel_id` — a local or both copy's scope posts only in its own channel: its local channel, else the copy's own channel.
 - `src/lamppost_fluxer/follow_roles.py:114` `_stored(c, RoleTarget(card, sub_id))` — the bell toggle reads only the stored role of the card or of the one subscription, so it never acts on another subscription's role.
 - `src/lamppost_fluxer/mirror_backfill.py:35` `async def backfill_locked(` — the back-fill entry point. It mirrors a card's upcoming home sessions and open home poll into a copy that enters `both`. The poller never calls it.
 - `src/lamppost_fluxer/card_commands.py:903` `backfill_locked(card, sub_id)` — its callers: the mode change to `both` and a channel change on a copy that stays `both`, both under the card lock, after the copy's channel is stored.

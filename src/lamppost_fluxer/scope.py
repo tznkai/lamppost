@@ -1,84 +1,38 @@
 # SPDX-FileCopyrightText: 2026 K. Chen
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Scopes: the unit that owns play-now calls, sessions and polls. Home (sub None) or one local/both subscription.
-
-`resolve_scope` turns a press's surface into a scope, read again inside the caller's transaction, so a mode changed
-since the press was filtered wins. A surface outside the games community with no scope of its own (a redirect copy,
-or a far card or play-now post) resolves to `ELSEWHERE`, which keeps the redirect behaviour (a DM that points at the
-card).
+"""Scope targets and the checked play-now channel, on Fluxer. The scope model is `lamppost.domain.scope`, and its names
+are re-exported here so callers keep one import. `resolve_scope` reads the press surface and passes its two facts on.
 """
 
 from __future__ import annotations
 
 import logging
 import sqlite3
-from dataclasses import dataclass
 
 from fluxer_client.ids import is_snowflake
 from fluxer_client.rest import FluxerREST
-from lamppost.domain import cards, subscriptions
-from lamppost.domain.cards import Card, FollowRole
-from lamppost_fluxer.config import Config
+from lamppost.domain import scope as core_scope
+from lamppost.domain.cards import Card
+from lamppost.domain.scope import (  # noqa: F401
+    ELSEWHERE,
+    Elsewhere,
+    Scope,
+    home_scope,
+    scope_for_sub,
+    scope_of,
+)
 from lamppost.logs import log_event
+from lamppost_fluxer.config import Config
 from lamppost_fluxer.presses import Surface
-from lamppost.domain.subscriptions import Subscription
 
 log = logging.getLogger(__name__)
 
 
-@dataclass(frozen=True)
-class Scope:
-    card_id: int
-    sub: Subscription | None        # None = home
-    guild_id: str | None            # the scope's community; home: the games community (may be unknown)
-    role: FollowRole | None         # card.follow_role for home; the subscription's stored role otherwise
-
-    @property
-    def sub_id(self) -> int | None:
-        return None if self.sub is None else self.sub.id
-
-
-class Elsewhere:
-    """The press is on a surface outside the games community with no scope of its own (a redirect copy, or a far card
-    or play-now post): today's *_ELSEWHERE behaviour."""
-
-
-ELSEWHERE = Elsewhere()
-
-
-def home_scope(card: Card, games_guild_id: str | None) -> Scope:
-    return Scope(card_id=card.id, sub=None, guild_id=games_guild_id, role=card.follow_role)
-
-
-def scope_for_sub(conn: sqlite3.Connection, card: Card, sub: Subscription) -> Scope:
-    return Scope(card_id=card.id, sub=sub, guild_id=sub.guild_id, role=cards.get_subscription_role(conn, sub.id))
-
-
 def resolve_scope(conn: sqlite3.Connection, card: Card, surface: Surface, games_guild_id: str | None
                   ) -> Scope | Elsewhere:
-    """A card message, a play-now post or a home copy in the games community is the home scope. A far card, play-now
-    post or redirect copy is ELSEWHERE, and so is a far copy whose subscription is not a scope. A far copy in local or
-    both is its subscription's scope. The subscription is read here, inside the caller's transaction, so a mode changed
-    since the press was filtered wins."""
-    if surface.sub_id is None:
-        return home_scope(card, games_guild_id) if surface.home_community else ELSEWHERE
-    sub = subscriptions.get_by_id(conn, surface.sub_id)
-    if sub is not None and sub.is_scope:
-        return scope_for_sub(conn, card, sub)
-    if surface.home_community:
-        return home_scope(card, games_guild_id)
-    return ELSEWHERE
-
-
-def scope_of(conn: sqlite3.Connection, card: Card, sub_id: int | None) -> Scope | None:
-    """The scope that owns a session, poll or play-now post, read inside the caller's transaction: home for None. None
-    when the subscription is gone, paused or no longer local or both, so its copy no longer runs its own objects."""
-    if sub_id is None:
-        return home_scope(card, None)
-    sub = subscriptions.get_by_id(conn, sub_id)
-    if sub is None or sub.paused or not sub.is_scope:
-        return None
-    return scope_for_sub(conn, card, sub)
+    """The scope a press's surface belongs to; see `lamppost.domain.scope.resolve_scope`."""
+    return core_scope.resolve_scope(conn, card, home_community=surface.home_community, sub_id=surface.sub_id,
+                                    games_guild_id=games_guild_id)
 
 
 def scope_target(card: Card, config: Config, scope: Scope) -> str | None:

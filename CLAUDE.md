@@ -44,8 +44,8 @@ Migrations: core migrations live in `src/lamppost/store/migrations/`. From core 
 - `src/lamppost_sources/`: game inputs. `base.py` (result types re-exported from `lamppost.ports`, plus the probe
   helpers), `registry.py` (the kind-to-plugin map), `pterodactyl.py`, `minecraft.py`, `a2s.py`, `_probe_util.py`.
 - `src/lamppost_fluxer/`: `__main__.py` (`run|purge` entry point), `config.py`, `purge.py`, `admin.py`, `bot.py`. Sessions:
-  `scope.py` (the scope a press or a row belongs to: home, or one local/both subscription; `resolve_scope` reads the
-  mode again inside the caller's transaction), `scope_cleanup.py` (ends a scope and deletes its mirrors and rows, for a
+  `domain/scope.py` (the scope a press or a row belongs to: home, or one local/both subscription; `resolve_scope` reads the
+  mode again inside the caller's transaction), `scope.py` (the Fluxer scope targets and the checked play-now channel), `scope_cleanup.py` (ends a scope and deletes its mirrors and rows, for a
   mode change away from local/both and for unsubscribe), `sessions.py` (the session, presence and RSVP store), `rsvp.py`
   (the pure RSVP engine), `session_time.py` (the pure typed-time parser and slots), `session_flow.py` (the 📅 DM flow;
   in-memory drafts), `session_post.py` (every REST call on a session message; the games-channel guard),
