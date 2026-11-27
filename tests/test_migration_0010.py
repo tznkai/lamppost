@@ -33,11 +33,7 @@ async def db(tmp_path: Path) -> AsyncIterator[Database]:
 
 def _seed_v9(path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Create a v9 file with two cards, subscriptions, a session, a poll, a ballot, an RSVP and a play-now post."""
-    real_migrations = dbmod.load_migrations()
-    monkeypatch.setattr(dbmod, "load_migrations", lambda: real_migrations[:9])
-    monkeypatch.setattr(dbmod, "LATEST_VERSION", 9)
-    Database.open(path).close()
-    monkeypatch.undo()
+    open_at(path, monkeypatch, core=9).close()
     with contextlib.closing(sqlite3.connect(path)) as c:
         c.execute("PRAGMA foreign_keys = ON")
         c.execute("INSERT INTO cards (title, created_by, created_at, updated_at) VALUES ('One', '1001', 1, 1)")
@@ -64,7 +60,6 @@ def _seed_v9(path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 def _migrate(path: Path, monkeypatch: pytest.MonkeyPatch) -> Database:
     _seed_v9(path, monkeypatch)
-    monkeypatch.undo()
     return open_at(path, monkeypatch, core=10)
 
 
@@ -230,7 +225,7 @@ async def test_subscription_ids_are_never_reused(tmp_path: Path, monkeypatch: py
 async def test_a_v10_file_is_refused_by_a_v9_build_and_left_unchanged(tmp_path: Path,
                                                                       monkeypatch: pytest.MonkeyPatch) -> None:
     path = tmp_path / "panel.db"
-    Database.open(path).close()
+    open_at(path, monkeypatch, core=10).close()
     before_bytes = path.read_bytes()
     before_mtime = path.stat().st_mtime_ns
 

@@ -15,8 +15,7 @@ from pathlib import Path
 
 import pytest
 
-import lamppost.store.db as dbmod
-from lamppost.store.db import Database
+from tests.migration_util import open_at
 
 V10 = 10
 HASH = "a" * 64
@@ -60,11 +59,7 @@ def seed_v10(path: Path, monkeypatch: pytest.MonkeyPatch) -> V10Rows:
     The patches that stop the migrations at schema 10 are scoped to this helper. The caller's monkeypatch and
     any patch it set before the call are left as they were.
     """
-    real_migrations = dbmod.load_migrations()
-    with monkeypatch.context() as m:
-        m.setattr(dbmod, "load_migrations", lambda: real_migrations[:V10])
-        m.setattr(dbmod, "LATEST_VERSION", V10)
-        Database.open(path).close()
+    open_at(path, monkeypatch, core=V10).close()
     with contextlib.closing(sqlite3.connect(path)) as c:
         c.execute("PRAGMA foreign_keys = ON")
         c.execute(

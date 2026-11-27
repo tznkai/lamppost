@@ -11,8 +11,8 @@ from pathlib import Path
 import pytest
 
 import lamppost.store.db as dbmod
-from lamppost.store.db import Database
 from tests.dbutil import open_test_db
+from tests.migration_util import open_at
 
 
 async def test_fresh_database_reaches_the_latest_version(tmp_path: Path) -> None:
@@ -30,9 +30,7 @@ async def test_v1_database_with_rows_migrates_and_keeps_them(tmp_path: Path, mon
     assert [version for version, _ in real_migrations] == list(range(1, len(real_migrations) + 1))
 
     # Build a genuine v1 database: only the first migration exists at this point.
-    monkeypatch.setattr(dbmod, "load_migrations", lambda: real_migrations[:1])
-    monkeypatch.setattr(dbmod, "LATEST_VERSION", 1)
-    Database.open(path).close()
+    open_at(path, monkeypatch, core=1).close()
     with contextlib.closing(sqlite3.connect(path)) as c:
         c.execute("PRAGMA foreign_keys = ON")
         c.execute("INSERT INTO families (id, created_at) VALUES (1, 1)")
@@ -45,12 +43,9 @@ async def test_v1_database_with_rows_migrates_and_keeps_them(tmp_path: Path, mon
                   "VALUES ('wake', 1, '1002', 'open', 1)")
         c.commit()
 
-    # Undo the v1 patch and reopen at v7: this test is about 0002 keeping rows, so 0008 (which drops the
-    # never-written sessions and rsvps) is not applied here.
-    monkeypatch.undo()
-    monkeypatch.setattr(dbmod, "load_migrations", lambda: real_migrations[:7])
-    monkeypatch.setattr(dbmod, "LATEST_VERSION", 7)
-    database = Database.open(path)
+    # Reopen at v7: this test is about 0002 keeping rows, so 0008 (which drops the never-written sessions and rsvps)
+    # is not applied here.
+    database = open_at(path, monkeypatch, core=7)
     try:
         assert path.with_name(path.name + ".pre-v2").exists()
         version = await database.run(lambda c: c.execute("PRAGMA user_version").fetchone()[0])
@@ -72,12 +67,9 @@ async def test_v1_database_with_rows_migrates_and_keeps_them(tmp_path: Path, mon
 
 async def test_v5_requests_are_rebuilt_as_closable_wake_requests(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     path = tmp_path / "panel.db"
-    real_migrations = dbmod.load_migrations()
 
     # Build a genuine v5 database with requests in every shape the rebuild must handle.
-    monkeypatch.setattr(dbmod, "load_migrations", lambda: real_migrations[:5])
-    monkeypatch.setattr(dbmod, "LATEST_VERSION", 5)
-    Database.open(path).close()
+    open_at(path, monkeypatch, core=5).close()
     with contextlib.closing(sqlite3.connect(path)) as c:
         c.execute("PRAGMA foreign_keys = ON")
         c.execute("INSERT INTO cards (title, created_by, created_at, updated_at) VALUES ('Card', '1001', 1, 1)")
@@ -91,9 +83,8 @@ async def test_v5_requests_are_rebuilt_as_closable_wake_requests(tmp_path: Path,
                       ])
         c.commit()
 
-    # Undo the v5 patch and reopen: migration 0006 runs against the real files.
-    monkeypatch.undo()
-    database = Database.open(path)
+    # Reopen pinned to v6: migration 0006 runs against the real files, and 0007 onward is not applied here.
+    database = open_at(path, monkeypatch, core=6)
     try:
         assert path.with_name(path.name + ".pre-v6").exists()
         version = await database.run(lambda c: c.execute("PRAGMA user_version").fetchone()[0])
@@ -102,7 +93,7 @@ async def test_v5_requests_are_rebuilt_as_closable_wake_requests(tmp_path: Path,
     finally:
         database.close()
 
-    assert version == dbmod.LATEST_VERSION
+    assert version == 6
     assert requests == [
         (1, 1, "1001", "open", 10, None),
         (2, 1, "1002", "cleared", 20, 20),

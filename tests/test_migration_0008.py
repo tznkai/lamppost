@@ -63,9 +63,7 @@ async def test_v7_database_migrates_to_v8_and_keeps_the_family_tables(tmp_path: 
     real_migrations = dbmod.load_migrations()
     assert [version for version, _ in real_migrations] == list(range(1, len(real_migrations) + 1))
 
-    monkeypatch.setattr(dbmod, "load_migrations", lambda: real_migrations[:7])
-    monkeypatch.setattr(dbmod, "LATEST_VERSION", 7)
-    Database.open(path).close()
+    open_at(path, monkeypatch, core=7).close()
     with contextlib.closing(sqlite3.connect(path)) as c:
         c.execute("PRAGMA foreign_keys = ON")
         c.execute("INSERT INTO families (id, created_at) VALUES (1, 1)")
@@ -78,7 +76,6 @@ async def test_v7_database_migrates_to_v8_and_keeps_the_family_tables(tmp_path: 
         family_sql_before = c.execute(
             "SELECT name, sql FROM sqlite_master WHERE name IN ('families', 'family_members') ORDER BY name").fetchall()
 
-    monkeypatch.undo()
     database = open_at(path, monkeypatch, core=10)
     try:
         assert path.with_name(path.name + ".pre-v8").exists()
@@ -192,7 +189,7 @@ async def test_deleting_a_card_with_a_session_is_refused(seeded: Database) -> No
 
 async def test_a_v8_file_is_refused_by_a_v7_build(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     path = tmp_path / "panel.db"
-    Database.open(path).close()
+    open_at(path, monkeypatch, core=8).close()
     real_migrations = dbmod.load_migrations()
     monkeypatch.setattr(dbmod, "load_migrations", lambda: real_migrations[:7])
     monkeypatch.setattr(dbmod, "LATEST_VERSION", 7)

@@ -56,14 +56,11 @@ async def test_v8_database_migrates_to_v9_and_keeps_its_cards(tmp_path: Path, mo
     real_migrations = dbmod.load_migrations()
     assert [version for version, _ in real_migrations] == list(range(1, len(real_migrations) + 1))
 
-    monkeypatch.setattr(dbmod, "load_migrations", lambda: real_migrations[:8])
-    monkeypatch.setattr(dbmod, "LATEST_VERSION", 8)
-    Database.open(path).close()
+    open_at(path, monkeypatch, core=8).close()
     with contextlib.closing(sqlite3.connect(path)) as c:
         c.execute("INSERT INTO cards (title, created_by, created_at, updated_at) VALUES ('Game', '1001', 1, 1)")
         c.commit()
 
-    monkeypatch.undo()
     database = open_at(path, monkeypatch, core=10)
     try:
         backup = path.with_name(path.name + ".pre-v9")
@@ -123,7 +120,7 @@ async def test_v9_indexes_ballots_by_user(seeded: Database) -> None:
 async def test_a_v9_file_is_refused_by_a_v8_build_and_left_unchanged(tmp_path: Path,
                                                                      monkeypatch: pytest.MonkeyPatch) -> None:
     path = tmp_path / "panel.db"
-    Database.open(path).close()
+    open_at(path, monkeypatch, core=9).close()
     before_bytes = path.read_bytes()
     before_mtime = path.stat().st_mtime_ns
 
