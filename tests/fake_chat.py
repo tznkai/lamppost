@@ -54,8 +54,11 @@ class FakeChatAdapter:
 
     async def retire(self, surface: SurfaceRef) -> ShowOutcome:
         self.calls.append(Call("retire", surface, None))
-        self.shown.pop(surface, None)
-        return self.outcomes.pop(surface, ShowOutcome.OK)
+        outcome = self.outcomes.pop(surface, ShowOutcome.OK)
+        # A message that is deleted, or already gone, leaves no view. A refused or failed delete leaves it shown.
+        if outcome in (ShowOutcome.OK, ShowOutcome.GONE):
+            self.shown.pop(surface, None)
+        return outcome
 
     async def notify(self, actor: ActorRef, notice: Notice) -> Delivery:
         self.calls.append(Call("notify", None, notice))
@@ -83,9 +86,11 @@ class FakeChatAdapter:
         return [(actor, notice) for actor, notice in self.notices if notice.reason == reason]
 
     def _apply(self, surface: SurfaceRef, view: View) -> ShowOutcome:
+        """OK shows the view. GONE forgets it, since the message is gone. FORBIDDEN and FAILED leave the previous view,
+        as the real adapter does: its binding and the old message stay in place."""
         outcome = self.outcomes.pop(surface, ShowOutcome.OK)
         if outcome is ShowOutcome.OK:
             self.shown[surface] = view
-        else:
+        elif outcome is ShowOutcome.GONE:
             self.shown.pop(surface, None)
         return outcome

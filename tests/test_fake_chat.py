@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import inspect
 
+import pytest
+
 from lamppost.domain.cards import Card
 from lamppost.ports import ActorRef, Delivery, Notice, PlaceRef, RoleRef, ShowOutcome, SurfaceRef
 from lamppost.views import Board, ServerCard
@@ -72,15 +74,39 @@ async def test_canned_outcome_applies_to_the_next_call_on_that_surface_only():
 
 async def test_a_gone_outcome_is_returned_and_the_view_is_not_kept():
     chat = FakeChatAdapter()
+    await chat.update(COPY, _server_view())
     chat.outcomes[COPY] = ShowOutcome.GONE
     assert await chat.update(COPY, _server_view()) is ShowOutcome.GONE
     assert COPY not in chat.shown
 
 
-async def test_retire_forgets_the_shown_view():
+@pytest.mark.parametrize("outcome", [ShowOutcome.FORBIDDEN, ShowOutcome.FAILED])
+async def test_a_forbidden_or_failed_update_keeps_the_previous_view(outcome: ShowOutcome):
+    chat = FakeChatAdapter()
+    first, second = _server_view(), _server_view(card_id=2)
+    await chat.update(COPY, first)
+    chat.outcomes[COPY] = outcome
+    assert await chat.update(COPY, second) is outcome
+    assert chat.last_view(COPY) is first
+    assert chat.updates_for(COPY) == [first, second]
+
+
+@pytest.mark.parametrize("outcome", [ShowOutcome.FORBIDDEN, ShowOutcome.FAILED])
+async def test_a_forbidden_or_failed_retire_keeps_the_shown_view(outcome: ShowOutcome):
+    chat = FakeChatAdapter()
+    view = _server_view()
+    await chat.update(HOME, view)
+    chat.outcomes[HOME] = outcome
+    assert await chat.retire(HOME) is outcome
+    assert chat.last_view(HOME) is view
+
+
+@pytest.mark.parametrize("outcome", [ShowOutcome.OK, ShowOutcome.GONE])
+async def test_retire_forgets_the_shown_view_on_ok_or_gone(outcome: ShowOutcome):
     chat = FakeChatAdapter()
     await chat.update(HOME, _server_view())
-    assert await chat.retire(HOME) is ShowOutcome.OK
+    chat.outcomes[HOME] = outcome
+    assert await chat.retire(HOME) is outcome
     assert HOME not in chat.shown
     assert chat.calls[-1] == Call("retire", HOME, None)
 
