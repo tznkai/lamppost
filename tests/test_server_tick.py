@@ -19,7 +19,7 @@ from lamppost.domain.resolver import StatusKind
 from lamppost.jobs.server_tick import ServerTick, TickSettings
 from lamppost.ports import ActorRef, PlayerCounts, PowerState, ProbeFailed, ShowOutcome, SurfaceRef
 from lamppost.store.db import Database
-from lamppost.views import NextSession, ServerCard
+from lamppost.views import Board, NextSession, ServerCard
 from tests.dummy_source import DummyProbe
 from tests.fake_chat import FakeChatAdapter
 
@@ -67,14 +67,18 @@ def no_sessions(conn: Any, card: cards.Card, now: int) -> tuple[None, dict[int, 
     return None, {}
 
 
+BOARD = SurfaceRef("board", 1)
+
+
 def make_tick(db: Database, chat: FakeChatAdapter, clock: Clock, *, probes: dict[str, Any] | None = None,
-              locks: CardLocks | None = None, next_sessions: Any = no_sessions) -> ServerTick:
+              locks: CardLocks | None = None, next_sessions: Any = no_sessions,
+              board_enabled: bool = False) -> ServerTick:
     return ServerTick(
         db=db, managers={"fake": FakeManager()}, probes=probes or {"dummy": DummyProbe()}, chat=chat,
         locks=locks or CardLocks(), clock=clock,
         settings=TickSettings(poll_concurrency=4, probe_timeout_seconds=3.0, probe_grace_seconds=600,
                               schedule_refresh_seconds=600.0),
-        admins=ADMINS, next_sessions=next_sessions)
+        admins=ADMINS, next_sessions=next_sessions, board_enabled=board_enabled)
 
 
 async def live_card(db: Database, slug: str, *, state: str = "live") -> int:
@@ -268,6 +272,50 @@ async def test_a_held_card_lock_holds_back_its_update_until_it_is_released(tmp_p
     await asyncio.wait_for(task, timeout=5)
 
     assert len(chat.updates_for(server(card_id))) == 1
+
+
+async def test_the_board_lists_the_live_cards_in_board_order_after_the_card_updates(tmp_path: Path) -> None:
+    db = Database.open(tmp_path / "lamppost.db")
+    chat = FakeChatAdapter()
+    beta = await live_card(db, "beta")
+    alpha = await live_card(db, "alpha")
+    await db.run(lambda c: c.execute("UPDATE cards SET sort_order = ? WHERE id = ?", (1, alpha)))
+    await db.run(lambda c: c.execute("UPDATE cards SET sort_order = ? WHERE id = ?", (2, beta)))
+
+    await make_tick(db, chat, Clock(), board_enabled=True).run_once({beta: 2})
+
+    [board] = chat.updates_for(BOARD)
+    assert isinstance(board, Board)
+    assert [entry.card.id for entry in board.entries] == [alpha, beta]
+    assert all(entry.status is not None for entry in board.entries)
+    assert board.requested == {beta: 2}
+    assert board.as_of == 1000
+    update_order = [(call.method, call.surface) for call in chat.calls]
+    assert update_order.index(("update", BOARD)) > update_order.index(("update", server(alpha)))
+    assert update_order.index(("update", BOARD)) > update_order.index(("update", server(beta)))
+
+
+async def test_a_disabled_board_gets_no_board_update_while_the_cards_still_update(tmp_path: Path) -> None:
+    db = Database.open(tmp_path / "lamppost.db")
+    chat = FakeChatAdapter()
+    card_id = await live_card(db, "alpha")
+
+    await make_tick(db, chat, Clock(), board_enabled=False).run_once({})
+
+    assert chat.updates_for(BOARD) == []
+    assert len(chat.updates_for(server(card_id))) == 1
+
+
+async def test_a_board_with_no_live_cards_is_still_updated_with_no_entries(tmp_path: Path) -> None:
+    db = Database.open(tmp_path / "lamppost.db")
+    chat = FakeChatAdapter()
+    await live_card(db, "draft", state="draft")
+
+    await make_tick(db, chat, Clock(), board_enabled=True).run_once({})
+
+    [board] = chat.updates_for(BOARD)
+    assert isinstance(board, Board)
+    assert board.entries == ()
 
 
 def test_the_core_tick_loads_no_fluxer_module() -> None:

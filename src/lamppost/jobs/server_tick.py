@@ -33,7 +33,7 @@ from lamppost.ports import (
     SurfaceRef,
 )
 from lamppost.store.db import Database
-from lamppost.views import NextSession, ServerCard
+from lamppost.views import Board, BoardEntry, NextSession, ServerCard
 
 log = logging.getLogger(__name__)
 
@@ -76,7 +76,7 @@ class _ScheduleCache:
 class ServerTick:
     def __init__(self, *, db: Database, managers: Mapping[str, HostManager], probes: Mapping[str, Probe],
                  chat: ChatAdapter, locks: CardLocks, clock: Callable[[], float], settings: TickSettings,
-                 admins: Admins, next_sessions: NextSessions) -> None:
+                 admins: Admins, next_sessions: NextSessions, board_enabled: bool = False) -> None:
         self._db = db
         self._managers = managers
         self._probes = probes
@@ -86,6 +86,7 @@ class ServerTick:
         self._settings = settings
         self._admins = admins
         self._next_sessions = next_sessions
+        self._board_enabled = board_enabled  # whether the chat has a summary board: an adapter fact, set by the caller
         self._schedules: dict[int, _ScheduleCache] = {}
         self._statuses: dict[int, CardStatus | None] = {}  # each card's latest evaluated status
 
@@ -105,7 +106,24 @@ class ServerTick:
         live = await self._db.run(lambda c: cards.list_cards(c, "live"))
         sem = asyncio.Semaphore(self._settings.poll_concurrency)
         results = await asyncio.gather(*(self._evaluate_and_publish(card, sem, requested) for card in live))
-        return TickResult({evaluation.card.id: evaluation.status for evaluation in results})
+        statuses = {evaluation.card.id: evaluation.status for evaluation in results}
+        if self._board_enabled:
+            await self._publish_board(statuses, requested)
+        return TickResult(statuses)
+
+    async def _publish_board(self, statuses: Mapping[int, CardStatus | None], requested: Mapping[int, int]) -> None:
+        """The summary board, after the cards: the live cards in board order, each with the status its evaluation gave.
+        A card that was not evaluated this tick is left off until the next tick. A failed read is logged and the board is
+        not updated this tick."""
+        try:
+            live = await self._db.run(lambda c: cards.list_cards(c, "live"))
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - a failed read must not stop the tick; the next tick retries
+            log_event(log, "board_sync_failed", level=logging.WARNING, reason=type(exc).__name__)
+            return
+        entries = tuple(BoardEntry(card, statuses[card.id]) for card in live if card.id in statuses)
+        await self._chat.update(BOARD, Board(entries=entries, requested=requested, as_of=int(self._clock())))
 
     async def evaluate(self, card: cards.Card, requested: Mapping[int, int]) -> Evaluation:
         """One card's decision: its power state, probe and next session, with the probe-alert DMs sent here."""
@@ -253,3 +271,6 @@ class ServerTick:
 
 def server_surface(card_id: int) -> SurfaceRef:
     return SurfaceRef("server", card_id)
+
+
+BOARD = SurfaceRef("board", 1)  # the summary board: one per chat

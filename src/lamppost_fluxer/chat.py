@@ -11,8 +11,11 @@ import asyncio
 import logging
 from collections import OrderedDict
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
+
+import aiohttp
 
 from fluxer_client.rest import FluxerHTTPError, FluxerREST
 from lamppost.domain import cards, subscriptions
@@ -20,7 +23,7 @@ from lamppost.jobs.server_tick import Evaluation
 from lamppost.logs import log_event
 from lamppost.ports import ActorRef, Delivery, Notice, PlaceRef, RoleRef, ShowOutcome, SurfaceRef
 from lamppost.store.db import Database
-from lamppost.views import ServerCard
+from lamppost.views import Board, ServerCard
 from lamppost_fluxer import bindings, mirrors, render, sessions, text
 from lamppost_fluxer.card_commands import TEXT_CHANNEL_TYPE, VOICE_CHANNEL_TYPE, channel_name
 from lamppost_fluxer.config import Config
@@ -36,17 +39,27 @@ log = logging.getLogger("lamppost_fluxer.poller.chat")
 # commit. That window is short, so the most recent few hundred deletes cover it.
 _DELETED_CAP = 256
 
+# The replaced boards whose delete failed and is still retried by each check. The oldest is dropped past this count.
+_STALE_BOARD_CAP = 10
+
 _Seed = tuple[str, str, str, str | None]  # (channel, message, "card" or "copy", the copy's community)
 
 
+@dataclass(frozen=True)
+class _BoardState:
+    """The stored board as the adapter reads it. Every field is None when no board is stored."""
+    channel_id: str | None
+    message_id: str | None
+    content_hash: str | None
+
+
 class FluxerChat:
-    """The Fluxer adapter behind `lamppost.ports.ChatAdapter`, for the server cards and copies."""
+    """The Fluxer adapter behind `lamppost.ports.ChatAdapter`: the server cards and copies, and the summary board."""
 
     name = "fluxer"
 
     def __init__(self, *, db: Database, rest: FluxerREST, config: Config, games_guild: GamesGuild,
-                 seeder: Seeder | None, clock: Callable[[], float], kick: Callable[[], None],
-                 on_channel_post: Callable[[str], None]) -> None:
+                 seeder: Seeder | None, clock: Callable[[], float], kick: Callable[[], None]) -> None:
         self._db = db
         self._rest = rest
         self._config = config
@@ -54,18 +67,24 @@ class FluxerChat:
         self._seeder = seeder                      # None: no reactions are seeded
         self._clock = clock
         self._kick = kick
-        self._on_channel_post = on_channel_post    # arms the board check when a card lands in the board's channel
         # Each card's surfaces posted in the current publish. Filled under the card's lock, and flushed by `after_publish`
         # once the lock is released, so seeding never holds it.
         self._to_seed: dict[int, list[_Seed]] = {}
         self._names_checked: dict[int, float] = {}
         self._deleted: OrderedDict[tuple[str, str], None] = OrderedDict()
         self._warned_no_channel = False
+        # The board. Startup arms the check, so the first tick checks the board once.
+        self.board_armed = True
+        self.repost_due: float | None = None       # the debounced re-post's due time, cutting the run loop's wait short
+        self.stale_boards: list[tuple[str, str]] = []   # replaced boards whose delete failed, retried by each check
+        self._board_channel: str | None = None     # the stored board's channel, once read: a moved GAMES_CHANNEL_ID never moves it
+        self._last_repost = float("-inf")
+        self._may_post_board = True                # False when this tick's stored-board read failed: no new board this tick
 
     @property
     def due(self) -> float | None:
-        """Adapter-side work that sets the wait. The board's repost is still the poller's until the board moves here."""
-        return None
+        """When the board's debounced re-post is due, or None. `Poller` shortens its wait to reach it."""
+        return self.repost_due
 
     @property
     def pending_seeds(self) -> dict[int, list[_Seed]]:
@@ -76,8 +95,11 @@ class FluxerChat:
         return self._deleted
 
     async def before_tick(self, servers: Sequence[cards.Card]) -> None:
-        """Re-reads the name of each verified channel link, outside any card lock. A failed check for one card is logged,
-        and the other cards are still checked."""
+        """Reads the stored board first, so the tick knows whether it may post a new board, then re-reads the name of each
+        verified channel link, outside any card lock. A failed check for one card is logged, and the other cards are still
+        checked."""
+        if self._config.games_channel_id is not None:
+            self._may_post_board = await self._read_board() is not None
         live_ids = {card.id for card in servers}
         for card_id in [card_id for card_id in self._names_checked if card_id not in live_ids]:
             del self._names_checked[card_id]
@@ -107,8 +129,10 @@ class FluxerChat:
         self._to_seed.pop(card_id, None)
 
     async def update(self, surface: SurfaceRef, view: Any) -> ShowOutcome:
+        if isinstance(view, Board):
+            return await self._update_board(surface, view)
         if not isinstance(view, ServerCard):
-            return ShowOutcome.FAILED  # the board moves here in a later step
+            return ShowOutcome.FAILED
         if surface.kind == "server":
             return await self._update_home(surface.object_id, view)
         if surface.kind == "copy" and surface.scope_sub_id is not None:
@@ -248,6 +272,206 @@ class FluxerChat:
             return ShowOutcome.FAILED
         return ShowOutcome.OK
 
+    async def _update_board(self, surface: SurfaceRef, view: Board) -> ShowOutcome:
+        """Brings the summary board up to date with the cards as the core decided them, then runs the board check: it
+        retries replaced boards whose delete failed, and posts a debounced re-post when one is due. The check runs
+        whether or not the board itself was brought up to date, as it always has."""
+        if surface.kind != "board":
+            return ShowOutcome.FAILED
+        outcome = ShowOutcome.OK
+        try:
+            await self._sync_board(view)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - a failed board edit must not stop the poller; the next tick retries
+            log_event(log, "board_sync_failed", level=logging.WARNING, reason=type(exc).__name__)
+            outcome = ShowOutcome.FAILED
+        await self._board_check(view)
+        return outcome
+
+    async def _sync_board(self, view: Board) -> None:
+        """Posts the board when none is stored, and edits it when its content changed. A stored board stays in the channel
+        it was posted in, so its edits go there, whatever GAMES_CHANNEL_ID is now. When this tick's stored-board read
+        failed, no new board is posted, though an edit of a stored board still goes ahead."""
+        state = await self._db.run(_board_state)
+        if state.message_id is None and not self._may_post_board:
+            # This tick's first read failed, so this tick posts no board. The next tick reads again and posts one.
+            log_event(log, "board_post_deferred", level=logging.WARNING)
+            return
+        channel_id = state.channel_id if state.channel_id is not None else self._config.games_channel_id
+        if channel_id is None:
+            return
+        payload = await self._board_payload(view, channel_id)
+        rendered = render.rendered_hash(payload)
+        if state.message_id is None:
+            await self._board_post(channel_id, payload)
+        elif rendered != state.content_hash:
+            await self._board_edit(channel_id, state.message_id, payload, rendered)
+
+    async def _board_payload(self, view: Board, channel_id: str) -> dict[str, Any]:
+        # Until a lookup answers, the board's links are plain text.
+        guild_id = await self._games_guild.get(channel_id)
+        messages = await self._db.run(lambda c: _card_messages(c, [entry.card for entry in view.entries]))
+        return render.board_message([(entry.card, entry.status) for entry in view.entries],
+                                    games_channel_id=channel_id, games_guild_id=guild_id,
+                                    instance_url=self._config.instance_url, requested=view.requested,
+                                    messages=messages)
+
+    async def _board_post(self, channel_id: str, payload: dict[str, Any]) -> None:
+        sent = await self._rest.send_message(channel_id, embeds=payload["embeds"],
+                                             allowed_mentions=payload["allowed_mentions"])
+        message_id = sent["id"]
+        self._board_channel = channel_id
+        self.board_armed = True                  # the new board is checked too: a message below it is noticed
+        rendered = render.rendered_hash(payload)
+        await self._db.run(lambda c: bindings.set_board_message(c, channel_id, message_id, rendered))
+        if await self.undo_if_deleted(channel_id, message_id):
+            return  # deleted before its id was stored: forgotten, so it is posted again
+        log_event(log, "board_posted")
+
+    async def _board_edit(self, channel_id: str, message_id: str, payload: dict[str, Any], rendered: str) -> None:
+        try:
+            await self._rest.edit_message(channel_id, message_id, embeds=payload["embeds"],
+                                          allowed_mentions=payload["allowed_mentions"])
+        except FluxerHTTPError as exc:
+            if exc.status != 404:
+                raise
+            log_event(log, "board_message_recreated")
+            await self._board_post(channel_id, payload)
+            return
+        # Conditional, as for cards: a message deleted during the edit is not written back.
+        await self._db.run(lambda c: bindings.set_board_hash_if(c, channel_id, message_id, rendered))
+
+    async def _board_check(self, view: Board) -> None:
+        """A check is armed by a post in the board's channel, by a message there, and by startup. An armed check reads the
+        newest message; when that isn't the board, a re-post is due `BOARD_REPOST_MIN_INTERVAL_SECONDS` after the last one,
+        and a re-post already due is not moved. Once due, the re-post goes ahead. Each check also retries the deletes of
+        replaced boards that failed."""
+        now = self._clock()
+        await self._retry_stale_deletes()
+        if self.board_armed:
+            self.board_armed = False
+            state = await self._read_board()
+            if state is None:
+                self.board_armed = True          # the read failed: the next tick checks again
+                return
+            if state.message_id is None or state.channel_id is None:
+                return                           # no board stored: the board post arms the next check
+            try:
+                newest = await self._rest.get_messages(state.channel_id, limit=1)
+            except (FluxerHTTPError, aiohttp.ClientError, TimeoutError) as exc:
+                log_event(log, "board_check_failed", level=logging.WARNING, channel_id=state.channel_id,
+                          reason=type(exc).__name__)
+                self.board_armed = True
+                return
+            if newest and str(newest[0].get("id")) != state.message_id and self.repost_due is None:
+                self.repost_due = max(now, self._last_repost + self._config.board_repost_min_interval_seconds)
+        if self.repost_due is not None and now >= self.repost_due:
+            self.repost_due = None
+            self._last_repost = now
+            try:
+                await self._board_repost(view)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:  # noqa: BLE001 - the re-post is retried by the next check, never lost
+                log_event(log, "board_repost_failed", level=logging.WARNING, reason=type(exc).__name__)
+                self.board_armed = True          # the next tick checks again; the debounce still holds
+
+    async def _board_repost(self, view: Board) -> None:
+        """Posts the board again in its channel, then deletes the one it replaces. The new board is stored before the old
+        one goes, so a failed delete leaves the old message to be retried, never a second stored board."""
+        state = await self._read_board()
+        if state is None or state.message_id is None or state.channel_id is None:
+            return
+        payload = await self._board_payload(view, state.channel_id)
+        old_id = state.message_id
+        await self._board_post(state.channel_id, payload)
+        if not await self.delete_old_board(state.channel_id, old_id):
+            self._keep_stale_board(state.channel_id, old_id)
+
+    def _keep_stale_board(self, channel_id: str, message_id: str) -> None:
+        """Keeps a replaced board whose delete failed for the next check to retry. The list is capped: past
+        `_STALE_BOARD_CAP` the oldest entry is dropped and logged."""
+        self.stale_boards.append((channel_id, message_id))
+        while len(self.stale_boards) > _STALE_BOARD_CAP:
+            dropped_channel, _ = self.stale_boards.pop(0)
+            log_event(log, "board_stale_dropped", level=logging.WARNING, channel_id=dropped_channel)
+
+    async def _retry_stale_deletes(self) -> None:
+        for channel_id, message_id in list(self.stale_boards):
+            if await self.delete_old_board(channel_id, message_id):
+                self.stale_boards.remove((channel_id, message_id))
+
+    async def delete_old_board(self, channel_id: str, message_id: str) -> bool:
+        """Deletes a board message the poller replaced. The replacement is stored before this runs, so the old id matches
+        no stored row and its delete event clears nothing and causes no post. Remembering the id before the delete is a
+        backstop: it applies only if the event lands while the old id is still stored. A 404 means it is gone already. A
+        403 is refused by Fluxer, and a retry gets the same answer, so it is logged once here and not kept. Returns
+        whether no further attempt is needed: the message is gone, or it was refused."""
+        self.remember_deleted(channel_id, message_id)
+        try:
+            await self._rest.delete_message(channel_id, message_id)
+        except asyncio.CancelledError:
+            raise
+        except FluxerHTTPError as exc:
+            if exc.status == 404:
+                return True
+            if exc.status == 403:
+                log_event(log, "board_old_delete_refused", level=logging.WARNING, channel_id=channel_id,
+                          reason=type(exc).__name__)
+                return True
+            log_event(log, "board_old_delete_failed", level=logging.WARNING, reason=type(exc).__name__)
+            return False
+        except Exception as exc:  # noqa: BLE001 - kept for the next check, which retries it
+            log_event(log, "board_old_delete_failed", level=logging.WARNING, reason=type(exc).__name__)
+            return False
+        return True
+
+    async def _read_board(self) -> _BoardState | None:
+        """The stored board state. A failed read is logged and gives None, so the caller treats the state as unknown."""
+        try:
+            state = await self._db.run(_board_state)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - a failed read must not stop the tick
+            log_event(log, "board_read_failed", level=logging.WARNING, reason=type(exc).__name__)
+            return None
+        self._board_channel = state.channel_id
+        return state
+
+    def on_games_message(self, channel_id: str) -> None:
+        """Arms the board check when a message lands in the board's channel. It does not kick the loop: a kick runs a
+        whole tick, and a busy channel would probe every server on every message. The check runs on the next scheduled
+        tick, which the poller's wait brings forward once a re-post is due."""
+        if self._is_board_channel(channel_id):
+            self.board_armed = True
+
+    def _is_board_channel(self, channel_id: str) -> bool:
+        """Whether a message in `channel_id` concerns the board: the stored board's channel, or the games channel when no
+        board is stored (or none has been read yet)."""
+        board_channel = self._board_channel if self._board_channel is not None else self._config.games_channel_id
+        return channel_id == board_channel
+
+    def _arm_board_for_channel(self, channel_id: str) -> None:
+        """A card posted in the board's channel arms the board check: the next check looks at the newest message."""
+        if self._is_board_channel(channel_id):
+            self.board_armed = True
+
+    async def reconcile_board(self) -> None:
+        """Checks the stored board message once, the way cards are checked. A message that is gone is forgotten."""
+        state = await self._db.run(_board_state)
+        if state.channel_id is None or state.message_id is None:
+            return
+        try:
+            await self._rest.get_message(state.channel_id, state.message_id)
+        except FluxerHTTPError as exc:
+            if exc.status == 404:
+                await self._db.run(lambda c: clear_posted(c, state.channel_id, state.message_id))
+            else:
+                log_event(log, "board_reconcile_failed", level=logging.WARNING, reason=type(exc).__name__)
+        except Exception as exc:  # noqa: BLE001 - a failed lookup keeps the stored message
+            log_event(log, "board_reconcile_failed", level=logging.WARNING, reason=type(exc).__name__)
+
     async def _render_for(self, view: ServerCard, *, scope: subscriptions.Subscription | None,
                           jump: bool) -> dict[str, Any]:
         """The embed for one view. `scope` is set for a local or both copy's own scope. `jump` says whether the next
@@ -359,7 +583,7 @@ class FluxerChat:
         sent = await self._rest.send_message(channel_id, embeds=payload["embeds"],
                                              allowed_mentions=payload["allowed_mentions"])
         message_id = sent["id"]
-        self._on_channel_post(channel_id)
+        self._arm_board_for_channel(channel_id)
         if sub_id is not None:
             await self._db.run(lambda c: bindings.set_copy_message(c, sub_id, message_id, rendered))
         else:
@@ -401,6 +625,23 @@ def clear_posted(conn: Any, channel_id: str, message_id: str) -> bool:
     if bindings.clear_copy_message_if(conn, channel_id, message_id) is not None:
         return True
     return bindings.clear_board_message_if(conn, channel_id, message_id)
+
+
+def _board_state(conn: Any) -> _BoardState:
+    found = bindings.board_message(conn)
+    if found is None:
+        return _BoardState(None, None, None)
+    return _BoardState(found.channel_id, found.message_id, found.content_hash)
+
+
+def _card_messages(conn: Any, listed: Sequence[cards.Card]) -> dict[int, bindings.CardMessage]:
+    """Where each listed card's message is posted. A card with no message has no entry."""
+    messages: dict[int, bindings.CardMessage] = {}
+    for card in listed:
+        posted = bindings.card_message(conn, card.id)
+        if posted is not None:
+            messages[card.id] = posted
+    return messages
 
 
 def _session_link(conn: Any, session_id: int, scope: subscriptions.Subscription | None
