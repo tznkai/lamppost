@@ -18,6 +18,7 @@ from pathlib import Path
 
 import pytest
 
+import lamppost_fluxer.db as dbmod
 from lamppost_fluxer.config import Config
 from lamppost_fluxer.db import LATEST_VERSION
 from tests.fakes import FakeFluxerState, expect, hold, make_gateway_app, make_rest_app, send
@@ -51,6 +52,16 @@ def _seeded_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, 
 def _card_row(db: Path) -> tuple:
     with contextlib.closing(sqlite3.connect(db)) as conn:
         return conn.execute("SELECT id, slug, message_id FROM cards WHERE id = 1").fetchone()
+
+
+def test_seed_v10_leaves_the_callers_monkeypatch_alone(tmp_path, monkeypatch):
+    # A patch the caller set before the helper runs must survive it. The value is one the real code never holds.
+    caller_value = 42
+    monkeypatch.setattr(dbmod, "LATEST_VERSION", caller_value)
+    data = tmp_path / "data"
+    data.mkdir()
+    seed_v10(data / "panel.db", monkeypatch)
+    assert dbmod.LATEST_VERSION == caller_value
 
 
 # AC1.1: the same database and status paths under the new package name ----------------------------------

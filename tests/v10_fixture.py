@@ -55,12 +55,16 @@ class V10Rows:
 
 
 def seed_v10(path: Path, monkeypatch: pytest.MonkeyPatch) -> V10Rows:
-    """Create a schema-10 file with at least one row in every table, and every message id filled."""
+    """Create a schema-10 file with at least one row in every table, and every message id filled.
+
+    The patches that stop the migrations at schema 10 are scoped to this helper. The caller's monkeypatch and
+    any patch it set before the call are left as they were.
+    """
     real_migrations = dbmod.load_migrations()
-    monkeypatch.setattr(dbmod, "load_migrations", lambda: real_migrations[:V10])
-    monkeypatch.setattr(dbmod, "LATEST_VERSION", V10)
-    Database.open(path).close()
-    monkeypatch.undo()
+    with monkeypatch.context() as m:
+        m.setattr(dbmod, "load_migrations", lambda: real_migrations[:V10])
+        m.setattr(dbmod, "LATEST_VERSION", V10)
+        Database.open(path).close()
     with contextlib.closing(sqlite3.connect(path)) as c:
         c.execute("PRAGMA foreign_keys = ON")
         c.execute(
