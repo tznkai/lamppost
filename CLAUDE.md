@@ -5,8 +5,9 @@
 
 Last verified: 2026-11-26
 
-Standalone project with two packages under `src/`: `fluxer_client` (a panel-agnostic Fluxer REST and
-gateway client) and `lamppost_fluxer` (the LampPost bot built on it). `fluxer_panel` is a two-file shim that keeps
+Standalone project. Its packages under `src/` are `lamppost` (the chat-neutral core), `lamppost_sources` (the game
+inputs), `fluxer_client` (a panel-agnostic Fluxer REST and gateway client) and `lamppost_fluxer` (the LampPost bot
+built on them). `fluxer_panel` is a two-file shim that keeps
 `python -m fluxer_panel` working for existing deployments. `README.md` has the
 user-facing description, the purge status file format and the "Exit 3" recovery steps.
 
@@ -449,12 +450,19 @@ Any change that moves referenced code must update `REVIEW.md` in the same change
 
 ## Database
 
-- `db.py` owns the single SQLite connection. All DB work goes through `await db.run(fn)`: one transaction per call,
-  on a single-thread executor.
+- `store/db.py` owns the single SQLite connection. All DB work goes through `await db.run(fn)`: one transaction per
+  call, on a single-thread executor.
 - Startup order: read-only integrity and version check; quarantine on corruption (never reset to an empty DB);
-  refuse a newer schema without touching the file; otherwise back up to `<db>.pre-v<N>` and apply pending migrations.
-  The directory and file pre-checks (`_check_directory`, `_check_writable`) run before any lookup or `_inspect`,
-  and the write probe in `_connect` stays authoritative.
+  refuse a newer schema without touching the file; otherwise take one backup per run and apply pending migrations.
+  The backup is `<db>.pre-v<N>` (N = the first pending core version) when core has pending migrations. Otherwise it
+  is `<db>.pre-<component>-v<N>`, named for the first pending registered set. The directory and file pre-checks
+  (`_check_directory`, `_check_writable`) run before any lookup or `_inspect`, and the write probe in `_connect` stays
+  authoritative.
+- Migration tests: a test for version N pins the database with `open_at(path, monkeypatch, core=N)` from
+  `tests/migration_util.py`, which also takes `extra={component: N}` for a registered set. It pins to the version
+  whose schema its assertions describe, never the latest, so later migrations do not change it. A test that needs a
+  database but no particular migration uses `open_test_db(path)` from `tests/dbutil.py`, which opens every
+  registered migration set.
 - Primary codes READONLY, CANTOPEN, BUSY and PERM map to `DatabaseRefused("unavailable")` and leave the file alone.
   Only corruption codes quarantine. Quarantine moves files aside under new names and never overwrites.
 - Card slots (migration 0007): `card_voice`, `card_text_channel` and `card_address` are each keyed by
