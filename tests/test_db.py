@@ -16,9 +16,11 @@ from pathlib import Path
 
 import pytest
 
+import lamppost.app
 import lamppost.store.db as dbmod
 from lamppost.logs import FIELDS_ATTR
 from lamppost.store.db import Database, DatabaseRefused, MigrationSet
+from tests.migration_util import open_at
 
 EXPECTED_TABLES = {
     "cards", "card_location", "card_seats", "card_voice", "card_text_channel", "card_address", "card_manager",
@@ -585,6 +587,12 @@ def _stub_testcomp(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(dbmod, "load_migrations", fake)
 
 
+def _register_testcomp(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Register TESTCOMP so open_at can pin it through `extra`. Call _stub_testcomp's work first, or here."""
+    monkeypatch.setattr(lamppost.app, "MIGRATION_SETS", (TESTCOMP,))
+    _stub_testcomp(monkeypatch)
+
+
 def _versions(path: Path) -> dict[str, int]:
     with contextlib.closing(sqlite3.connect(path)) as c:
         return dict(c.execute("SELECT component, version FROM schema_versions").fetchall())
@@ -603,9 +611,9 @@ def test_v10_file_with_an_extra_set_gets_core_11_then_the_extra_set(tmp_path: Pa
 
     path = tmp_path / "panel.db"
     seed_v10(path, monkeypatch)
-    _stub_testcomp(monkeypatch)
+    _register_testcomp(monkeypatch)
 
-    Database.open(path, (TESTCOMP,)).close()
+    open_at(path, monkeypatch, core=11, extra={"testcomp": 1}).close()
 
     assert _versions(path) == {"core": 11, "testcomp": 1}
     assert path.with_name("panel.db.pre-v11").exists()
@@ -617,13 +625,11 @@ def test_v10_file_with_an_extra_set_gets_core_11_then_the_extra_set(tmp_path: Pa
 def test_core_11_file_with_an_extra_set_gets_only_the_extra_set_and_its_own_backup(tmp_path: Path,
                                                                                    monkeypatch: pytest.MonkeyPatch
                                                                                    ) -> None:
-    from tests.migration_util import open_at
-
     path = tmp_path / "panel.db"
     open_at(path, monkeypatch, core=11).close()
-    _stub_testcomp(monkeypatch)
+    _register_testcomp(monkeypatch)
 
-    Database.open(path, (TESTCOMP,)).close()
+    open_at(path, monkeypatch, core=11, extra={"testcomp": 1}).close()
 
     assert _versions(path) == {"core": 11, "testcomp": 1}
     assert path.with_name("panel.db.pre-testcomp-v1").exists()
@@ -632,12 +638,10 @@ def test_core_11_file_with_an_extra_set_gets_only_the_extra_set_and_its_own_back
 
 def test_component_unknown_to_this_build_is_refused_and_untouched(tmp_path: Path,
                                                                   monkeypatch: pytest.MonkeyPatch) -> None:
-    from tests.migration_util import open_at
-
     path = tmp_path / "panel.db"
     open_at(path, monkeypatch, core=11).close()
-    _stub_testcomp(monkeypatch)
-    Database.open(path, (TESTCOMP,)).close()
+    _register_testcomp(monkeypatch)
+    open_at(path, monkeypatch, core=11, extra={"testcomp": 1}).close()
     before = (path.read_bytes(), path.stat().st_mtime_ns)
 
     with pytest.raises(DatabaseRefused) as info:
@@ -649,12 +653,10 @@ def test_component_unknown_to_this_build_is_refused_and_untouched(tmp_path: Path
 
 def test_extra_set_recorded_above_its_latest_is_refused_and_untouched(tmp_path: Path,
                                                                       monkeypatch: pytest.MonkeyPatch) -> None:
-    from tests.migration_util import open_at
-
     path = tmp_path / "panel.db"
     open_at(path, monkeypatch, core=11).close()
-    _stub_testcomp(monkeypatch)
-    Database.open(path, (TESTCOMP,)).close()
+    _register_testcomp(monkeypatch)
+    open_at(path, monkeypatch, core=11, extra={"testcomp": 1}).close()
     with contextlib.closing(sqlite3.connect(path)) as c:
         c.execute("UPDATE schema_versions SET version = 2 WHERE component = 'testcomp'")
         c.commit()
@@ -669,18 +671,17 @@ def test_extra_set_recorded_above_its_latest_is_refused_and_untouched(tmp_path: 
 
 def test_backup_log_names_the_component_it_backs_up(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                                     caplog: pytest.LogCaptureFixture) -> None:
-    from tests.migration_util import open_at
     from tests.v10_fixture import seed_v10
 
     core_path = tmp_path / "core.db"
     seed_v10(core_path, monkeypatch)
     extra_path = tmp_path / "extra.db"
     open_at(extra_path, monkeypatch, core=11).close()
-    _stub_testcomp(monkeypatch)
+    _register_testcomp(monkeypatch)
 
     with caplog.at_level(logging.INFO):
-        Database.open(core_path, (TESTCOMP,)).close()
-        Database.open(extra_path, (TESTCOMP,)).close()
+        open_at(core_path, monkeypatch, core=11, extra={"testcomp": 1}).close()
+        open_at(extra_path, monkeypatch, core=11, extra={"testcomp": 1}).close()
 
     backups = [getattr(r, FIELDS_ATTR) for r in caplog.records if r.getMessage() == "db_backup_written"]
     assert backups == [{"count": 11, "kind": "core"}, {"count": 1, "kind": "testcomp"}]
