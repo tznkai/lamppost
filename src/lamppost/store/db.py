@@ -23,6 +23,8 @@ from lamppost.logs import log_event
 log = logging.getLogger(__name__)
 _MIGRATION = re.compile(r"(\d{4})_[a-z0-9_]+\.sql")
 _COMPONENT = re.compile(r"[a-z][a-z0-9_]*")
+_AFTER_CORE = re.compile(r"-- after-core: ([1-9][0-9]*)")
+_FOREIGN_KEYS_OFF = "-- foreign-keys: off"
 CORE = "core"
 SCHEMA_VERSIONS_SINCE = 11   # the core version that creates schema_versions
 SIDE_FILES = ("-wal", "-shm", "-journal")
@@ -38,9 +40,35 @@ class DatabaseRefused(Exception):
         self.reason = reason
 
 
+def _header_lines(sql: str) -> list[str]:
+    """The comment lines before the first statement, each with its trailing whitespace removed."""
+    headers = []
+    for line in sql.splitlines():
+        stripped = line.rstrip()
+        if not stripped:
+            continue
+        if not stripped.startswith("--"):
+            break
+        headers.append(stripped)
+    return headers
+
+
+def _after_core(sql: str) -> int | None:
+    """N from a `-- after-core: N` header, or None when the migration is untagged."""
+    for line in _header_lines(sql):
+        m = _AFTER_CORE.fullmatch(line)
+        if m:
+            return int(m.group(1))
+    return None
+
+
+def _foreign_keys_off(sql: str) -> bool:
+    return _FOREIGN_KEYS_OFF in _header_lines(sql)
+
+
 def load_migrations(package: str = "lamppost.store", folder: str = "migrations") -> list[tuple[int, str]]:
-    """[(version, sql)] sorted, read from `folder` inside `package`; versions must be 1..N with no gaps (raises
-    RuntimeError otherwise)."""
+    """[(version, sql)] sorted, read from `folder` inside `package`; versions must be 1..N with no gaps, and an
+    `after-core` tag must name core 11 or later (raises RuntimeError otherwise)."""
     found = []
     for entry in importlib.resources.files(package).joinpath(folder).iterdir():
         m = _MIGRATION.fullmatch(entry.name)
@@ -49,6 +77,10 @@ def load_migrations(package: str = "lamppost.store", folder: str = "migrations")
     found.sort()
     if [v for v, _ in found] != list(range(1, len(found) + 1)):
         raise RuntimeError("migration versions must be contiguous from 1")
+    for _, sql in found:
+        after = _after_core(sql)
+        if after is not None and after < SCHEMA_VERSIONS_SINCE:
+            raise RuntimeError(f"after-core must be at least {SCHEMA_VERSIONS_SINCE}")
     return found
 
 
@@ -165,27 +197,46 @@ def _check_not_newer(versions: dict[str, int], extra_sets: Sequence[MigrationSet
 
 def _migration_plan(current: dict[str, int], extra_sets: Sequence[MigrationSet]
                     ) -> list[tuple[str, int, str]]:
-    """(component, version, sql) for every pending migration: core first, then each extra set in registry order.
-    Each script carries its version SQL. Core versions set user_version, and from SCHEMA_VERSIONS_SINCE on also
+    """(component, version, sql) for every pending migration. Core versions run in order. An extra migration tagged
+    `-- after-core: N` runs right after core N; untagged extra migrations run after the last core version, in registry
+    order. Each script carries its version SQL. Core versions set user_version, and from SCHEMA_VERSIONS_SINCE on also
     record the core row. An extra set records only its own row, which needs core at or above SCHEMA_VERSIONS_SINCE:
-    core runs first, so that holds by the time an extra set's row is written."""
-    plan: list[tuple[str, int, str]] = []
+    core runs first, so that holds by the time an extra set's row is written.
+
+    A tagged extra migration still pending while core is already past N cannot be ordered: that happens only when a
+    build without the extra set upgraded the file. It is refused here, before any backup or write."""
+    core_all = load_migrations()
     core_done = current.get(CORE, 0)
-    core_pending = [(v, sql) for v, sql in load_migrations() if v > core_done]
+    core_pending = [(v, sql) for v, sql in core_all if v > core_done]
+    final_core = max([core_done] + [v for v, _ in core_pending])
+    if extra_sets and final_core < SCHEMA_VERSIONS_SINCE:
+        raise RuntimeError("an extra set needs schema_versions, which core 11 creates")
+    tagged: dict[int, list[tuple[str, int, str]]] = {}
+    untagged: list[tuple[str, int, str]] = []
+    for extra in extra_sets:
+        done = current.get(extra.component, 0)
+        for version, sql in load_migrations(extra.package, extra.folder):
+            if version <= done:
+                continue
+            entry = (extra.component, version, f"{sql}\n{_record_sql(extra.component, version)}")
+            after = _after_core(sql)
+            if after is None:
+                untagged.append(entry)
+                continue
+            if after > len(core_all):
+                raise RuntimeError("after-core names a core version this build does not have")
+            if after <= core_done:
+                log_event(log, "db_migration_order", level=logging.ERROR, kind=extra.component, code=after)
+                raise DatabaseRefused("unavailable")
+            tagged.setdefault(after, []).append(entry)
+    plan: list[tuple[str, int, str]] = []
     for version, sql in core_pending:
         version_sql = f"PRAGMA user_version = {version};"
         if version >= SCHEMA_VERSIONS_SINCE:
             version_sql += _record_sql(CORE, version)
         plan.append((CORE, version, f"{sql}\n{version_sql}"))
-    final_core = max([core_done] + [v for v, _ in core_pending])
-    if extra_sets and final_core < SCHEMA_VERSIONS_SINCE:
-        raise RuntimeError("an extra set needs schema_versions, which core 11 creates")
-    for extra in extra_sets:
-        done = current.get(extra.component, 0)
-        for version, sql in load_migrations(extra.package, extra.folder):
-            if version > done:
-                plan.append((extra.component, version, f"{sql}\n{_record_sql(extra.component, version)}"))
-    return plan
+        plan.extend(tagged.pop(version, []))
+    return plan + untagged
 
 
 def _record_sql(component: str, version: int) -> str:
@@ -298,13 +349,36 @@ class Database:
             fsync_dir(path.parent)      # the backup's directory entry must survive a crash before the migration commits
             log_event(log, "db_backup_written", count=first, kind=component)
         for component, version, sql in plan:
-            try:
-                self._conn.executescript(f"BEGIN IMMEDIATE;\n{sql}\nCOMMIT;")
-            except BaseException:
-                if self._conn.in_transaction:
-                    self._conn.execute("ROLLBACK")
-                raise
+            if _foreign_keys_off(sql):
+                self._run_with_foreign_keys_off(version, sql)
+            else:
+                try:
+                    self._conn.executescript(f"BEGIN IMMEDIATE;\n{sql}\nCOMMIT;")
+                except BaseException:
+                    if self._conn.in_transaction:
+                        self._conn.execute("ROLLBACK")
+                    raise
             log_event(log, "db_migrated", count=version, kind=component)
+
+    def _run_with_foreign_keys_off(self, version: int, sql: str) -> None:
+        """A table rebuild with foreign keys off (the `-- foreign-keys: off` header). The pragma cannot change inside a
+        transaction, so it is set first. The script stays in one open transaction; it commits only when
+        foreign_key_check finds nothing, and otherwise rolls back. Foreign keys go back on in every case."""
+        conn = self._conn
+        conn.execute("PRAGMA foreign_keys = OFF")
+        try:
+            conn.executescript(f"BEGIN IMMEDIATE;\n{sql}")
+            if conn.execute("PRAGMA foreign_key_check").fetchall():
+                conn.execute("ROLLBACK")
+                log_event(log, "db_migration_fk_violation", level=logging.ERROR, code=version)
+                raise RuntimeError("migration left a foreign key violation")
+            conn.execute("COMMIT")
+        except BaseException:
+            if conn.in_transaction:
+                conn.execute("ROLLBACK")
+            raise
+        finally:
+            conn.execute("PRAGMA foreign_keys = ON")
 
     async def run[T](self, fn: Callable[[sqlite3.Connection], T]) -> T:
         """Run fn(conn) in one transaction on the DB thread; commit on return, roll back on any exception."""

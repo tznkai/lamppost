@@ -688,3 +688,178 @@ def test_backup_log_names_the_component_it_backs_up(tmp_path: Path, monkeypatch:
 
     backups = [getattr(r, FIELDS_ATTR) for r in caplog.records if r.getMessage() == "db_backup_written"]
     assert backups == [{"count": 11, "kind": "core"}, {"count": 1, "kind": "testcomp"}]
+
+
+# Ordered extra migrations and foreign-keys-off rebuilds (Task 7) -------------------------------------
+
+AFTER_11 = "-- after-core: 11\n"
+FK_OFF = "-- foreign-keys: off\n"
+CORE_12_SQL = "CREATE TABLE t_core12 (a INTEGER) STRICT;"
+TX_SQL = "CREATE TABLE t_x (a INTEGER) STRICT;\nINSERT INTO t_x (a) VALUES (1);"
+DROP_TX_SQL = "DROP TABLE t_x;"
+
+
+def _register(monkeypatch: pytest.MonkeyPatch, *, testcomp: tuple[tuple[int, str], ...],
+              core_12: str | None = None) -> None:
+    """Register TESTCOMP with the given migrations, and optionally add a fake core 12. Call after any seed_v10."""
+    monkeypatch.setattr(lamppost.app, "MIGRATION_SETS", (TESTCOMP,))
+    real = dbmod.load_migrations
+
+    def fake(package: str = "lamppost.store", folder: str = "migrations") -> list[tuple[int, str]]:
+        if package == "tests_migration_pkg":
+            return list(testcomp)
+        found = real(package, folder)
+        if package == "lamppost.store" and core_12 is not None:
+            found = found + [(12, core_12)]
+        return found
+
+    monkeypatch.setattr(dbmod, "load_migrations", fake)
+
+
+def _order(caplog: pytest.LogCaptureFixture) -> list[tuple[str, int]]:
+    fields = [getattr(r, FIELDS_ATTR) for r in caplog.records if r.getMessage() == "db_migrated"]
+    return [(f["kind"], f["count"]) for f in fields]
+
+
+def _raw_tables(path: Path) -> set[str]:
+    with contextlib.closing(sqlite3.connect(path)) as c:
+        return _tables(c)
+
+
+def test_tagged_extra_runs_right_after_its_core_version_on_a_v10_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                      caplog: pytest.LogCaptureFixture) -> None:
+    from tests.v10_fixture import seed_v10
+
+    path = tmp_path / "panel.db"
+    seed_v10(path, monkeypatch)
+    _register(monkeypatch, testcomp=((1, AFTER_11 + TX_SQL),), core_12=DROP_TX_SQL)
+
+    with caplog.at_level(logging.INFO):
+        open_at(path, monkeypatch, core=12, extra={"testcomp": 1}).close()
+
+    assert _order(caplog) == [("core", 11), ("testcomp", 1), ("core", 12)]
+    assert _versions(path) == {"core": 12, "testcomp": 1}
+    assert "t_x" not in _raw_tables(path)
+
+
+def test_tagged_extra_runs_in_the_same_order_on_a_fresh_database(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                 caplog: pytest.LogCaptureFixture) -> None:
+    _register(monkeypatch, testcomp=((1, AFTER_11 + TX_SQL),), core_12=DROP_TX_SQL)
+
+    with caplog.at_level(logging.INFO):
+        open_at(tmp_path / "panel.db", monkeypatch, core=12, extra={"testcomp": 1}).close()
+
+    assert _order(caplog) == [("core", v) for v in range(1, 12)] + [("testcomp", 1), ("core", 12)]
+
+
+def test_tagged_extra_pending_past_its_core_version_is_refused_and_untouched(tmp_path: Path,
+                                                                             monkeypatch: pytest.MonkeyPatch,
+                                                                             caplog: pytest.LogCaptureFixture) -> None:
+    path = tmp_path / "panel.db"
+    _register(monkeypatch, testcomp=((1, AFTER_11 + TX_SQL),), core_12=CORE_12_SQL)
+    open_at(path, monkeypatch, core=12).close()          # a build without the extra set upgraded the file
+    before = (path.read_bytes(), path.stat().st_mtime_ns, set(tmp_path.iterdir()))
+
+    with caplog.at_level(logging.ERROR), pytest.raises(DatabaseRefused) as info:
+        open_at(path, monkeypatch, core=12, extra={"testcomp": 1})
+
+    assert info.value.reason == "unavailable"
+    orders = [getattr(r, FIELDS_ATTR) for r in caplog.records if r.getMessage() == "db_migration_order"]
+    assert orders == [{"kind": "testcomp", "code": 11}]
+    assert (path.read_bytes(), path.stat().st_mtime_ns, set(tmp_path.iterdir())) == before
+
+
+def test_untagged_extra_runs_after_the_last_core_version(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                         caplog: pytest.LogCaptureFixture) -> None:
+    _register(monkeypatch, testcomp=((1, TX_SQL),), core_12=CORE_12_SQL)
+
+    with caplog.at_level(logging.INFO):
+        open_at(tmp_path / "panel.db", monkeypatch, core=12, extra={"testcomp": 1}).close()
+
+    assert _order(caplog) == [("core", v) for v in range(1, 13)] + [("testcomp", 1)]
+
+
+def test_after_core_below_11_is_rejected_by_load_migrations(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    package = tmp_path / "lp_early_order_pkg"
+    (package / "migrations").mkdir(parents=True)
+    (package / "__init__.py").write_text("", encoding="utf-8")
+    (package / "migrations" / "0001_early.sql").write_text(
+        "-- after-core: 5\nCREATE TABLE t_e (a INTEGER) STRICT;\n", encoding="utf-8")
+    monkeypatch.syspath_prepend(str(tmp_path))
+
+    with pytest.raises(RuntimeError):
+        dbmod.load_migrations("lp_early_order_pkg")
+
+
+# Foreign-keys-off rebuilds. The parent has a CASCADE child and a RESTRICT child, both populated by an extra set
+# that runs after core 11; core 12 rebuilds the parent.
+
+FK_SETUP_SQL = (
+    "CREATE TABLE t_parent (id INTEGER PRIMARY KEY) STRICT;\n"
+    "CREATE TABLE t_cascade (id INTEGER PRIMARY KEY, parent_id INTEGER NOT NULL REFERENCES t_parent (id)"
+    " ON DELETE CASCADE) STRICT;\n"
+    "CREATE TABLE t_restrict (id INTEGER PRIMARY KEY, parent_id INTEGER NOT NULL REFERENCES t_parent (id)"
+    " ON DELETE RESTRICT) STRICT;\n"
+    "INSERT INTO t_parent (id) VALUES (1), (2);\n"
+    "INSERT INTO t_cascade (id, parent_id) VALUES (10, 1), (11, 2);\n"
+    "INSERT INTO t_restrict (id, parent_id) VALUES (20, 1), (21, 2);\n"
+)
+REBUILD_PARENT_SQL = (
+    "CREATE TABLE t_parent_new (id INTEGER PRIMARY KEY) STRICT;\n"
+    "INSERT INTO t_parent_new (id) SELECT id FROM t_parent;\n"
+    "DROP TABLE t_parent;\n"
+    "ALTER TABLE t_parent_new RENAME TO t_parent;\n"
+)
+DANGLING_REBUILD_SQL = REBUILD_PARENT_SQL.replace("SELECT id FROM t_parent;", "SELECT id FROM t_parent WHERE id <> 1;")
+
+
+def _children(path: Path) -> tuple[list[tuple[int, ...]], list[tuple[int, ...]], list[tuple[int, ...]]]:
+    with contextlib.closing(sqlite3.connect(path)) as c:
+        return (c.execute("SELECT id FROM t_parent ORDER BY id").fetchall(),
+                c.execute("SELECT id, parent_id FROM t_cascade ORDER BY id").fetchall(),
+                c.execute("SELECT id, parent_id FROM t_restrict ORDER BY id").fetchall())
+
+
+async def test_foreign_keys_off_rebuild_keeps_every_child_row(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                              caplog: pytest.LogCaptureFixture) -> None:
+    path = tmp_path / "panel.db"
+    _register(monkeypatch, testcomp=((1, AFTER_11 + FK_SETUP_SQL),), core_12=FK_OFF + REBUILD_PARENT_SQL)
+
+    database = open_at(path, monkeypatch, core=12, extra={"testcomp": 1})
+    try:
+        assert await database.run(lambda c: c.execute("PRAGMA foreign_keys").fetchone()[0]) == 1
+        assert await database.run(lambda c: c.execute("PRAGMA foreign_key_check").fetchall()) == []
+    finally:
+        database.close()
+
+    assert _children(path) == ([(1,), (2,)], [(10, 1), (11, 2)], [(20, 1), (21, 2)])
+    assert _versions(path) == {"core": 12, "testcomp": 1}
+
+
+def test_foreign_keys_off_rebuild_with_a_dangling_child_is_rolled_back(tmp_path: Path,
+                                                                       monkeypatch: pytest.MonkeyPatch,
+                                                                       caplog: pytest.LogCaptureFixture) -> None:
+    path = tmp_path / "panel.db"
+    _register(monkeypatch, testcomp=((1, AFTER_11 + FK_SETUP_SQL),),
+              core_12=FK_OFF + DANGLING_REBUILD_SQL)
+
+    with caplog.at_level(logging.ERROR), pytest.raises(RuntimeError):
+        open_at(path, monkeypatch, core=12, extra={"testcomp": 1})
+
+    assert _children(path) == ([(1,), (2,)], [(10, 1), (11, 2)], [(20, 1), (21, 2)])
+    assert _versions(path) == {"core": 11, "testcomp": 1}
+    assert "t_parent_new" not in _raw_tables(path)
+    fk = [getattr(r, FIELDS_ATTR) for r in caplog.records if r.getMessage() == "db_migration_fk_violation"]
+    assert fk == [{"code": 12}]
+
+
+def test_the_same_rebuild_without_the_header_fails_on_the_restrict_child(tmp_path: Path,
+                                                                         monkeypatch: pytest.MonkeyPatch) -> None:
+    path = tmp_path / "panel.db"
+    _register(monkeypatch, testcomp=((1, AFTER_11 + FK_SETUP_SQL),), core_12=REBUILD_PARENT_SQL)
+
+    with pytest.raises(sqlite3.IntegrityError):
+        open_at(path, monkeypatch, core=12, extra={"testcomp": 1})
+
+    assert _children(path) == ([(1,), (2,)], [(10, 1), (11, 2)], [(20, 1), (21, 2)])
+    assert _versions(path) == {"core": 11, "testcomp": 1}

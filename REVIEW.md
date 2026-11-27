@@ -145,25 +145,25 @@ Paths are relative to this directory.
 
 ## DB quarantine and backups
 
-- `src/lamppost/store/db.py:28` `SIDE_FILES = ("-wal", "-shm", "-journal")` — a quarantined database takes its side files with it, including a hot `-journal`.
-- `src/lamppost/store/db.py:77` `_UNAVAILABLE_CODES = frozenset(` — BUSY, READONLY, CANTOPEN and PERM mean this process cannot use the file right now. The panel refuses as `unavailable` and leaves the file alone. Corruption codes are the only ones that quarantine.
-- `src/lamppost/store/db.py:96` `def _check_directory(` — refuses unless the data directory is readable, searchable and writable. This runs before any lookup in the directory.
-- `src/lamppost/store/db.py:110` `def _check_writable(` — pre-checks the existing database file before SQLite creates any side file.
-- `src/lamppost/store/db.py:126` `def _inspect(` — the startup check, through a read-only connection. Any error that is not corruption is refused as `unavailable`.
-- `src/lamppost/store/db.py:135` `?mode=ro", uri=True)` — the inspection connection is opened read-only.
-- `src/lamppost/store/db.py:197` `def _write_probe(` — proves the file can be written and its lock taken. It writes the same `user_version` and always rolls back.
-- `src/lamppost/store/db.py:213` `def _quarantine(` — moves the damaged file and its side files aside under new names. Nothing is overwritten.
-- `src/lamppost/store/db.py:232` `except PermissionError:` — a data directory the process cannot create is `unavailable`. Other `mkdir` errors stay exit 1.
-- `src/lamppost/store/db.py:239` `path.parent.glob(glob.escape(path.name)` — after a quarantine, a missing database with a `.corrupt*` file beside it is refused. The panel never silently replaces it with an empty database.
-- `src/lamppost/store/db.py:241` `log_event(log, "db_quarantine_pending"` — the refusal for the case above.
-- `src/lamppost/store/db.py:163` `raise DatabaseRefused("schema_newer")` — a newer schema is refused, and the file is not touched.
-- `src/lamppost/store/db.py:160` `latest = -1` — a component this build does not know is refused as `schema_newer`, so an unknown component never reaches the migration runner.
-- `src/lamppost/store/db.py:67` `if not _COMPONENT.fullmatch(self.component)` — a migration set's component name must match the identifier pattern, or it is refused. The name is interpolated into SQL, so this check is what keeps that SQL safe.
-- `src/lamppost/store/db.py:192` `# component matches _COMPONENT` — the interpolation in `_record_sql` is safe only because the name was checked by the line above. Any new caller must go through `MigrationSet` or pass the constant `CORE`.
-- `src/lamppost/store/db.py:256` `_primary_code(exc) in _UNAVAILABLE_CODES` — a connection failure with an unavailable code becomes the `unavailable` refusal.
-- `src/lamppost/store/db.py:276` `conn.execute("PRAGMA secure_delete = ON")` — deleted rows are overwritten on disk, so purged data does not survive in free pages. Backup copies are not covered (see the next reference).
-- `src/lamppost/store/db.py:292` `next_free_path(path, suffix)` — the pre-migration backup. A `.pre-v<N>` backup keeps the rows that were purged before it was taken. Rotating those backups is a deployment concern, not a code one.
-- `src/lamppost/store/db.py:298` `# the backup's directory entry must survive` — the backup's directory is fsynced before the migration commits.
+- `src/lamppost/store/db.py:30` `SIDE_FILES = ("-wal", "-shm", "-journal")` — a quarantined database takes its side files with it, including a hot `-journal`.
+- `src/lamppost/store/db.py:109` `_UNAVAILABLE_CODES = frozenset(` — BUSY, READONLY, CANTOPEN and PERM mean this process cannot use the file right now. The panel refuses as `unavailable` and leaves the file alone. Corruption codes are the only ones that quarantine.
+- `src/lamppost/store/db.py:128` `def _check_directory(` — refuses unless the data directory is readable, searchable and writable. This runs before any lookup in the directory.
+- `src/lamppost/store/db.py:142` `def _check_writable(` — pre-checks the existing database file before SQLite creates any side file.
+- `src/lamppost/store/db.py:158` `def _inspect(` — the startup check, through a read-only connection. Any error that is not corruption is refused as `unavailable`.
+- `src/lamppost/store/db.py:167` `?mode=ro", uri=True)` — the inspection connection is opened read-only.
+- `src/lamppost/store/db.py:248` `def _write_probe(` — proves the file can be written and its lock taken. It writes the same `user_version` and always rolls back.
+- `src/lamppost/store/db.py:264` `def _quarantine(` — moves the damaged file and its side files aside under new names. Nothing is overwritten.
+- `src/lamppost/store/db.py:283` `except PermissionError:` — a data directory the process cannot create is `unavailable`. Other `mkdir` errors stay exit 1.
+- `src/lamppost/store/db.py:290` `path.parent.glob(glob.escape(path.name)` — after a quarantine, a missing database with a `.corrupt*` file beside it is refused. The panel never silently replaces it with an empty database.
+- `src/lamppost/store/db.py:292` `log_event(log, "db_quarantine_pending"` — the refusal for the case above.
+- `src/lamppost/store/db.py:195` `raise DatabaseRefused("schema_newer")` — a newer schema is refused, and the file is not touched.
+- `src/lamppost/store/db.py:192` `latest = -1` — a component this build does not know is refused as `schema_newer`, so an unknown component never reaches the migration runner.
+- `src/lamppost/store/db.py:99` `if not _COMPONENT.fullmatch(self.component)` — a migration set's component name must match the identifier pattern, or it is refused. The name is interpolated into SQL, so this check is what keeps that SQL safe.
+- `src/lamppost/store/db.py:243` `# component matches _COMPONENT` — the interpolation in `_record_sql` is safe only because the name was checked by the line above. Any new caller must go through `MigrationSet` or pass the constant `CORE`.
+- `src/lamppost/store/db.py:307` `_primary_code(exc) in _UNAVAILABLE_CODES` — a connection failure with an unavailable code becomes the `unavailable` refusal.
+- `src/lamppost/store/db.py:327` `conn.execute("PRAGMA secure_delete = ON")` — deleted rows are overwritten on disk, so purged data does not survive in free pages. Backup copies are not covered (see the next reference).
+- `src/lamppost/store/db.py:343` `next_free_path(path, suffix)` — the pre-migration backup. A `.pre-v<N>` backup keeps the rows that were purged before it was taken. Rotating those backups is a deployment concern, not a code one.
+- `src/lamppost/store/db.py:349` `# the backup's directory entry must survive` — the backup's directory is fsynced before the migration commits.
 
 ## Live-tool redaction
 

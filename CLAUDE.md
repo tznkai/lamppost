@@ -524,6 +524,12 @@ Any change that moves referenced code must update `REVIEW.md` in the same change
   (exactly one object id per row, cascading with the subscription and the object).
 - Migrations: `src/lamppost/store/migrations/NNNN_name.sql`, numbered and contiguous from `0001`. Never edit a migration
   after release; add a new file instead. Do not put `BEGIN`, `COMMIT` or `PRAGMA user_version` in a file: the runner adds them.
+- Migration headers (comment lines before the first statement). `-- after-core: N` (N at least 11) on an extra set's
+  migration runs it right after core N, before core N+1; untagged extra migrations run after the last core version.
+  A tagged migration still pending once core is past N is refused (`db_migration_order`) and the file is untouched.
+  `-- foreign-keys: off` runs the migration with foreign keys off, in one transaction that commits only when
+  `foreign_key_check` is empty (`db_migration_fk_violation` otherwise). Use it for a 12-step table rebuild of a table
+  that other tables reference.
 - `secure_delete = ON` is set, so purged rows do not survive in free pages. `.pre-v<N>` backups are not covered by that
   and keep rows purged before they were taken.
 
