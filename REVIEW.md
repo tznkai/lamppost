@@ -39,7 +39,7 @@ Paths are relative to this directory.
 - `src/fluxer_client/events.py:263` `log.warning("malformed %s payload: field %s", t, exc.field_name)` — a malformed payload is logged with the field name only.
 - `src/fluxer_client/events.py:267` `field "?"` — the catch-all logs a placeholder, not the exception text, which may carry the value.
 - `src/fluxer_client/gateway.py:76` `log.warning("gateway connection failed: %r", exc)` — a plain-text `fluxer_client` record. Its repr can include the instance host in stdout logs. That is acceptable because logs are not tracked, but reviewers should know it is there. Token redaction still applies.
-- `src/lamppost_fluxer/poller.py:889` `log_event(log, "subscription_failed", level=logging.WARNING, card_id=card_id, channel_id=channel_id,` — a failed copy is logged with its card id, channel id and exception type only. No title, slug, channel name or message text is logged.
+- `src/lamppost_fluxer/poller.py:922` `log_event(log, "subscription_failed", level=logging.WARNING, card_id=card_id, channel_id=channel_id,` — a failed copy is logged with its card id, channel id and exception type only. No title, slug, channel name or message text is logged.
 
 ## Admin authorization
 
@@ -92,25 +92,25 @@ Paths are relative to this directory.
 
 ## Reactions and presses
 
-- `src/lamppost_fluxer/presses.py:206` `if event.guild_id is None or event.user_id == self._identity.user_id or event.user_is_bot:` — DM reactions, the bot's own reactions and another bot's reactions never reach the press adapter.
-- `src/lamppost_fluxer/presses.py:224` `in POLL_ACTION_EMOJI:` — 📅 and 🔁 on a poll message go to the poll flow before the kill switch and the rate limits, and only an add counts; a removal reaches nothing, because the poll flow removes the presser's reaction.
-- `src/lamppost_fluxer/poll_flow.py:277` `if user_id != poll.starter_id and not admin.is_admin_id(user_id, self._config):` — a 📅 or 🔁 on a poll message acts only for the poll's starter or a listed admin; anyone else's is removed and does nothing.
-- `src/lamppost_fluxer/poll_flow.py:314` `runoff = await self._db.run(lambda c: polls.child_of(c, poll_id))` — 📅 on a poll refuses when a runoff was started from it, checked under the poll's lock, so 📅 and 🔁 on one poll cannot both act.
-- `src/lamppost_fluxer/poll_flow.py:359` `if view.poll.session_id is not None:` — 🔁 refuses when the winner is already scheduled, checked under the same lock as the 📅 path's check above it.
-- `src/lamppost_fluxer/presses.py:241` `if found is None or not found.switched_on:` — the kill switch, the global one and the card's own, is read before any rate limit, so a switched-off surface absorbs nothing and counts nothing.
-- `src/lamppost_fluxer/presses.py:292` `if last is not None and now - last < self._config.press_user_window_seconds:` — the per-user window. A repeated press from one user inside it is absorbed.
-- `src/lamppost_fluxer/presses.py:300` `if len(times) >= self._config.press_card_burst:` — the per-card burst limit. A card's presses past the burst are absorbed.
-- `src/lamppost_fluxer/presses.py:358` `await self._pacer.wait(event.channel_id)` — the reaction removal waits for the channel's shared budget before the call.
-- `src/lamppost_fluxer/presses.py:359` `await self._rest.remove_reaction(event.channel_id, event.message_id, event.emoji.name, event.user_id)` — after a press is handled, the user's reaction is removed, so the button resets for the next tap.
-- `src/lamppost_fluxer/presses.py:362` `newly = await self._db.run(lambda c: interaction_settings.mark_degraded(c, channel, int(now)))` — a removal refused with 403 marks its channel degraded, and the admins are DMed once. A later press retries the removal at most once a day, and a success clears the mark.
+- `src/lamppost_fluxer/presses.py:209` `if event.guild_id is None or event.user_id == self._identity.user_id or event.user_is_bot:` — DM reactions, the bot's own reactions and another bot's reactions never reach the press adapter.
+- `src/lamppost_fluxer/presses.py:227` `in POLL_ACTION_EMOJI:` — 📅 and 🔁 on a poll message go to the poll flow before the kill switch and the rate limits, and only an add counts; a removal reaches nothing, because the poll flow removes the presser's reaction.
+- `src/lamppost_fluxer/poll_flow.py:278` `if user_id != poll.starter_id and not admin.is_admin_id(user_id, self._config):` — a 📅 or 🔁 on a poll message acts only for the poll's starter or a listed admin; anyone else's is removed and does nothing.
+- `src/lamppost_fluxer/poll_flow.py:315` `runoff = await self._db.run(lambda c: polls.child_of(c, poll_id))` — 📅 on a poll refuses when a runoff was started from it, checked under the poll's lock, so 📅 and 🔁 on one poll cannot both act.
+- `src/lamppost_fluxer/poll_flow.py:360` `if view.poll.session_id is not None:` — 🔁 refuses when the winner is already scheduled, checked under the same lock as the 📅 path's check above it.
+- `src/lamppost_fluxer/presses.py:244` `if found is None or not found.switched_on:` — the kill switch, the global one and the card's own, is read before any rate limit, so a switched-off surface absorbs nothing and counts nothing.
+- `src/lamppost_fluxer/presses.py:295` `if last is not None and now - last < self._config.press_user_window_seconds:` — the per-user window. A repeated press from one user inside it is absorbed.
+- `src/lamppost_fluxer/presses.py:303` `if len(times) >= self._config.press_card_burst:` — the per-card burst limit. A card's presses past the burst are absorbed.
+- `src/lamppost_fluxer/presses.py:361` `await self._pacer.wait(event.channel_id)` — the reaction removal waits for the channel's shared budget before the call.
+- `src/lamppost_fluxer/presses.py:362` `await self._rest.remove_reaction(event.channel_id, event.message_id, event.emoji.name, event.user_id)` — after a press is handled, the user's reaction is removed, so the button resets for the next tap.
+- `src/lamppost_fluxer/presses.py:365` `newly = await self._db.run(lambda c: interaction_settings.mark_degraded(c, channel, int(now)))` — a removal refused with 403 marks its channel degraded, and the admins are DMed once. A later press retries the removal at most once a day, and a success clears the mark.
 
 ## Play-now mentions
 
-- `src/lamppost_fluxer/interactions.py:86` `return {"parse": []}` — a play-now message with no follow role mentions nobody.
-- `src/lamppost_fluxer/interactions.py:87` `return {"parse": [], "roles": [role_id], "replied_user": False}` — the play-now role ping. Only the follow role of the play-now post's own scope can be mentioned, and only when `_scope_role_in` has matched it.
-- `src/lamppost_fluxer/interactions.py:93` `return role.role_id if role is not None and role.guild_id == guild_id else None` — the scope-role community check: a role from another community is never mentioned.
-- `src/lamppost_fluxer/interactions.py:445` `if channel_id == self._config.games_channel_id:` — the play-now guard in `send_play_now`. A play-now message is never sent to the games channel.
-- `src/lamppost_fluxer/interactions.py:446` `raise GamesChannelRefused` — the refusal happens before any REST call.
+- `src/lamppost_fluxer/interactions.py:87` `return {"parse": []}` — a play-now message with no follow role mentions nobody.
+- `src/lamppost_fluxer/interactions.py:88` `return {"parse": [], "roles": [role_id], "replied_user": False}` — the play-now role ping. Only the follow role of the play-now post's own scope can be mentioned, and only when `_scope_role_in` has matched it.
+- `src/lamppost_fluxer/interactions.py:94` `return role.role_id if role is not None and role.guild_id == guild_id else None` — the scope-role community check: a role from another community is never mentioned.
+- `src/lamppost_fluxer/interactions.py:447` `if channel_id == self._config.games_channel_id:` — the play-now guard in `send_play_now`. A play-now message is never sent to the games channel.
+- `src/lamppost_fluxer/interactions.py:448` `raise GamesChannelRefused` — the refusal happens before any REST call.
 
 ## Purge deletion
 
@@ -245,34 +245,34 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 
 ## Card rendering
 
-- `src/lamppost_fluxer/render.py:88` `def neutralise(` — breaks the mention forms (`@everyone`, `<@id>`, `<#id>`) with a zero-width joiner, so card text cannot ping anyone or form a mention.
-- `src/lamppost_fluxer/render.py:34` `_MD = re.compile(` — the markdown control characters that `escape` backslashes.
-- `src/lamppost_fluxer/render.py:93` `def escape(` — the escape for all card text: neutralise first, then escape markdown. Every user text passes through it before it enters an embed.
-- `src/lamppost_fluxer/render.py:123` `def code(` — a code span. Backticks are removed, because they cannot be escaped inside one.
-- `src/lamppost_fluxer/render.py:104` `def fit(` — cuts escaped text to a limit in UTF-16 units, the unit Fluxer counts in, without leaving a dangling backslash that would escape the ellipsis.
-- `src/lamppost_fluxer/render.py:346` `"allowed_mentions": {"parse": []}` — every card send and edit carries empty `allowed_mentions`.
-- `src/lamppost_fluxer/render.py:380` `def outside_location(has_location: bool)` — takes a bool, so the location text cannot reach the outside line.
-- `src/lamppost_fluxer/render.py:271` `fit(escape(channel.channel_name)` — a voice or text channel's name is escaped before it enters the field, so a name cannot form a link or a mention.
-- `src/lamppost_fluxer/render.py:356` `def _outside_channel(` — a channel name on the outside line is mention-neutralised, and the line shows it only when the link is verified.
+- `src/lamppost_fluxer/render.py:89` `def neutralise(` — breaks the mention forms (`@everyone`, `<@id>`, `<#id>`) with a zero-width joiner, so card text cannot ping anyone or form a mention.
+- `src/lamppost_fluxer/render.py:35` `_MD = re.compile(` — the markdown control characters that `escape` backslashes.
+- `src/lamppost_fluxer/render.py:94` `def escape(` — the escape for all card text: neutralise first, then escape markdown. Every user text passes through it before it enters an embed.
+- `src/lamppost_fluxer/render.py:124` `def code(` — a code span. Backticks are removed, because they cannot be escaped inside one.
+- `src/lamppost_fluxer/render.py:105` `def fit(` — cuts escaped text to a limit in UTF-16 units, the unit Fluxer counts in, without leaving a dangling backslash that would escape the ellipsis.
+- `src/lamppost_fluxer/render.py:350` `"allowed_mentions": {"parse": []}` — every card send and edit carries empty `allowed_mentions`.
+- `src/lamppost_fluxer/render.py:384` `def outside_location(has_location: bool)` — takes a bool, so the location text cannot reach the outside line.
+- `src/lamppost_fluxer/render.py:272` `fit(escape(channel.channel_name)` — a voice or text channel's name is escaped before it enters the field, so a name cannot form a link or a mention.
+- `src/lamppost_fluxer/render.py:360` `def _outside_channel(` — a channel name on the outside line is mention-neutralised, and the line shows it only when the link is verified.
 - `tests/test_render.py:706` `SENTINEL_LOCATION not in outside` — the test that the location text never appears in the outside rendering.
-- `src/lamppost_fluxer/render.py:133` `def channel_link(` — the only place a channel link is built. Both ids pass the snowflake check first.
-- `src/lamppost_fluxer/render.py:239` `suffix=escape(suffix)` — a slot's suffix is validated card text (`card_fields.suffix`), and it is escaped again before it enters the field name, as a second layer.
-- `src/lamppost_fluxer/render.py:369` `def outside_address(address: Address, public: bool) -> str:` — the single helper that decides, for every address slot, whether the outside line shows the host or only says the address is in Fluxer. The host is shown only when `public` is true, with or without a suffix.
-- `src/lamppost_fluxer/render.py:413` `lines.append(outside_address(address, address.public))` — the outside text sends each of the three address slots through that helper and has no other path to a host.
-- `src/lamppost_fluxer/render.py:429` `if address is not None and address.public:` — the play-now and session messages (both through `_join_fields`) show an address slot only when that slot is public.
-- `src/lamppost_fluxer/render.py:434` `value = (_channel_label(link, text.VOICE_UNNAMED) if far` — a mirror's voice slot shows only the channel name, so a mirror in a `both` copy never links into the games community or to the home message.
+- `src/lamppost_fluxer/render.py:134` `def channel_link(` — the only place a channel link is built. Both ids pass the snowflake check first.
+- `src/lamppost_fluxer/render.py:240` `suffix=escape(suffix)` — a slot's suffix is validated card text (`card_fields.suffix`), and it is escaped again before it enters the field name, as a second layer.
+- `src/lamppost_fluxer/render.py:373` `def outside_address(address: Address, public: bool) -> str:` — the single helper that decides, for every address slot, whether the outside line shows the host or only says the address is in Fluxer. The host is shown only when `public` is true, with or without a suffix.
+- `src/lamppost_fluxer/render.py:417` `lines.append(outside_address(address, address.public))` — the outside text sends each of the three address slots through that helper and has no other path to a host.
+- `src/lamppost_fluxer/render.py:433` `if address is not None and address.public:` — the play-now and session messages (both through `_join_fields`) show an address slot only when that slot is public.
+- `src/lamppost_fluxer/render.py:438` `value = (_channel_label(link, text.VOICE_UNNAMED) if far` — a mirror's voice slot shows only the channel name, so a mirror in a `both` copy never links into the games community or to the home message.
 - `tests/test_render_slots.py:141` `assert LAN_HOST not in outside` — the leak test: a private address in any one of the three slots never appears outside Fluxer.
-- `src/lamppost_fluxer/render.py:250` `def _fit_budget(` — keeps a card embed within 6000 UTF-16 units by shortening first_time, then the description, then join. No slot, label or link is cut.
+- `src/lamppost_fluxer/render.py:251` `def _fit_budget(` — keeps a card embed within 6000 UTF-16 units by shortening first_time, then the description, then join. No slot, label or link is cut.
 - `tests/test_text.py:27` `"guild" in node.value.lower()` — the scan that fails on any user-facing string that mentions a guild.
 
-- `src/lamppost_fluxer/render.py:141` `def jump_link(` — the only place a masked jump link is built. Its ids pass the snowflake check first.
-- `src/lamppost_fluxer/render.py:292` `fit(escape(card.title), LIMITS["board_title"])` — a board cell's title is escaped before it is fitted, so a title cannot ping anyone or form a link.
-- `src/lamppost_fluxer/render.py:316` `card.channel_id == games_channel_id` — a board status is a jump link only for a card whose message is in the board's channel, so the link's community is the one looked up for that channel, and no link leaves it.
-- `src/lamppost_fluxer/render.py:309` `return {"embeds": embeds, "allowed_mentions": {"parse": []}}` — the summary board message carries empty `allowed_mentions`.
-- `src/lamppost_fluxer/poller.py:646` `payload = render.card_message(embed)` — the card's own message and a home copy are sent with this near payload, whose `allowed_mentions` is `{"parse": []}`. A copy mentions nobody, the same as the card.
-- `src/lamppost_fluxer/poller.py:648` `far_payload = render.card_message(far_embed)` — a redirect copy outside the games community is sent with this payload instead. It is the same card with the next session's jump link left out, and it has the same `allowed_mentions`, so that copy mentions nobody either.
-- `src/lamppost_fluxer/poller.py:752` `home = games_guild is not None and sub.guild_id == games_guild` — the copy's community decides whether it gets the linked card rendering or the link-free one. A failed games-guild lookup (`None`) counts as far, so a copy gets the link-free rendering unless its community is confirmed to be the games community.
-- `src/lamppost_fluxer/poller.py:757` `if sub.is_scope and sub.id in scope_payloads:` — a local or both copy with its own entry gets its own scope's next session instead, and its jump link points into the copy's community (`sessions.scope_session_view` for a local copy, `sessions.both_session_view` for a both copy, whose home session links only to its own mirror). The payload still comes from `render.card_message`, so its `allowed_mentions` is empty.
+- `src/lamppost_fluxer/render.py:142` `def jump_link(` — the only place a masked jump link is built. Its ids pass the snowflake check first.
+- `src/lamppost_fluxer/render.py:296` `fit(escape(card.title), LIMITS["board_title"])` — a board cell's title is escaped before it is fitted, so a title cannot ping anyone or form a link.
+- `src/lamppost_fluxer/render.py:320` `posted.channel_id == games_channel_id` — a board status is a jump link only for a card whose message is in the board's channel, so the link's community is the one looked up for that channel, and no link leaves it.
+- `src/lamppost_fluxer/render.py:313` `return {"embeds": embeds, "allowed_mentions": {"parse": []}}` — the summary board message carries empty `allowed_mentions`.
+- `src/lamppost_fluxer/poller.py:650` `payload = render.card_message(embed)` — the card's own message and a home copy are sent with this near payload, whose `allowed_mentions` is `{"parse": []}`. A copy mentions nobody, the same as the card.
+- `src/lamppost_fluxer/poller.py:652` `far_payload = render.card_message(far_embed)` — a redirect copy outside the games community is sent with this payload instead. It is the same card with the next session's jump link left out, and it has the same `allowed_mentions`, so that copy mentions nobody either.
+- `src/lamppost_fluxer/poller.py:759` `home = games_guild is not None and sub.guild_id == games_guild` — the copy's community decides whether it gets the linked card rendering or the link-free one. A failed games-guild lookup (`None`) counts as far, so a copy gets the link-free rendering unless its community is confirmed to be the games community.
+- `src/lamppost_fluxer/poller.py:764` `if sub.is_scope and sub.id in scope_payloads:` — a local or both copy with its own entry gets its own scope's next session instead, and its jump link points into the copy's community (`sessions.scope_session_view` for a local copy, `sessions.both_session_view` for a both copy, whose home session links only to its own mirror). The payload still comes from `render.card_message`, so its `allowed_mentions` is empty.
 
 ## Card commands
 
@@ -281,38 +281,38 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 - `src/lamppost/domain/card_fields.py:41` `def suffix(field: str, value: str) -> str:` — the suffix validator. Suffixes are card text and will come from members later, so they are untrusted: composed to NFC, trimmed of spaces only (a newline is refused, not trimmed), runs of spaces collapsed, then 1 to 20 characters. A refusal names the field and the rule, never the value.
 - `src/lamppost/domain/card_fields.py:57` `def _suffix_char(` — the allowlist: Unicode letters, decimal digits and `SUFFIX_MARKS` (space and - + . '). Everything else is refused, parentheses, backticks, markdown, `@`, `<`, `#`, controls, format characters, bidi controls and emoji included, and so are the Hangul filler letters (`_BLANK_LETTERS`), which render blank.
 - `src/lamppost/store/migrations/0007_card_slots.sql:19` `suffix NOT GLOB` — the schema's second layer for suffixes, on all three slot tables: length 1-20, trimmed, no double space, and no ASCII control or punctuation other than - + . '.
-- `src/lamppost_fluxer/card_commands.py:244` `raise CardFieldError(field_name, "no_slot")` — a suffix is refused on an empty slot. The store's `set_suffix` writes only to a slot that still has a value, so a clear that lands first leaves no suffix behind.
+- `src/lamppost_fluxer/card_commands.py:245` `raise CardFieldError(field_name, "no_slot")` — a suffix is refused on an empty slot. The store's `set_suffix` writes only to a slot that still has a value, so a clear that lands first leaves no suffix behind.
 - `src/lamppost/domain/cards.py:396` `table = SLOT_KIND_TABLES[kind]` — the suffix write's table name comes from a fixed map, never from input. An unknown kind raises before any SQL.
 - `src/lamppost_fluxer/card_fields.py:51` `RENAMED_FIELDS = {"text_channel1": "text_channel"}` — the old field name is refused with a reply naming the new one. It is never read as an alias.
-- `src/lamppost_fluxer/card_commands.py:354` `exc.status in (403, 404)` — a 403 or a 404 from `get_guild` means the bot is not in that community. Both get the same "unverified" reply.
-- `src/lamppost_fluxer/card_commands.py:367` `if channel.get("type") != channel_type:` — the channel must be the type its slot takes: a voice channel for the voice slot, a text channel for a text slot.
-- `src/lamppost_fluxer/card_commands.py:55` `TEXT_CHANNEL_TYPE = 0` — the text channel type, the same value as Discord's. It was confirmed on a live instance: `tools/live/markup_live.py` printed type 0 for the posting channel.
-- `src/lamppost_fluxer/card_commands.py:369` `str(channel.get("guild_id")) != guild_id` — the channel must belong to the community the admin named.
-- `src/lamppost_fluxer/card_commands.py:663` `cards.set_state(conn, card_id, "archived", now)` — archive keeps the card row and its slots. It clears the message and sets the state, so the card can be read again.
-- `src/lamppost_fluxer/card_commands.py:866` `return text.SUBSCRIPTION_NOT_IN_COMMUNITY` — a subscription is refused unless the bot is in the community. `_check_channel` answers a 403 or 404 on the community lookup with an unverified link, and a subscription never stores one.
+- `src/lamppost_fluxer/card_commands.py:355` `exc.status in (403, 404)` — a 403 or a 404 from `get_guild` means the bot is not in that community. Both get the same "unverified" reply.
+- `src/lamppost_fluxer/card_commands.py:368` `if channel.get("type") != channel_type:` — the channel must be the type its slot takes: a voice channel for the voice slot, a text channel for a text slot.
+- `src/lamppost_fluxer/card_commands.py:56` `TEXT_CHANNEL_TYPE = 0` — the text channel type, the same value as Discord's. It was confirmed on a live instance: `tools/live/markup_live.py` printed type 0 for the posting channel.
+- `src/lamppost_fluxer/card_commands.py:370` `str(channel.get("guild_id")) != guild_id` — the channel must belong to the community the admin named.
+- `src/lamppost_fluxer/card_commands.py:666` `cards.set_state(conn, card_id, "archived", now)` — archive keeps the card row and its slots. It clears the message and sets the state, so the card can be read again.
+- `src/lamppost_fluxer/card_commands.py:869` `return text.SUBSCRIPTION_NOT_IN_COMMUNITY` — a subscription is refused unless the bot is in the community. `_check_channel` answers a 403 or 404 on the community lookup with an unverified link, and a subscription never stores one.
 
 ## Card poller
 
-- `src/lamppost_fluxer/poller.py:340` `log_event(log, "card_poll_failed"` — one card's failure is logged with the card id and the exception type only. The other cards still run.
-- `src/lamppost_fluxer/poller.py:818` `await self._rest.edit_message(channel_id, message_id, embeds=` — the edit sends embeds and `allowed_mentions` and never `content`, so an edit cannot erase the message text.
-- `src/lamppost_fluxer/poller.py:367` `cards.set_probe_tracking(c, card.id` — the alert state is saved before the DM goes out. A crash or a failed DM cannot send the alert a second time.
-- `src/lamppost_fluxer/poller.py:369` `await self._alert(card)` — the admin DM that follows that save.
-- `src/lamppost_fluxer/poller.py:861` `for kind, slots, channel_type in (("voice", card.voices, VOICE_CHANNEL_TYPE),` — the name refresh covers every verified link in all three voice slots and all three text channel slots, each checked against the channel type its slot takes.
-- `src/lamppost_fluxer/poller.py:431` `cards.set_voice_name_if(c, card_id` — a refreshed voice name is written only if that voice slot still holds the link that was read, so an admin's change during the lookup wins.
-- `src/lamppost_fluxer/poller.py:433` `cards.set_text_channel_name_if(c, card_id, slot` — the same compare-and-set for a text channel, keyed by slot: a name is written only while that slot still holds the link that was read.
-- `src/lamppost_fluxer/poller.py:420` `event = "voice_refresh_failed" if kind == "voice"` — a failed name check is logged with the card id and the exception type only. No channel name reaches the log.
-- `src/lamppost_fluxer/poller.py:835` `cards.set_hash_if(c, card_id` — the rendered hash is stored only if the message is still the same one, so a delete during an edit is not written back.
+- `src/lamppost_fluxer/poller.py:342` `log_event(log, "card_poll_failed"` — one card's failure is logged with the card id and the exception type only. The other cards still run.
+- `src/lamppost_fluxer/poller.py:826` `await self._rest.edit_message(channel_id, message_id, embeds=` — the edit sends embeds and `allowed_mentions` and never `content`, so an edit cannot erase the message text.
+- `src/lamppost_fluxer/poller.py:369` `cards.set_probe_tracking(c, card.id` — the alert state is saved before the DM goes out. A crash or a failed DM cannot send the alert a second time.
+- `src/lamppost_fluxer/poller.py:371` `await self._alert(card)` — the admin DM that follows that save.
+- `src/lamppost_fluxer/poller.py:869` `for kind, slots, channel_type in (("voice", card.voices, VOICE_CHANNEL_TYPE),` — the name refresh covers every verified link in all three voice slots and all three text channel slots, each checked against the channel type its slot takes.
+- `src/lamppost_fluxer/poller.py:433` `cards.set_voice_name_if(c, card_id` — a refreshed voice name is written only if that voice slot still holds the link that was read, so an admin's change during the lookup wins.
+- `src/lamppost_fluxer/poller.py:435` `cards.set_text_channel_name_if(c, card_id, slot` — the same compare-and-set for a text channel, keyed by slot: a name is written only while that slot still holds the link that was read.
+- `src/lamppost_fluxer/poller.py:422` `event = "voice_refresh_failed" if kind == "voice"` — a failed name check is logged with the card id and the exception type only. No channel name reaches the log.
+- `src/lamppost_fluxer/poller.py:843` `bindings.set_card_hash_if(c, card_id` — the rendered hash is stored only if the message is still the same one, so a delete during an edit is not written back.
 - `src/lamppost_fluxer/poller.py:64` `_DELETED_CAP = 256` — the remembered deletes are bounded. The oldest entries are evicted, which covers the window between a send and its commit.
-- `src/lamppost_fluxer/poller.py:849` `self._deleted[(channel_id, message_id)] = None` — a repeated delete keeps its place, so eviction is by insertion order.
+- `src/lamppost_fluxer/poller.py:857` `self._deleted[(channel_id, message_id)] = None` — a repeated delete keeps its place, so eviction is by insertion order.
 - `src/lamppost_fluxer/__main__.py:193` `poller_task.cancel()` — the poller is cancelled and awaited before the purge task, so no card write is in flight when the session closes.
 
-- `src/lamppost_fluxer/poller.py:605` `log_event(log, "board_sync_failed"` — a failed board post or edit is logged with the exception type only, and the next tick retries it. No title or status is logged.
-- `src/lamppost_fluxer/poller.py:637` `board.set_hash_if(c, channel_id` — the board hash is stored only while the board still holds that message, so a delete during an edit is not written back.
-- `src/lamppost_fluxer/poller.py:872` `if cards.clear_message_if(conn, channel_id, message_id) is not None:` — a MESSAGE_DELETE forgets a card message, a card's copy or the board message, in one transaction. Message ids are unique, so only one of the three can match.
-- `src/lamppost_fluxer/poller.py:594` `channel_id = state.channel_id if state.channel_id is not None else games_channel_id` — a stored board is edited in the channel it was posted in, so a change of `GAMES_CHANNEL_ID` never moves it. Its community is looked up for that channel.
-- `src/lamppost_fluxer/poller.py:589` `if state.message_id is None and not may_post:` — when this tick's first read of the stored board failed, no new board is posted in that tick, so a board is never posted while the stored state is unknown.
-- `src/lamppost_fluxer/poller.py:760` `await self._sync(card_id, post_channel=sub.channel_id, edit_channel=sub.channel_id,` — a copy's post and edit run the card's own sync path, so each send carries the card's `allowed_mentions`. One copy's failure is caught here and does not stop the others.
-- `src/lamppost_fluxer/poller.py:783` `await self._dm_admins(alert.format(slug=slug, channel_id=channel_id),` — the pause DM takes a fixed text, the card's slug (a-z, 0-9 and -) and a channel id. No title or other card text reaches it, and the channel is shown as a mention.
+- `src/lamppost_fluxer/poller.py:607` `log_event(log, "board_sync_failed"` — a failed board post or edit is logged with the exception type only, and the next tick retries it. No title or status is logged.
+- `src/lamppost_fluxer/poller.py:641` `bindings.set_board_hash_if(c, channel_id` — the board hash is stored only while the board still holds that message, so a delete during an edit is not written back.
+- `src/lamppost_fluxer/poller.py:880` `if bindings.clear_card_message_if(conn, channel_id, message_id) is not None:` — a MESSAGE_DELETE forgets a card message, a card's copy or the board message, in one transaction. Message ids are unique, so only one of the three can match.
+- `src/lamppost_fluxer/poller.py:596` `channel_id = state.channel_id if state.channel_id is not None else games_channel_id` — a stored board is edited in the channel it was posted in, so a change of `GAMES_CHANNEL_ID` never moves it. Its community is looked up for that channel.
+- `src/lamppost_fluxer/poller.py:591` `if state.message_id is None and not may_post:` — when this tick's first read of the stored board failed, no new board is posted in that tick, so a board is never posted while the stored state is unknown.
+- `src/lamppost_fluxer/poller.py:768` `await self._sync(card_id, post_channel=sub.channel_id, edit_channel=sub.channel_id,` — a copy's post and edit run the card's own sync path, so each send carries the card's `allowed_mentions`. One copy's failure is caught here and does not stop the others.
+- `src/lamppost_fluxer/poller.py:792` `await self._dm_admins(alert.format(slug=slug, channel_id=channel_id),` — the pause DM takes a fixed text, the card's slug (a-z, 0-9 and -) and a channel id. No title or other card text reaches it, and the channel is shown as a mention.
 - `src/lamppost_fluxer/text.py:228` `SUBSCRIPTION_PAUSED_ALERT = (` — the 403 pause DM's text. Its placeholders are the card's slug and the channel id, and nothing else.
 - `src/lamppost_fluxer/text.py:231` `SUBSCRIPTION_CHANNEL_GONE_ALERT = (` — the 404 pause DM's text. Its placeholders are the card's slug and the channel id, and nothing else.
 
@@ -364,14 +364,14 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 
 - `src/lamppost_fluxer/mirror_post.py:82` `allowed_mentions if allowed_mentions is not None else NO_MENTIONS` — the first post of a mirror carries the caller's allowed mentions (a play-now mirror pings only its own copy's role), and every other post carries none.
 - `src/lamppost_fluxer/mirror_post.py:140` `allowed_mentions=NO_MENTIONS, **_content_field(payload))` — every mirror edit sends empty allowed mentions, so an edit never re-pings anyone.
-- `src/lamppost_fluxer/interactions.py:389` `allowed_mentions=play_now_mentions(role_id))` — a play-now mirror's post mentions only the role its own copy resolved, or nobody.
-- `src/lamppost_fluxer/interactions.py:403` `role = _scope_role_in(scope.scope_for_sub(conn, card, sub), sub.guild_id)` — a mirror takes only the copy's own community role, so no other subscription's role can be mentioned in it.
+- `src/lamppost_fluxer/interactions.py:391` `allowed_mentions=play_now_mentions(role_id))` — a play-now mirror's post mentions only the role its own copy resolved, or nobody.
+- `src/lamppost_fluxer/interactions.py:405` `role = _scope_role_in(scope.scope_for_sub(conn, card, sub), sub.guild_id)` — a mirror takes only the copy's own community role, so no other subscription's role can be mentioned in it.
 - `src/lamppost_fluxer/poll_post.py:71` `if via_sub_id is None:` — a home ballot links the home poll, and a far ballot links only its subscription's mirror, or nothing.
 - `src/lamppost_fluxer/poll_post.py:101` `None if poll.session_id is None else session_jump(conn, poll.session_id, row.sub_id)` — each poll mirror's session link is its own copy's session mirror, or plain text: never the home session (AC3.6).
 - `src/lamppost_fluxer/session_post.py:34` `via = sessions.presence_via(conn, session.id, user_id)` — a session DM links a far user's own mirror, and the home message only for a user with no far origin.
-- `src/lamppost_fluxer/poll_flow.py:578` `if sub_id is None:` — the scheduled DM links the home session only to a home voter; a far voter gets their mirror, or no link.
+- `src/lamppost_fluxer/poll_flow.py:580` `if sub_id is None:` — the scheduled DM links the home session only to a home voter; a far voter gets their mirror, or no link.
 - `src/lamppost_fluxer/sessions.py:559` `mirror = mirrors.get(conn, "session", home.id, sub.id)` — a both copy's next-session line shows the home session with its mirror's jump in this copy, never the home message.
-- `src/lamppost_fluxer/render.py:661` `if instance_url is not None and poll_jump is not None` — a ballot with no jump gets no link, in both the open and the closed form.
+- `src/lamppost_fluxer/render.py:665` `if instance_url is not None and poll_jump is not None` — a ballot with no jump gets no link, in both the open and the closed form.
 - `src/lamppost_fluxer/mirrors.py:63` `WHERE EXISTS ` — a mirror row is stored only while its subscription is an active both copy, so a copy that left both cannot keep one.
 
 ## Subscription scopes and mirrors
@@ -381,14 +381,14 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 - `src/lamppost_fluxer/scope.py:46` `return scope.sub.local_channel_id or scope.sub.channel_id` — a local or both copy's scope posts only in its own channel: its local channel, else the copy's own channel.
 - `src/lamppost_fluxer/follow_roles.py:114` `_stored(c, RoleTarget(card, sub_id))` — the bell toggle reads only the stored role of the card or of the one subscription, so it never acts on another subscription's role.
 - `src/lamppost_fluxer/mirror_backfill.py:35` `async def backfill_locked(` — the back-fill entry point. It mirrors a card's upcoming home sessions and open home poll into a copy that enters `both`. The poller never calls it.
-- `src/lamppost_fluxer/card_commands.py:903` `backfill_locked(card, sub_id)` — its callers: the mode change to `both` and a channel change on a copy that stays `both`, both under the card lock, after the copy's channel is stored.
+- `src/lamppost_fluxer/card_commands.py:906` `backfill_locked(card, sub_id)` — its callers: the mode change to `both` and a channel change on a copy that stays `both`, both under the card lock, after the copy's channel is stored.
 - `src/lamppost_fluxer/poll_jobs.py:121` `None if found is None else found.via_sub_id` — a reminder links the poll message that the recipient's own ballot came from: home, or their far mirror. Without a ballot it takes the home link.
 - `src/lamppost_fluxer/scope_cleanup.py:116` `await ctx.session_commands.scrub(session)` — unsubscribe scrubs each scoped session message before any row is deleted, so no location stays in Fluxer.
 - `src/lamppost_fluxer/scope_cleanup.py:120` `_delete_scope_rows_tx(c, sub_id))` — the scope's play-now, poll and session rows are deleted only after those scrubs, in one transaction.
-- `src/lamppost_fluxer/card_commands.py:623` `cancel_card_sessions_locked(card_id, actor)` — archive cancels the upcoming sessions of every scope in one call under the card lock, before any poll is closed or other message is touched. The default scope is every scope, so a redirect copy's session is cancelled too.
-- `src/lamppost_fluxer/card_commands.py:689` `close_locked(poll.id, outcome_override="none")` — archive closes every open poll of the card, in every scope, with no winner (`polls.open_for_card_any`). A failed close is logged and the archive goes on.
-- `src/lamppost_fluxer/card_commands.py:631` `end_play_now_locked(live, counts)` — archive expires every live play-now post of every scope, and their mirrors get the end edit. The reactions of each post and of its mirrors are listed before the mirror rows are deleted, and cleared after the lock.
-- `src/lamppost_fluxer/card_commands.py:636` `delete_mirrors_locked(ctx, sub.id)` — archive deletes each subscription's mirrors before the copies and the card's message. Any failed mirror delete (not a 404) is named in the reply and never stops the archive.
+- `src/lamppost_fluxer/card_commands.py:624` `cancel_card_sessions_locked(card_id, actor)` — archive cancels the upcoming sessions of every scope in one call under the card lock, before any poll is closed or other message is touched. The default scope is every scope, so a redirect copy's session is cancelled too.
+- `src/lamppost_fluxer/card_commands.py:692` `close_locked(poll.id, outcome_override="none")` — archive closes every open poll of the card, in every scope, with no winner (`polls.open_for_card_any`). A failed close is logged and the archive goes on.
+- `src/lamppost_fluxer/card_commands.py:632` `end_play_now_locked(live, counts)` — archive expires every live play-now post of every scope, and their mirrors get the end edit. The reactions of each post and of its mirrors are listed before the mirror rows are deleted, and cleared after the lock.
+- `src/lamppost_fluxer/card_commands.py:637` `delete_mirrors_locked(ctx, sub.id)` — archive deletes each subscription's mirrors before the copies and the card's message. Any failed mirror delete (not a 404) is named in the reply and never stops the archive.
 
 ## Poll channel guard
 
@@ -410,7 +410,7 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 - `src/lamppost_fluxer/dm_router.py:151` `if not self._limiter.admit(event.author_id):` — a `!session` command from a non-admin is rate limited before it is parsed.
 - `src/lamppost_fluxer/dm_router.py:156` `poll_head = _head(event.content, self._config.prefix, "poll")` — a `!poll` command from a non-admin is admitted through the same non-admin limiter as `!session` (the admit call is the next branch), before it is parsed or reaches the poll commands.
 - `src/lamppost_fluxer/dm_router.py:163` `if admin.parse_head(event.content, self._config.prefix) is not None:` — admin heads (`!admin`, `!card`, `!request`) go to `admin.handle` unchanged, and `authorize` checks them there.
-- `src/lamppost_fluxer/session_flow.py:226` `if not self._limiter.admit(user):` — a 📅 reaction in a DM uses the same limiter.
+- `src/lamppost_fluxer/session_flow.py:227` `if not self._limiter.admit(user):` — a 📅 reaction in a DM uses the same limiter.
 - `src/lamppost_fluxer/session_commands.py:149` `return event.author_id == session.proposer_id or admin.authorize(event, self._config)` — a session change needs the proposer or an admin.
 
 ## DM backoff

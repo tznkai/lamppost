@@ -19,9 +19,10 @@ import pytest
 
 from fluxer_client import events
 from fluxer_client.rest import FluxerREST, encode_emoji
+from tests import fluxer_seed
 from tests.dbutil import open_test_db
 from lamppost_fluxer import interaction_settings, play_now, polls, text
-from lamppost.domain import board, cards, subscriptions
+from lamppost.domain import cards, subscriptions
 from lamppost_fluxer.config import Config
 from lamppost.store.db import Database
 from lamppost_fluxer.games import BotIdentity, GamesGuild
@@ -136,25 +137,25 @@ def seed(conn) -> None:
     card = cards.create_card(conn, slug="mc", title="Minecraft", author_id=ADMIN, now=1)
     assert card == CARD_ID
     cards.set_state(conn, card, "live", 1)
-    cards.set_message(conn, card, GAMES, CARD_MSG, HASH)
+    fluxer_seed.card(conn, card, GAMES, CARD_MSG, HASH)
     second = cards.create_card(conn, slug="ark", title="Ark", author_id=ADMIN, now=1)
     assert second == SECOND_ID
     cards.set_state(conn, second, "live", 1)
-    cards.set_message(conn, second, GAMES, SECOND_MSG, HASH)
+    fluxer_seed.card(conn, second, GAMES, SECOND_MSG, HASH)
     archived = cards.create_card(conn, slug="old", title="Old", author_id=ADMIN, now=1)
     assert archived == ARCHIVED_ID
     cards.set_state(conn, archived, "archived", 1)
-    cards.set_message(conn, archived, GAMES, ARCHIVED_MSG, HASH)
+    fluxer_seed.card(conn, archived, GAMES, ARCHIVED_MSG, HASH)
     subscriptions.add(conn, card, GUILD, COPY)
-    subscriptions.set_message(conn, card, COPY, COPY_MSG, HASH)
+    fluxer_seed.copy(conn, card, COPY, COPY_MSG, HASH)
     subscriptions.add(conn, card, OTHER_GUILD, FAR_COPY)
-    subscriptions.set_message(conn, card, FAR_COPY, FAR_MSG, HASH)
+    fluxer_seed.copy(conn, card, FAR_COPY, FAR_MSG, HASH)
     subscriptions.add(conn, card, GUILD, PAUSED)
-    subscriptions.set_message(conn, card, PAUSED, PAUSED_MSG, HASH)
+    fluxer_seed.copy(conn, card, PAUSED, PAUSED_MSG, HASH)
     subscriptions.pause(conn, card, PAUSED)
     play_now.add(conn, card_id=card, guild_id=GUILD, channel_id=PLAY_NOW_CHANNEL, message_id=PLAY_NOW_MSG,
                  presser_id=PRESSER, offers_wake=True, now=1, expires_at=10**9)
-    board.set_message(conn, GAMES, BOARD_MSG, HASH)
+    fluxer_seed.board(conn, GAMES, BOARD_MSG, HASH)
 
 
 @pytest.fixture

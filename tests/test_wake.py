@@ -15,6 +15,7 @@ import aiohttp
 import pytest
 
 from fluxer_client.rest import FluxerREST
+from tests import fluxer_seed
 from tests.dbutil import open_test_db
 from lamppost_fluxer import notify, render, wake_requests
 from lamppost.domain import cards
@@ -108,7 +109,9 @@ async def live_card(db: Database, slug: str = "mc", *, manager: bool = True, sta
     def create(c) -> int:
         card_id = cards.create_card(c, slug=slug, title=title, author_id="1001", now=1)
         cards.set_state(c, card_id, state, 1)
-        cards.set_message(c, card_id, CHANNEL, MESSAGE_ID, None)
+        # Each card gets its own message: a Fluxer message id is unique, and the first card keeps MESSAGE_ID.
+        message_id = MESSAGE_ID if card_id == 1 else str(int(MESSAGE_ID) + card_id)
+        fluxer_seed.card(c, card_id, CHANNEL, message_id, None)
         if manager:
             cards.set_manager(c, card_id, ManagerRef(pterodactyl.KIND, "abcd1234"))
         return card_id

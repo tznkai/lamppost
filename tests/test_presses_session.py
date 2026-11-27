@@ -18,6 +18,7 @@ import pytest
 
 from fluxer_client import events
 from fluxer_client.rest import FluxerREST
+from tests import fluxer_seed
 from tests.dbutil import open_test_db
 from lamppost_fluxer import interaction_settings, rsvp, sessions
 from lamppost.domain import cards
@@ -58,7 +59,7 @@ def seed(conn) -> tuple[int, int]:
     card = cards.create_card(conn, slug="mc", title="Minecraft", author_id=ADMIN, now=1)
     assert card == CARD_ID
     cards.set_state(conn, card, "live", 1)
-    cards.set_message(conn, card, GAMES, CARD_MSG, HASH)
+    fluxer_seed.card(conn, card, GAMES, CARD_MSG, HASH)
     session_id = sessions.add(conn, card_id=card, guild_id=GUILD, channel_id=SESSION_CH, message_id=SESSION_MSG,
                               starts_at=STARTS, ends_at=STARTS + 3600, proposer_id=PROPOSER, now=1)
     return card, session_id

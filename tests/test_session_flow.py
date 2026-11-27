@@ -21,6 +21,7 @@ import pytest
 from fluxer_client import events
 from fluxer_client.roles import RoleCache
 from fluxer_client.rest import FluxerREST, encode_emoji
+from tests import fluxer_seed
 from tests.dbutil import open_test_db
 from lamppost_fluxer import interaction_settings, play_now, rsvp, sessions, text
 from lamppost.domain import cards, subscriptions
@@ -104,7 +105,7 @@ def config_for(*, play_now: bool) -> Config:
 def seed_card(conn: Any, *, own_channel: bool) -> int:
     card_id = cards.create_card(conn, slug="mc", title="Minecraft", author_id=ADMIN, now=1)
     cards.set_state(conn, card_id, "live", 1)
-    cards.set_message(conn, card_id, GAMES, CARD_MSG, HASH)
+    fluxer_seed.card(conn, card_id, GAMES, CARD_MSG, HASH)
     if own_channel:
         cards.set_play_now_channel(conn, card_id, ChannelLink(GUILD, OWN, "lounge", True))
     return card_id
@@ -866,7 +867,7 @@ def calendar_tap(channel: str, message: str, guild: str | None) -> events.Reacti
 async def add_copy(world: World, channel: str, guild: str, message: str) -> None:
     def tx(c: Any) -> None:
         subscriptions.add(c, world.card_id, guild, channel)
-        subscriptions.set_message(c, world.card_id, channel, message, HASH)
+        fluxer_seed.copy(c, world.card_id, channel, message, HASH)
 
     await world.db.run(tx)
 

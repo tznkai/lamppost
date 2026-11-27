@@ -18,12 +18,14 @@ import pytest
 
 from fluxer_client.events import MessageDelete
 from fluxer_client.rest import FluxerHTTPError, FluxerREST
+from tests import fluxer_seed
 from tests.dbutil import open_test_db
 from lamppost_fluxer import text
 from lamppost.domain import board, cards
 from lamppost.domain.locks import CardLocks
 from lamppost_fluxer.config import Config
 from lamppost.store.db import Database
+from lamppost_fluxer import poller as poller_module
 from lamppost_fluxer.poller import Poller
 from lamppost_sources.base import PlayerCounts, ProbeDetails, ProbeResult
 from lamppost_sources.registry import Sources
@@ -146,12 +148,12 @@ async def seed(db: Database, slug: str, *, title: str = "Card", sort: int = 0, p
 
 
 async def board_row(db: Database) -> board.BoardState:
-    return await db.run(board.get)
+    return await db.run(fluxer_seed.view_board)
 
 
 async def card_message(db: Database, card_id: int) -> str:
     """The card's stored message id. Direct messages take fake message ids too, so tests read the id back."""
-    card = await db.run(lambda c: cards.get_by_id(c, card_id))
+    card = await db.run(lambda c: fluxer_seed.view_card(c, cards.get_by_id(c, card_id)))
     assert card is not None and card.message_id is not None
     return card.message_id
 
@@ -387,7 +389,7 @@ async def test_a_delete_of_another_message_leaves_the_board_alone(world: World, 
 
 
 async def test_a_board_message_that_is_gone_at_startup_is_reposted(world: World, db: Database) -> None:
-    await db.run(lambda c: board.set_message(c, GAMES, "7777", "a" * 64))
+    await db.run(lambda c: fluxer_seed.board(c, GAMES, "7777", "a" * 64))
     poller = world.poller()
 
     await poller.reconcile()
@@ -398,7 +400,7 @@ async def test_a_board_message_that_is_gone_at_startup_is_reposted(world: World,
 
 
 async def test_a_board_message_that_still_exists_at_startup_is_kept(world: World, db: Database) -> None:
-    await db.run(lambda c: board.set_message(c, GAMES, "7777", "a" * 64))
+    await db.run(lambda c: fluxer_seed.board(c, GAMES, "7777", "a" * 64))
     world.fluxer.messages[(GAMES, "7777")] = {"embeds": []}
 
     await world.poller().reconcile()
@@ -408,7 +410,7 @@ async def test_a_board_message_that_still_exists_at_startup_is_kept(world: World
 
 async def test_a_failed_board_lookup_at_startup_keeps_the_stored_message(world: World, db: Database,
                                                                          captured: pytest.LogCaptureFixture) -> None:
-    await db.run(lambda c: board.set_message(c, GAMES, "7777", "a" * 64))
+    await db.run(lambda c: fluxer_seed.board(c, GAMES, "7777", "a" * 64))
     world.fluxer.overrides[f"GET {GAMES_MESSAGES}/7777"] = Override(500, b'{"code": "SENTINEL"}')
 
     await world.poller().reconcile()
@@ -776,7 +778,7 @@ async def test_a_card_whose_first_evaluation_fails_is_listed_as_a_plain_dash_and
 async def test_a_failed_board_read_is_logged_and_the_cards_still_post(world: World, db: Database,
                                                                       captured: pytest.LogCaptureFixture) -> None:
     await seed(db, "alpha", title="Alpha", probe=True)
-    await db.run(lambda c: c.execute("DROP TABLE board"))
+    await db.run(lambda c: c.execute("DROP TABLE fluxer_board_message"))
 
     await world.poller().tick()
 
@@ -837,7 +839,7 @@ def fail_the_first_board_read(db: Database, monkeypatch: pytest.MonkeyPatch) -> 
 
     async def run(fn: Callable[[sqlite3.Connection], Any]) -> Any:
         nonlocal failed
-        if fn is board.get and not failed:
+        if fn is poller_module._board_state and not failed:
             failed = True
             raise sqlite3.OperationalError("the first board read fails")
         return await real_run(fn)

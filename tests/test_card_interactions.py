@@ -18,9 +18,10 @@ import pytest
 
 from fluxer_client import events
 from fluxer_client.rest import encode_emoji
+from tests import fluxer_seed
 from tests.dbutil import open_test_db
 from lamppost_fluxer import interaction_settings, polls, sessions, text
-from lamppost.domain import cards, subscriptions
+from lamppost.domain import cards
 from lamppost.store.db import Database
 from lamppost_fluxer.games import BotIdentity, GamesGuild
 from lamppost_fluxer.pacer import ChannelPacer
@@ -103,7 +104,7 @@ async def live_card(world: World, slug: str, message: str) -> cards.Card:
     await world.run(f"!card publish {slug}")
     card = await world.card(slug)
     assert card is not None
-    await world.db.run(lambda c: cards.set_message(c, card.id, GAMES, message, None))
+    await world.db.run(lambda c: fluxer_seed.card(c, card.id, GAMES, message, None))
     world.state.messages[(GAMES, message)] = {"embeds": []}
     return card
 
@@ -112,7 +113,7 @@ async def add_copy(world: World, card: cards.Card, channel: str, guild: str, mes
     """A copy the bot has posted in `channel`, which belongs to `guild`."""
     await world.run(f"!card subscribe {card.slug} {guild} {channel}")
     world.state.messages[(channel, message)] = {"embeds": []}
-    await world.db.run(lambda c: subscriptions.set_message(c, card.id, channel, message, HASH))
+    await world.db.run(lambda c: fluxer_seed.copy(c, card.id, channel, message, HASH))
 
 
 class RecordingHandler:

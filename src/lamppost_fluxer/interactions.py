@@ -20,6 +20,7 @@ from fluxer_client.ids import is_snowflake
 from fluxer_client.rest import FluxerHTTPError, FluxerREST
 from fluxer_client.roles import RoleCache
 from lamppost_fluxer import (
+    bindings,
     follow_roles,
     mirrors,
     notify,
@@ -223,9 +224,10 @@ class Interactions:
     async def _follow_elsewhere(self, user_id: str, card: Card, guild: str | None) -> None:
         """A copy outside the games community: no role call, only a DM that points at the card in the games channel."""
         title = render.escape(card.title)
-        if self._config.instance_url and guild and card.channel_id and card.message_id:
-            link = render.jump_link(text.JUMP_LABEL_CARD, self._config.instance_url, guild, card.channel_id,
-                                    card.message_id)
+        posted = await self._db.run(lambda c: bindings.card_message(c, card.id))
+        if self._config.instance_url and guild and posted is not None:
+            link = render.jump_link(text.JUMP_LABEL_CARD, self._config.instance_url, guild, posted.channel_id,
+                                    posted.message_id)
             content = text.FOLLOW_ELSEWHERE.format(card=title, link=link)
         else:
             content = text.FOLLOW_ELSEWHERE_NO_LINK.format(card=title)

@@ -16,6 +16,7 @@ import pytest
 from fluxer_client import events
 from fluxer_client.rest import FluxerREST
 from fluxer_client.roles import RoleCache
+from tests import fluxer_seed
 from tests.dbutil import open_test_db
 from lamppost_fluxer import notify, sessions
 from lamppost.domain import cards
@@ -255,7 +256,7 @@ async def press_world(tmp_path: Path, aiohttp_server, session) -> AsyncIterator[
 def _seed_card(conn) -> None:
     card = cards.create_card(conn, slug="mc", title=CARD_TITLE, author_id=ADMIN, now=1)
     cards.set_state(conn, card, "live", 1)
-    cards.set_message(conn, card, GAMES, CARD_MSG, "a" * 64)
+    fluxer_seed.card(conn, card, GAMES, CARD_MSG, "a" * 64)
     cards.set_follow_role(conn, card, GUILD, ALPHA_ROLE)
 
 

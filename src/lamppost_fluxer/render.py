@@ -22,6 +22,7 @@ from lamppost.domain.resolver import CardStatus, StatusKind
 from lamppost_fluxer.status_text import status_label
 
 if TYPE_CHECKING:  # type-only: sessions imports render at runtime in a later phase, so these must not be runtime imports
+    from lamppost_fluxer.bindings import CardMessage
     from lamppost_fluxer.rsvp import Counts
     from lamppost_fluxer.polls import PollOption, PollView
     from lamppost_fluxer.sessions import Session
@@ -282,15 +283,18 @@ def _channel_value(channel: ChannelLink, unnamed: str, instance_url: str | None)
 
 def board_message(entries: Sequence[tuple[Card, CardStatus | None]], *, games_channel_id: str | None,
                   games_guild_id: str | None, instance_url: str | None,
-                  requested: Mapping[int, int] | None = None) -> dict[str, Any]:
+                  requested: Mapping[int, int] | None = None,
+                  messages: Mapping[int, CardMessage] | None = None) -> dict[str, Any]:
     """The whole summary board, as a message payload. One cell per card, in the order given: the title as the name and
     the status line as the value. `games_channel_id` is the board's channel: the one it is stored in, or the games
-    channel when none is stored. `games_guild_id` is that channel's community. A status is a jump link only when the
-    card's message is in the board's channel, the community is known and the instance URL is known, so a link never
-    leaves the community the lookup named. A card with no live status shows a dash."""
+    channel when none is stored. `games_guild_id` is that channel's community. `messages` maps each card id to where
+    its message is posted. A status is a jump link only when the card's message is in the board's channel, the
+    community is known and the instance URL is known, so a link never leaves the community the lookup named. A card
+    with no message in `messages`, or no live status, shows a dash or plain text."""
     counts = requested or {}
+    posted = messages or {}
     cells = [(fit(escape(card.title), LIMITS["board_title"]),
-              _board_value(card, status, games_channel_id, games_guild_id, instance_url,
+              _board_value(status, posted.get(card.id), games_channel_id, games_guild_id, instance_url,
                            counts.get(card.id, 0)))
              for card, status in entries]
     shown = _fit_cells(cells)
@@ -309,15 +313,15 @@ def board_message(entries: Sequence[tuple[Card, CardStatus | None]], *, games_ch
     return {"embeds": embeds, "allowed_mentions": {"parse": []}}
 
 
-def _board_value(card: Card, status: CardStatus | None, games_channel_id: str | None,
+def _board_value(status: CardStatus | None, posted: CardMessage | None, games_channel_id: str | None,
                  games_guild_id: str | None, instance_url: str | None, requested: int) -> str:
     label = text.BOARD_NO_STATUS if status is None else status_text(status, requested)
     linkable = (instance_url is not None and games_guild_id is not None and games_channel_id is not None
-                and card.message_id is not None and card.channel_id == games_channel_id)
+                and posted is not None and posted.channel_id == games_channel_id)
     if not linkable:
         return label
-    assert card.message_id is not None and games_channel_id is not None and games_guild_id is not None
-    return jump_link(label, instance_url, games_guild_id, games_channel_id, card.message_id)
+    assert posted is not None and games_channel_id is not None and games_guild_id is not None
+    return jump_link(label, instance_url, games_guild_id, games_channel_id, posted.message_id)
 
 
 def _fit_cells(cells: list[tuple[str, str]]) -> list[tuple[str, str]]:

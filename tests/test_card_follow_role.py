@@ -14,6 +14,7 @@ import aiohttp
 import pytest
 
 from fluxer_client.roles import RoleCache
+from tests import fluxer_seed
 from tests.dbutil import open_test_db
 from lamppost_fluxer import text
 from lamppost.domain import cards, subscriptions
@@ -119,7 +120,7 @@ async def posted_draft(world: World) -> None:
     card = await world.card("mc")
     assert card is not None
     world.state.messages[(GAMES_CHANNEL, POSTED)] = {"content": "posted"}
-    await world.db.run(lambda c: cards.set_message(c, card.id, GAMES_CHANNEL, POSTED, None))
+    await world.db.run(lambda c: fluxer_seed.card(c, card.id, GAMES_CHANNEL, POSTED, None))
 
 
 async def make_live(world: World, slug: str = "mc") -> cards.Card:
@@ -139,7 +140,7 @@ async def add_copies(world: World, card_id: int) -> None:
 
         def store(c: Any, guild: str = guild, channel: str = channel, message: str = message) -> None:
             subscriptions.add(c, card_id, guild, channel)
-            subscriptions.set_message(c, card_id, channel, message, "0" * 64)
+            fluxer_seed.copy(c, card_id, channel, message, "0" * 64)
 
         await world.db.run(store)
 

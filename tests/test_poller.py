@@ -26,6 +26,7 @@ from fluxer_client.events import MessageCreate, MessageDelete
 from fluxer_client.gateway import Gateway
 from fluxer_client.rest import FluxerREST
 from fluxer_client.roles import RoleCache
+from tests import fluxer_seed
 from tests.dbutil import open_test_db
 from lamppost_fluxer import (
     admin,
@@ -37,7 +38,7 @@ from lamppost_fluxer import (
     text,
     wake_requests,
 )
-from lamppost.domain import board, cards, subscriptions
+from lamppost.domain import cards, subscriptions
 from lamppost_fluxer.bot import Bot
 from lamppost_fluxer.card_commands import CardContext
 from lamppost.domain.locks import CardLocks
@@ -200,7 +201,7 @@ async def world(db: Database, session: aiohttp.ClientSession, aiohttp_server: An
     rest = FluxerREST(session, f"{str(fluxer_server.make_url('/')).rstrip('/')}/api", TOKEN)
     probe = StubProbe()
     fluxer.messages[(GAMES, BOARD_MESSAGE)] = {"embeds": []}
-    await db.run(lambda c: board.set_message(c, GAMES, BOARD_MESSAGE, "0" * 64))
+    await db.run(lambda c: fluxer_seed.board(c, GAMES, BOARD_MESSAGE, "0" * 64))
     sources = Sources(
         managers={"pterodactyl": PterodactylManager(session, panel_base, PANEL_KEY, sleep=no_sleep)},
         probes={"stub": probe, "boom": StubProbe(reply=RuntimeError("SENTINEL-ERR-5d1e"))},
@@ -255,7 +256,7 @@ async def seed(db: Database, slug: str, *, title: str = "Card", state: str = "li
 
 
 async def load(db: Database, card_id: int) -> cards.Card:
-    card = await db.run(lambda c: cards.get_by_id(c, card_id))
+    card = await db.run(lambda c: fluxer_seed.view_card(c, cards.get_by_id(c, card_id)))
     assert card is not None
     return card
 
@@ -439,7 +440,7 @@ async def test_an_edit_that_fails_for_another_reason_keeps_the_message_and_posts
 async def test_startup_recreates_a_stored_message_that_no_longer_exists(
         world: World, poller: Poller, db: Database):
     card_id = await seed(db, "alpha")
-    await db.run(lambda c: cards.set_message(c, card_id, GAMES, "5999", "0" * 64))
+    await db.run(lambda c: fluxer_seed.card(c, card_id, GAMES, "5999", "0" * 64))
 
     run_task = asyncio.create_task(poller.run())
     try:
@@ -488,8 +489,8 @@ async def test_a_transport_error_on_one_lookup_does_not_stop_the_reconcile_of_la
     caplog.set_level(logging.WARNING, logger="lamppost_fluxer.poller")
     first = await seed(db, "alpha")
     second = await seed(db, "beta")
-    await db.run(lambda c: cards.set_message(c, first, GAMES, "5101", "0" * 64))
-    await db.run(lambda c: cards.set_message(c, second, GAMES, "5102", "0" * 64))   # unknown to the fake: a 404
+    await db.run(lambda c: fluxer_seed.card(c, first, GAMES, "5101", "0" * 64))
+    await db.run(lambda c: fluxer_seed.card(c, second, GAMES, "5102", "0" * 64))   # unknown to the fake: a 404
     world.fluxer.drops.add(f"GET {GAMES_MESSAGES}/5101")                           # the connection closes
 
     await poller.reconcile()
@@ -1329,7 +1330,7 @@ async def subscribe(db: Database, card_id: int, channel: str, *, paused: bool = 
 
 
 async def subscription(db: Database, card_id: int, channel: str) -> subscriptions.Subscription:
-    sub = await db.run(lambda c: subscriptions.get(c, card_id, channel))
+    sub = await db.run(lambda c: fluxer_seed.view_copy(c, subscriptions.get(c, card_id, channel)))
     assert sub is not None
     return sub
 
@@ -1338,7 +1339,7 @@ async def _wait_for_subscription(db: Database, card_id: int, channel: str,
                                  predicate: Callable[[subscriptions.Subscription], bool]) -> None:
     deadline = time.monotonic() + 5.0
     while True:
-        sub = await db.run(lambda c: subscriptions.get(c, card_id, channel))
+        sub = await db.run(lambda c: fluxer_seed.view_copy(c, subscriptions.get(c, card_id, channel)))
         if sub is not None and predicate(sub):
             return
         if time.monotonic() > deadline:
@@ -1620,7 +1621,7 @@ async def test_startup_keeps_a_copy_whose_lookup_fails_with_a_server_error(
     caplog.set_level(logging.WARNING, logger="lamppost_fluxer.poller")
     card_id = await seed(db, "alpha")
     await subscribe(db, card_id, SUB)
-    await db.run(lambda c: subscriptions.set_message(c, card_id, SUB, SUB_MESSAGE, "0" * 64))
+    await db.run(lambda c: fluxer_seed.copy(c, card_id, SUB, SUB_MESSAGE, "0" * 64))
     world.fluxer.overrides[f"GET {SUB_MESSAGES}/{SUB_MESSAGE}"] = Override(500, b'{"code": "X", "message": "boom"}')
 
     await poller.reconcile()
@@ -1636,7 +1637,7 @@ async def test_startup_keeps_a_copy_whose_lookup_loses_its_connection(
     caplog.set_level(logging.WARNING, logger="lamppost_fluxer.poller")
     card_id = await seed(db, "alpha")
     await subscribe(db, card_id, SUB)
-    await db.run(lambda c: subscriptions.set_message(c, card_id, SUB, SUB_MESSAGE, "0" * 64))
+    await db.run(lambda c: fluxer_seed.copy(c, card_id, SUB, SUB_MESSAGE, "0" * 64))
     world.fluxer.drops.add(f"GET {SUB_MESSAGES}/{SUB_MESSAGE}")
 
     await poller.reconcile()
@@ -1651,7 +1652,7 @@ async def test_startup_keeps_a_copy_whose_lookup_loses_its_connection(
 async def test_startup_recreates_a_copy_that_no_longer_exists(world: World, poller: Poller, db: Database):
     card_id = await seed(db, "alpha")
     await subscribe(db, card_id, SUB)
-    await db.run(lambda c: subscriptions.set_message(c, card_id, SUB, "5999", "0" * 64))
+    await db.run(lambda c: fluxer_seed.copy(c, card_id, SUB, "5999", "0" * 64))
 
     run_task = asyncio.create_task(poller.run())
     try:

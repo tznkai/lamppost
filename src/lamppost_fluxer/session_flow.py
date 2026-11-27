@@ -22,7 +22,7 @@ from zoneinfo import ZoneInfo
 from fluxer_client import events
 from fluxer_client.ids import is_snowflake
 from fluxer_client.rest import FluxerREST
-from lamppost_fluxer import notify, render, rsvp, scope, session_time, sessions, text
+from lamppost_fluxer import bindings, notify, render, rsvp, scope, session_time, sessions, text
 from lamppost.domain import cards
 from lamppost.domain.locks import CardLocks
 from lamppost.domain.cards import Card
@@ -194,9 +194,10 @@ class SessionFlow:
     async def _elsewhere(self, user_id: str, card: Card) -> None:
         """A press on a copy outside the games community: no draft, only a pointer to the card in the games channel."""
         guild = await self._games_guild.get()
-        if self._config.instance_url and guild and card.channel_id and card.message_id:
-            link = render.jump_link(text.JUMP_LABEL_CARD, self._config.instance_url, guild, card.channel_id,
-                                    card.message_id)
+        posted = await self._db.run(lambda c: bindings.card_message(c, card.id))
+        if self._config.instance_url and guild and posted is not None:
+            link = render.jump_link(text.JUMP_LABEL_CARD, self._config.instance_url, guild, posted.channel_id,
+                                    posted.message_id)
             content = text.SESSION_ELSEWHERE.format(link=link)
         else:
             content = text.SESSION_ELSEWHERE_NO_LINK

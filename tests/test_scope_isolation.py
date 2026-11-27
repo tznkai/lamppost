@@ -22,6 +22,7 @@ import pytest
 from fluxer_client import events
 from fluxer_client.roles import RoleCache
 from fluxer_client.rest import FluxerREST
+from tests import fluxer_seed
 from tests.dbutil import open_test_db
 from lamppost_fluxer import mirrors, play_now, polls, sessions
 from lamppost.domain import cards, subscriptions
@@ -194,12 +195,12 @@ async def scenario(tmp_path: Path, aiohttp_server: Any) -> AsyncIterator[Scenari
                 cards.set_location(conn, card_id, cards.Location(text=SENTINEL_LOC))
                 cards.set_follow_role(conn, card_id, GUILD, HOME_ROLE)
                 local = subscriptions.add(conn, card_id, OTHER, LOCAL_COPY)
-                subscriptions.set_message(conn, card_id, LOCAL_COPY, LOCAL_MSG, "a" * 64)
+                fluxer_seed.copy(conn, card_id, LOCAL_COPY, LOCAL_MSG, "a" * 64)
                 assert subscriptions.set_mode_if(conn, local, "redirect", "local")
                 subscriptions.set_local_channel(conn, local, FAR_L)
                 cards.set_subscription_role(conn, local, ROLE_L)
                 both = subscriptions.add(conn, card_id, OTHER, FAR_B)
-                subscriptions.set_message(conn, card_id, FAR_B, B_MSG, "b" * 64)
+                fluxer_seed.copy(conn, card_id, FAR_B, B_MSG, "b" * 64)
                 assert subscriptions.set_mode_if(conn, both, "redirect", "both")
                 cards.set_subscription_role(conn, both, ROLE_B)
                 return card_id, local, both
@@ -301,7 +302,7 @@ async def test_home_local_and_both_scopes_stay_apart_and_their_writes_and_logs_a
 
     # The card and the copies' messages exist; the poller posts the card and the board to the games channel.
     await s.poller.tick()
-    card = await s.db.run(lambda c: cards.get_by_id(c, s.card_id))
+    card = await s.db.run(lambda c: fluxer_seed.view_card(c, cards.get_by_id(c, s.card_id)))
     assert card is not None and card.message_id is not None
     card_message = card.message_id
 

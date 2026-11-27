@@ -10,6 +10,8 @@ from pathlib import Path
 
 import pytest
 
+from tests import fluxer_seed
+from lamppost_fluxer import bindings
 from tests.dbutil import open_test_db
 from lamppost.domain import cards, subscriptions
 from lamppost.domain.cards import (
@@ -203,47 +205,6 @@ async def test_set_state_rejects_an_unknown_state(db: Database) -> None:
         await db.run(lambda c: cards.set_state(c, card_id, "gone", NOW + 1))
 
 
-# Message tracking -----------------------------------------------------------------------------------
-
-async def test_set_message_sets_message_and_hash_together(db: Database) -> None:
-    card_id = await _create(db)
-
-    await db.run(lambda c: cards.set_message(c, card_id, "1002", "1003", HASH))
-
-    card = await _get(db, "alpha")
-    assert card is not None
-    assert (card.channel_id, card.message_id) == ("1002", "1003")
-    assert card.runtime.rendered_hash == HASH
-    by_message = await db.run(lambda c: cards.get_by_message_id(c, "1003"))
-    assert by_message is not None and by_message.id == card_id
-
-
-async def test_clear_message_if_matching_clears_message_and_hash(db: Database) -> None:
-    card_id = await _create(db)
-    await db.run(lambda c: cards.set_message(c, card_id, "1002", "1003", HASH))
-
-    cleared = await db.run(lambda c: cards.clear_message_if(c, "1002", "1003"))
-
-    assert cleared == card_id
-    card = await _get(db, "alpha")
-    assert card is not None
-    assert (card.channel_id, card.message_id) == (None, None)
-    assert card.runtime.rendered_hash is None
-
-
-async def test_clear_message_if_stale_changes_nothing(db: Database) -> None:
-    card_id = await _create(db)
-    await db.run(lambda c: cards.set_message(c, card_id, "1002", "1004", HASH))
-
-    cleared = await db.run(lambda c: cards.clear_message_if(c, "1002", "1003"))
-
-    assert cleared is None
-    card = await _get(db, "alpha")
-    assert card is not None
-    assert (card.channel_id, card.message_id) == ("1002", "1004")
-    assert card.runtime.rendered_hash == HASH
-
-
 # Voice name refresh --------------------------------------------------------------------------------
 
 async def test_set_voice_name_if_renames_the_voice_that_was_read(db: Database) -> None:
@@ -305,36 +266,6 @@ async def test_set_voice_name_if_never_inserts_a_cleared_voice(db: Database) -> 
     card = await _get(db, "alpha")
     assert card is not None
     assert card.voice is None
-
-
-async def test_set_hash_if_stores_the_hash_for_the_message_the_card_holds(db: Database) -> None:
-    card_id = await _create(db)
-    await db.run(lambda c: cards.set_message(c, card_id, "1002", "1003", None))
-
-    stored = await db.run(lambda c: cards.set_hash_if(c, card_id, "1002", "1003", HASH))
-
-    assert stored is True
-    card = await _get(db, "alpha")
-    assert card is not None
-    assert (card.message_id, card.runtime.rendered_hash) == ("1003", HASH)
-
-
-@pytest.mark.parametrize("held", [
-    (None, None),          # cleared by a delete
-    ("1002", "1004"),      # moved to another message
-    ("1005", "1003"),      # the same id in another channel
-], ids=["cleared", "other-message", "other-channel"])
-async def test_set_hash_if_leaves_a_message_the_card_no_longer_holds_alone(
-        db: Database, held: tuple[str | None, str | None]) -> None:
-    card_id = await _create(db)
-    await db.run(lambda c: cards.set_message(c, card_id, held[0], held[1], None))
-
-    stored = await db.run(lambda c: cards.set_hash_if(c, card_id, "1002", "1003", HASH))
-
-    assert stored is False
-    card = await _get(db, "alpha")
-    assert card is not None
-    assert (card.channel_id, card.message_id, card.runtime.rendered_hash) == (held[0], held[1], None)
 
 
 async def test_set_probe_tracking_round_trips(db: Database) -> None:
@@ -719,11 +650,11 @@ async def test_cards_load_their_follow_role_and_play_now_channel(db: Database) -
 
 async def test_a_message_lookup_loads_the_follow_role_and_play_now_channel(db: Database) -> None:
     card_id = await _create(db)
-    await db.run(lambda c: cards.set_message(c, card_id, "2001", "5001", None))
+    await db.run(lambda c: fluxer_seed.card(c, card_id, "2001", "5001", None))
     await db.run(lambda c: cards.set_follow_role(c, card_id, GUILD, "3001"))
     await db.run(lambda c: cards.set_play_now_channel(c, card_id, ChannelLink(GUILD, "2003", None, False)))
 
-    card = await db.run(lambda c: cards.get_by_message_id(c, "5001"))
+    card = await db.run(lambda c: bindings.card_for_message(c, "5001"))
 
     assert card is not None
     assert (card.follow_role, card.play_now_channel) == (FollowRole(GUILD, "3001"), ChannelLink(GUILD, "2003", None, False))

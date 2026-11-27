@@ -1,0 +1,230 @@
+# SPDX-FileCopyrightText: 2026 K. Chen
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""The Fluxer message bindings against a real SQLite file: where a card, a copy or the board is posted, and the
+compare-and-set writes that a MESSAGE_DELETE can race. These cases moved here from the core store tests."""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from pathlib import Path
+
+import pytest
+
+from lamppost.domain import cards, subscriptions
+from lamppost.ports import SurfaceRef
+from lamppost.store.db import Database
+from lamppost_fluxer import bindings
+from tests.dbutil import open_test_db
+
+GUILD = "4001"
+CHANNEL = "3001"
+OTHER_CHANNEL = "3002"
+MESSAGE = "5001"
+LATER_MESSAGE = "5002"
+HASH = "a" * 64
+LATER_HASH = "b" * 64
+
+
+@pytest.fixture
+async def db(tmp_path: Path) -> AsyncIterator[Database]:
+    database = open_test_db(tmp_path / "panel.db")
+    try:
+        yield database
+    finally:
+        database.close()
+
+
+@pytest.fixture
+async def card_id(db: Database) -> int:
+    return await db.run(lambda c: cards.create_card(c, slug="alpha", title="Alpha", author_id="1001", now=1))
+
+
+async def _sub(db: Database, card_id: int, channel_id: str = OTHER_CHANNEL) -> int:
+    return await db.run(lambda c: subscriptions.add(c, card_id, GUILD, channel_id))
+
+
+# Card messages -----------------------------------------------------------------------------------------
+
+async def test_a_card_without_a_message_has_no_binding(db: Database, card_id: int) -> None:
+    assert await db.run(lambda c: bindings.card_message(c, card_id)) is None
+
+
+async def test_set_card_message_stores_the_channel_the_message_and_the_hash(db: Database, card_id: int) -> None:
+    await db.run(lambda c: bindings.set_card_message(c, card_id, CHANNEL, MESSAGE, HASH))
+
+    found = await db.run(lambda c: bindings.card_message(c, card_id))
+    assert found == bindings.CardMessage(CHANNEL, MESSAGE, HASH)
+
+
+async def test_set_card_message_replaces_the_previous_message(db: Database, card_id: int) -> None:
+    await db.run(lambda c: bindings.set_card_message(c, card_id, CHANNEL, MESSAGE, HASH))
+
+    await db.run(lambda c: bindings.set_card_message(c, card_id, OTHER_CHANNEL, LATER_MESSAGE, None))
+
+    assert await db.run(lambda c: bindings.card_message(c, card_id)) == bindings.CardMessage(
+        OTHER_CHANNEL, LATER_MESSAGE, None)
+
+
+async def test_set_card_hash_if_stores_the_hash_only_for_the_message_the_card_holds(db: Database,
+                                                                                  card_id: int) -> None:
+    await db.run(lambda c: bindings.set_card_message(c, card_id, CHANNEL, MESSAGE, None))
+
+    assert await db.run(lambda c: bindings.set_card_hash_if(c, card_id, CHANNEL, MESSAGE, HASH)) is True
+    assert await db.run(lambda c: bindings.set_card_hash_if(c, card_id, CHANNEL, LATER_MESSAGE, LATER_HASH)) is False
+    assert await db.run(lambda c: bindings.set_card_hash_if(c, card_id, OTHER_CHANNEL, MESSAGE, LATER_HASH)) is False
+    assert await db.run(lambda c: bindings.card_message(c, card_id)) == bindings.CardMessage(CHANNEL, MESSAGE, HASH)
+
+
+async def test_clear_card_message_if_forgets_only_the_message_it_names(db: Database, card_id: int) -> None:
+    await db.run(lambda c: bindings.set_card_message(c, card_id, CHANNEL, MESSAGE, HASH))
+
+    assert await db.run(lambda c: bindings.clear_card_message_if(c, CHANNEL, LATER_MESSAGE)) is None
+    assert await db.run(lambda c: bindings.clear_card_message_if(c, CHANNEL, MESSAGE)) == card_id
+    assert await db.run(lambda c: bindings.card_message(c, card_id)) is None
+
+
+async def test_forget_card_message_clears_any_message(db: Database, card_id: int) -> None:
+    await db.run(lambda c: bindings.set_card_message(c, card_id, CHANNEL, MESSAGE, HASH))
+
+    await db.run(lambda c: bindings.forget_card_message(c, card_id))
+
+    assert await db.run(lambda c: bindings.card_message(c, card_id)) is None
+
+
+async def test_deleting_the_card_deletes_its_binding(db: Database, card_id: int) -> None:
+    await db.run(lambda c: bindings.set_card_message(c, card_id, CHANNEL, MESSAGE, HASH))
+
+    await db.run(lambda c: c.execute("DELETE FROM cards WHERE id = ?", (card_id,)))
+
+    assert await db.run(lambda c: c.execute("SELECT COUNT(*) FROM fluxer_card_message").fetchone()[0]) == 0
+
+
+async def test_surface_for_a_card_message_names_the_card(db: Database, card_id: int) -> None:
+    await db.run(lambda c: bindings.set_card_message(c, card_id, CHANNEL, MESSAGE, HASH))
+
+    assert await db.run(lambda c: bindings.surface_for_message(c, MESSAGE)) == SurfaceRef("server", card_id)
+
+
+# Copy messages -----------------------------------------------------------------------------------------
+
+async def test_set_copy_message_stores_the_message_and_hash_of_one_copy(db: Database, card_id: int) -> None:
+    sub_id = await _sub(db, card_id)
+
+    await db.run(lambda c: bindings.set_copy_message(c, sub_id, MESSAGE, HASH))
+
+    assert await db.run(lambda c: bindings.copy_message(c, sub_id)) == bindings.CopyMessage(MESSAGE, HASH)
+
+
+async def test_set_copy_hash_if_stores_the_hash_only_for_the_message_the_copy_holds(db: Database,
+                                                                                  card_id: int) -> None:
+    sub_id = await _sub(db, card_id)
+    await db.run(lambda c: bindings.set_copy_message(c, sub_id, MESSAGE, None))
+
+    assert await db.run(lambda c: bindings.set_copy_hash_if(c, sub_id, MESSAGE, HASH)) is True
+    assert await db.run(lambda c: bindings.set_copy_hash_if(c, sub_id, LATER_MESSAGE, LATER_HASH)) is False
+    assert await db.run(lambda c: bindings.copy_message(c, sub_id)) == bindings.CopyMessage(MESSAGE, HASH)
+
+
+async def test_clear_copy_message_if_returns_the_card_only_for_the_message_it_names(db: Database,
+                                                                                  card_id: int) -> None:
+    sub_id = await _sub(db, card_id)
+    await db.run(lambda c: bindings.set_copy_message(c, sub_id, MESSAGE, HASH))
+
+    assert await db.run(lambda c: bindings.clear_copy_message_if(c, OTHER_CHANNEL, LATER_MESSAGE)) is None
+    assert await db.run(lambda c: bindings.clear_copy_message_if(c, OTHER_CHANNEL, MESSAGE)) == card_id
+    assert await db.run(lambda c: bindings.copy_message(c, sub_id)) is None
+
+
+async def test_clear_copy_messages_forgets_every_copy_and_keeps_the_subscriptions(db: Database,
+                                                                                  card_id: int) -> None:
+    first = await _sub(db, card_id, CHANNEL)
+    second = await _sub(db, card_id, OTHER_CHANNEL)
+    await db.run(lambda c: bindings.set_copy_message(c, first, MESSAGE, HASH))
+    await db.run(lambda c: bindings.set_copy_message(c, second, LATER_MESSAGE, HASH))
+
+    await db.run(lambda c: bindings.clear_copy_messages(c, card_id))
+
+    assert await db.run(lambda c: bindings.copy_message(c, first)) is None
+    assert await db.run(lambda c: bindings.copy_message(c, second)) is None
+    assert len(await db.run(lambda c: subscriptions.list_for_card(c, card_id))) == 2
+
+
+async def test_removing_a_subscription_deletes_its_copy_binding(db: Database, card_id: int) -> None:
+    sub_id = await _sub(db, card_id)
+    await db.run(lambda c: bindings.set_copy_message(c, sub_id, MESSAGE, HASH))
+
+    await db.run(lambda c: subscriptions.remove_by_id(c, sub_id))
+
+    assert await db.run(lambda c: c.execute("SELECT COUNT(*) FROM fluxer_copy_message").fetchone()[0]) == 0
+
+
+async def test_surface_for_a_copy_message_names_the_subscription(db: Database, card_id: int) -> None:
+    sub_id = await _sub(db, card_id)
+    await db.run(lambda c: bindings.set_copy_message(c, sub_id, MESSAGE, HASH))
+
+    assert await db.run(lambda c: bindings.surface_for_message(c, MESSAGE)) == SurfaceRef("copy", sub_id)
+
+
+# Board message -----------------------------------------------------------------------------------------
+
+async def test_a_fresh_board_has_no_binding(db: Database) -> None:
+    assert await db.run(bindings.board_message) is None
+
+
+async def test_set_board_message_replaces_a_previous_message_and_its_channel(db: Database) -> None:
+    await db.run(lambda c: bindings.set_board_message(c, CHANNEL, MESSAGE, HASH))
+
+    await db.run(lambda c: bindings.set_board_message(c, OTHER_CHANNEL, LATER_MESSAGE, LATER_HASH))
+
+    assert await db.run(bindings.board_message) == bindings.BoardMessage(OTHER_CHANNEL, LATER_MESSAGE, LATER_HASH)
+
+
+async def test_clear_board_message_if_clears_only_the_message_it_names(db: Database) -> None:
+    await db.run(lambda c: bindings.set_board_message(c, CHANNEL, MESSAGE, HASH))
+
+    assert await db.run(lambda c: bindings.clear_board_message_if(c, CHANNEL, LATER_MESSAGE)) is False
+    assert await db.run(lambda c: bindings.clear_board_message_if(c, OTHER_CHANNEL, MESSAGE)) is False
+    assert await db.run(bindings.board_message) == bindings.BoardMessage(CHANNEL, MESSAGE, HASH)
+
+    assert await db.run(lambda c: bindings.clear_board_message_if(c, CHANNEL, MESSAGE)) is True
+    assert await db.run(bindings.board_message) is None
+
+
+async def test_set_board_hash_if_writes_only_while_the_board_still_holds_that_message(db: Database) -> None:
+    await db.run(lambda c: bindings.set_board_message(c, CHANNEL, MESSAGE, HASH))
+
+    assert await db.run(lambda c: bindings.set_board_hash_if(c, CHANNEL, MESSAGE, LATER_HASH)) is True
+    assert await db.run(lambda c: bindings.set_board_hash_if(c, CHANNEL, LATER_MESSAGE, HASH)) is False
+    assert await db.run(lambda c: bindings.set_board_hash_if(c, OTHER_CHANNEL, MESSAGE, HASH)) is False
+    assert await db.run(bindings.board_message) == bindings.BoardMessage(CHANNEL, MESSAGE, LATER_HASH)
+
+
+async def test_surface_for_the_board_message_is_the_board(db: Database) -> None:
+    await db.run(lambda c: bindings.set_board_message(c, CHANNEL, MESSAGE, HASH))
+
+    assert await db.run(lambda c: bindings.surface_for_message(c, MESSAGE)) == SurfaceRef("board", 1)
+
+
+async def test_an_unknown_message_is_no_surface(db: Database, card_id: int) -> None:
+    await db.run(lambda c: bindings.set_card_message(c, card_id, CHANNEL, MESSAGE, HASH))
+
+    assert await db.run(lambda c: bindings.surface_for_message(c, LATER_MESSAGE)) is None
+
+
+async def test_card_for_message_finds_the_card_holding_that_message(db: Database, card_id: int) -> None:
+    await db.run(lambda c: bindings.set_card_message(c, card_id, CHANNEL, MESSAGE, HASH))
+
+    found = await db.run(lambda c: bindings.card_for_message(c, MESSAGE))
+
+    assert found is not None and found.id == card_id
+    assert await db.run(lambda c: bindings.card_for_message(c, LATER_MESSAGE)) is None
+
+
+async def test_subscription_for_message_finds_the_copy_holding_that_message(db: Database, card_id: int) -> None:
+    sub_id = await _sub(db, card_id)
+    await db.run(lambda c: bindings.set_copy_message(c, sub_id, MESSAGE, HASH))
+
+    found = await db.run(lambda c: bindings.subscription_for_message(c, MESSAGE))
+
+    assert found is not None and found.id == sub_id and found.card_id == card_id
+    assert await db.run(lambda c: bindings.subscription_for_message(c, LATER_MESSAGE)) is None

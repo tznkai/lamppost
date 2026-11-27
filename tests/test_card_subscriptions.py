@@ -15,9 +15,10 @@ from typing import Any
 import aiohttp
 import pytest
 
+from tests import fluxer_seed
 from tests.dbutil import open_test_db
 from lamppost_fluxer import render, text
-from lamppost.domain import board, cards, subscriptions
+from lamppost.domain import cards, subscriptions
 from lamppost_fluxer.games import GamesGuild
 from lamppost_fluxer.card_commands import SUBCOMMANDS
 from lamppost.store.db import Database
@@ -101,13 +102,13 @@ async def subscribe_by_ids(world: World, slug: str, channel: str) -> None:
 
 
 async def stored(world: World, card_id: int, channel: str) -> subscriptions.Subscription | None:
-    return await world.db.run(lambda c: subscriptions.get(c, card_id, channel))
+    return await world.db.run(lambda c: fluxer_seed.view_copy(c, subscriptions.get(c, card_id, channel)))
 
 
 async def post_copy(world: World, card: cards.Card, channel: str, message_id: str = COPY) -> None:
     """A copy the bot has posted: the fake holds the message and the store holds its id and hash."""
     world.state.messages[(channel, message_id)] = {"embeds": []}
-    await world.db.run(lambda c: subscriptions.set_message(c, card.id, channel, message_id, HASH))
+    await world.db.run(lambda c: fluxer_seed.copy(c, card.id, channel, message_id, HASH))
 
 
 def deletes(world: World) -> list[str]:
@@ -229,7 +230,7 @@ async def test_subscribing_an_active_channel_again_says_already_subscribed(world
     await subscribe_by_ids(world, "mc", CHANNELS[0])
     await subscribe_by_ids(world, "mc", CHANNELS[0])
     assert world.last_reply() == text.SUBSCRIPTION_ALREADY
-    assert len(await world.db.run(lambda c: subscriptions.list_for_card(c, card.id))) == 1
+    assert len(await world.db.run(lambda c: fluxer_seed.view_copies(c, subscriptions.list_for_card(c, card.id)))) == 1
 
 
 async def test_subscribing_a_paused_channel_resumes_it_and_keeps_its_message(world: World) -> None:
@@ -344,7 +345,7 @@ async def publish_with_copies(world: World, card: cards.Card, channels: tuple[st
 
     def live(conn):
         cards.set_state(conn, card.id, "live", 1)
-        cards.set_message(conn, card.id, games, MAIN_MESSAGE, HASH)
+        fluxer_seed.card(conn, card.id, games, MAIN_MESSAGE, HASH)
 
     await world.db.run(live)
     for channel in channels:
@@ -507,7 +508,7 @@ async def poller_with_board(world: World) -> Poller:
     """A poller on this world's store, Fluxer and card locks. Its games channel already holds the summary board, so a
     tick publishes only cards and copies."""
     world.state.messages[(GAMES_CHANNEL, BOARD_MESSAGE)] = {"embeds": []}
-    await world.db.run(lambda c: board.set_message(c, GAMES_CHANNEL, BOARD_MESSAGE, HASH))
+    await world.db.run(lambda c: fluxer_seed.board(c, GAMES_CHANNEL, BOARD_MESSAGE, HASH))
     return Poller(db=world.db, rest=world.rest, sources=world.ctx.sources, config=world.config,
                   locks=world.ctx.locks, clock=lambda: 0.0)
 
@@ -701,7 +702,7 @@ async def far_world(db, fake, session) -> World:
 
 
 async def sub_rows(world: World, card_id: int) -> list[subscriptions.Subscription]:
-    return await world.db.run(lambda c: subscriptions.list_for_card(c, card_id))
+    return await world.db.run(lambda c: fluxer_seed.view_copies(c, subscriptions.list_for_card(c, card_id)))
 
 
 async def test_subscribe_local_with_a_channel_stores_the_mode_and_the_local_channel(far_world: World) -> None:

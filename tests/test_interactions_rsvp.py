@@ -18,6 +18,7 @@ import pytest
 
 from fluxer_client.rest import FluxerREST
 from fluxer_client.roles import RoleCache
+from tests import fluxer_seed
 from tests.dbutil import open_test_db
 from lamppost_fluxer import rsvp, sessions, text
 from lamppost.domain import cards
@@ -66,7 +67,7 @@ class World:
 def seed(conn, *, seats: int | None = 1) -> tuple[int, int]:
     card = cards.create_card(conn, slug="mc", title="Lobby", author_id=ADMIN, now=1)
     cards.set_state(conn, card, "live", 1)
-    cards.set_message(conn, card, GAMES, CARD_MSG, "a" * 64)
+    fluxer_seed.card(conn, card, GAMES, CARD_MSG, "a" * 64)
     session_id = sessions.add(conn, card_id=card, guild_id=GUILD, channel_id=SESSION_CH, message_id=SESSION_MSG,
                               starts_at=STARTS, ends_at=STARTS + 3600, proposer_id=PROPOSER, now=1,
                               location_text="Hall B", seats=seats)

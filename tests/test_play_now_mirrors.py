@@ -18,6 +18,7 @@ import pytest
 from fluxer_client import events
 from fluxer_client.rest import FluxerREST
 from fluxer_client.roles import RoleCache
+from tests import fluxer_seed
 from tests.dbutil import open_test_db
 from lamppost_fluxer import mirrors, play_now, render, text
 from lamppost.domain import cards, subscriptions
@@ -131,19 +132,19 @@ async def world(tmp_path: Path, aiohttp_server: Any) -> AsyncIterator[SimpleName
         def build(conn: Any) -> dict[str, Any]:
             card = cards.create_card(conn, slug="mc", title=CARD_TITLE, author_id=ADMIN, now=1)
             cards.set_state(conn, card, "live", 1)
-            cards.set_message(conn, card, GAMES, CARD_MSG, HASH)
+            fluxer_seed.card(conn, card, GAMES, CARD_MSG, HASH)
             cards.set_follow_role(conn, card, GAMES_GUILD, ALPHA_ROLE)
             sub_1 = subscriptions.add(conn, card, OTHER_GUILD, F1)
             assert subscriptions.set_mode_if(conn, sub_1, "redirect", "both")
-            subscriptions.set_message(conn, card, F1, B1_COPY_MSG, HASH)
+            fluxer_seed.copy(conn, card, F1, B1_COPY_MSG, HASH)
             cards.set_subscription_role(conn, sub_1, R1)
             sub_2 = subscriptions.add(conn, card, OTHER_GUILD, F2)
             assert subscriptions.set_mode_if(conn, sub_2, "redirect", "both")
-            subscriptions.set_message(conn, card, F2, B2_COPY_MSG, HASH)
+            fluxer_seed.copy(conn, card, F2, B2_COPY_MSG, HASH)
             cards.set_subscription_role(conn, sub_2, R2)
             sub_l = subscriptions.add(conn, card, OTHER_GUILD, FL)
             assert subscriptions.set_mode_if(conn, sub_l, "redirect", "local")
-            subscriptions.set_message(conn, card, FL, L_COPY_MSG, HASH)
+            fluxer_seed.copy(conn, card, FL, L_COPY_MSG, HASH)
             return {"card": card, "sub_1": sub_1, "sub_2": sub_2, "sub_l": sub_l}
 
         ids = await database.run(build)

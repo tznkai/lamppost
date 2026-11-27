@@ -23,6 +23,7 @@ from fluxer_client.events import MessageDelete
 from fluxer_client.gateway import Gateway
 from fluxer_client.rest import FluxerREST, encode_emoji
 from fluxer_client.roles import RoleCache
+from tests import fluxer_seed
 from tests.dbutil import open_test_db
 from lamppost_fluxer import text
 from lamppost.domain import cards
@@ -527,7 +528,7 @@ async def press_db(tmp_path):
         def seed(conn) -> None:
             card = cards.create_card(conn, slug="mc", title="Minecraft", author_id="1001", now=1)
             cards.set_state(conn, card, "live", 1)
-            cards.set_message(conn, card, GAMES, CARD_MSG, HASH)
+            fluxer_seed.card(conn, card, GAMES, CARD_MSG, HASH)
 
         await database.run(seed)
         yield database

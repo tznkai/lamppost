@@ -18,8 +18,9 @@ import pytest
 from fluxer_client import events
 from fluxer_client.rest import FluxerREST
 from fluxer_client.roles import RoleCache
+from tests import fluxer_seed
 from tests.dbutil import open_test_db
-from lamppost_fluxer import play_now, render, text
+from lamppost_fluxer import bindings, play_now, render, text
 from lamppost.domain import cards, subscriptions
 from lamppost.domain.locks import CardLocks
 from lamppost_fluxer.config import Config
@@ -80,16 +81,16 @@ def seed(conn) -> None:
     card = cards.create_card(conn, slug="mc", title=CARD_TITLE, author_id=ADMIN, now=1)
     assert card == CARD_ID
     cards.set_state(conn, card, "live", 1)
-    cards.set_message(conn, card, GAMES, CARD_MSG, "a" * 64)
+    fluxer_seed.card(conn, card, GAMES, CARD_MSG, "a" * 64)
     cards.set_follow_role(conn, card, GUILD, ALPHA_ROLE)
     second = cards.create_card(conn, slug="ark", title=SECOND_TITLE, author_id=ADMIN, now=1)
     assert second == SECOND_ID
     cards.set_state(conn, second, "live", 1)
-    cards.set_message(conn, second, GAMES, SECOND_MSG, "a" * 64)
+    fluxer_seed.card(conn, second, GAMES, SECOND_MSG, "a" * 64)
     subscriptions.add(conn, card, GUILD, COPY)
-    subscriptions.set_message(conn, card, COPY, COPY_MSG, "a" * 64)
+    fluxer_seed.copy(conn, card, COPY, COPY_MSG, "a" * 64)
     subscriptions.add(conn, card, OTHER_GUILD, FAR_COPY)
-    subscriptions.set_message(conn, card, FAR_COPY, FAR_MSG, "a" * 64)
+    fluxer_seed.copy(conn, card, FAR_COPY, FAR_MSG, "a" * 64)
 
 
 @dataclass
@@ -328,7 +329,7 @@ async def test_the_jump_link_survives_brackets_in_the_card_title(harness) -> Non
 
 async def test_a_copy_elsewhere_with_no_card_message_gets_the_plain_text(harness) -> None:
     h = await harness()
-    await h.db.run(lambda c: cards.clear_message_if(c, GAMES, CARD_MSG))
+    await h.db.run(lambda c: bindings.clear_card_message_if(c, GAMES, CARD_MSG))
     await h.presses.on_reaction(follow_press(channel=FAR_COPY, message=FAR_MSG, guild=OTHER_GUILD))
     assert role_requests(h.state) == []
     assert dm_channel_texts(h.state, PRESSER) == [
@@ -363,7 +364,7 @@ async def test_bell_on_a_far_play_now_post_is_elsewhere_with_no_role_call(harnes
 async def local_copy(h: Harness, mode: str = "local", role: str | None = SUB_ROLE) -> int:
     def build(conn) -> int:
         sub = subscriptions.add(conn, CARD_ID, OTHER_GUILD, FAR_LOCAL)
-        subscriptions.set_message(conn, CARD_ID, FAR_LOCAL, LOCAL_MSG, "a" * 64)
+        fluxer_seed.copy(conn, CARD_ID, FAR_LOCAL, LOCAL_MSG, "a" * 64)
         subscriptions.set_mode_if(conn, sub, "redirect", mode)
         if role is not None:
             cards.set_subscription_role(conn, sub, role)

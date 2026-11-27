@@ -23,6 +23,7 @@ import pytest
 from fluxer_client import events
 from fluxer_client.roles import RoleCache
 from fluxer_client.rest import FluxerREST
+from tests import fluxer_seed
 from tests.dbutil import open_test_db
 from lamppost_fluxer import poll_letters, polls, render, text
 from lamppost.domain import cards, subscriptions
@@ -96,7 +97,7 @@ def config_for(**extra: str) -> Config:
 def seed_card(conn: Any, *, follow: bool) -> int:
     card_id = cards.create_card(conn, slug="mc", title="Lobby", author_id=ADMIN, now=1)
     cards.set_state(conn, card_id, "live", 1)
-    cards.set_message(conn, card_id, GAMES, CARD_MSG, HASH)
+    fluxer_seed.card(conn, card_id, GAMES, CARD_MSG, HASH)
     if follow:
         cards.set_follow_role(conn, card_id, GUILD, ROLE)
     return card_id
@@ -865,7 +866,7 @@ async def test_options_keep_their_positions_and_letters_through_votes_and_a_type
 def seed_second_card(conn: Any) -> int:
     card_id = cards.create_card(conn, slug="md", title="Arena", author_id=ADMIN, now=1)
     cards.set_state(conn, card_id, "live", 1)
-    cards.set_message(conn, card_id, GAMES, "5102", HASH)
+    fluxer_seed.card(conn, card_id, GAMES, "5102", HASH)
     return card_id
 
 

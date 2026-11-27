@@ -43,7 +43,7 @@ Migrations: core migrations live in `src/lamppost/store/migrations/`. From core 
   card), `board.py` (the summary board's row), `locks.py` (`CardLocks`, one lock per card).
 - `src/lamppost_sources/`: game inputs. `base.py` (result types re-exported from `lamppost.ports`, plus the probe
   helpers), `registry.py` (the kind-to-plugin map), `pterodactyl.py`, `minecraft.py`, `a2s.py`, `_probe_util.py`.
-- `src/lamppost_fluxer/`: `__main__.py` (`run|purge` entry point), `config.py`, `purge.py`, `admin.py`, `bot.py`. Sessions:
+- `src/lamppost_fluxer/`: `__main__.py` (`run|purge` entry point), `config.py`, `purge.py`, `admin.py`, `bot.py`. `bindings.py` is the only module that reads or writes the `fluxer_*` tables (where a card, a copy or the board is posted; migration set `fluxer`, `migrations/`). Sessions:
   `domain/scope.py` (the scope a press or a row belongs to: home, or one local/both subscription; `resolve_scope` reads the
   mode again inside the caller's transaction), `scope.py` (the Fluxer scope targets and the checked play-now channel), `scope_cleanup.py` (ends a scope and deletes its mirrors and rows, for a
   mode change away from local/both and for unsubscribe), `sessions.py` (the session, presence and RSVP store), `rsvp.py`
@@ -486,13 +486,15 @@ Any change that moves referenced code must update `REVIEW.md` in the same change
   three address slots).
 - `card_subscription` (migration 0005, rebuilt by 0010) holds one row per card and channel and cascades with its card.
   Its key is a surrogate `id` (`INTEGER PRIMARY KEY AUTOINCREMENT`, so an id is never reused), and `UNIQUE (card_id,
-  channel_id)` keeps one row per channel. `message_id` and `content_hash` are set together or not at all, and a hash
-  only with a message. `paused` is 0 or 1. Its writes are keyed by card and channel: `set_hash_if` and
-  `clear_message_if` are compare-and-set, and `pause` and `resume` change a row only in the state they expect. The cap
-  of twenty (`subscriptions.MAX_SUBSCRIPTIONS`) is app-level, not a CHECK.
-- `board` (migration 0004) holds one row, `id = 1`, seeded by the migration. Its `channel_id` and `message_id` are set
-  together or not at all, and `content_hash` is set only with a message. The board's writes are compare-and-set, as
-  the cards' are: `clear_message_if`, and `set_hash_if` for the hash.
+  channel_id)` keeps one row per channel. `paused` is 0 or 1. `pause` and `resume` change a row only in the state they
+  expect. The cap of twenty (`subscriptions.MAX_SUBSCRIPTIONS`) is app-level, not a CHECK.
+- Fluxer message bindings (`lamppost_fluxer` migration 0001, `bindings.py`, `after-core: 11`): `fluxer_card_message`
+  (card id, channel, message id, rendered hash), `fluxer_copy_message` (subscription id, message id, content hash) and
+  `fluxer_board_message` (`id = 1`, channel, message id, content hash). Each message id is unique, and each row cascades
+  with its card, subscription or board. Every write is a compare-and-set that names the message it expects. Until core
+  0012 drops them, the core's message columns (`cards.channel_id`, `cards.message_id`, `card_runtime.rendered_hash`,
+  `card_subscription.message_id` and `content_hash`, and `board`'s message columns) are copied by this migration and
+  never written or read again. Only `bindings.py` reads or writes them.
 - Reaction tables (migration 0006): `requests` is rebuilt with statuses `open`, `ready`, `expired` and `cleared`, and a
   partial unique index `requests_open_once` keeps one open row per card and requester. New tables: `wake_request_dm`
   (the admin DMs about a request), `card_follow_role` (`role_id` unique: a role follows one card), `card_play_now_channel`,

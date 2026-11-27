@@ -23,6 +23,7 @@ from fluxer_client.ids import is_snowflake
 from fluxer_client.rest import FluxerREST
 from lamppost_fluxer import (
     admin,
+    bindings,
     notify,
     poll_count,
     poll_letters,
@@ -546,9 +547,10 @@ class PollFlow:
     async def _elsewhere(self, user_id: str, card: Card) -> None:
         """A press on a copy outside the games community: no poll, only a pointer to the card in the games channel."""
         guild = await self._games_guild.get()
-        if self._config.instance_url and guild and card.channel_id and card.message_id:
-            link = render.jump_link(text.JUMP_LABEL_CARD, self._config.instance_url, guild, card.channel_id,
-                                    card.message_id)
+        posted = await self._db.run(lambda c: bindings.card_message(c, card.id))
+        if self._config.instance_url and guild and posted is not None:
+            link = render.jump_link(text.JUMP_LABEL_CARD, self._config.instance_url, guild, posted.channel_id,
+                                    posted.message_id)
             content = text.POLL_ELSEWHERE.format(link=link)
         else:
             content = text.POLL_ELSEWHERE_NO_LINK

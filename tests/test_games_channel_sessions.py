@@ -21,9 +21,10 @@ import pytest
 from fluxer_client import events
 from fluxer_client.roles import RoleCache
 from fluxer_client.rest import FluxerREST
+from tests import fluxer_seed
 from tests.dbutil import open_test_db
 from lamppost_fluxer import render, sessions, text
-from lamppost.domain import board, cards
+from lamppost.domain import cards
 from lamppost.domain.locks import CardLocks
 from lamppost_fluxer.config import Config
 from lamppost_fluxer.dm_backoff import DmBackoff
@@ -202,7 +203,7 @@ async def test_a_full_session_scenario_never_touches_the_games_channel_and_logs_
 
     # 1. The card and the board are posted to the games channel.
     await s.poller.tick()
-    card = await s.db.run(lambda c: cards.get_by_id(c, s.card_id))
+    card = await s.db.run(lambda c: fluxer_seed.view_card(c, cards.get_by_id(c, s.card_id)))
     assert card is not None and card.message_id is not None
     card_message = card.message_id
 
@@ -297,7 +298,7 @@ async def test_a_full_session_scenario_never_touches_the_games_channel_and_logs_
         assert message not in session_messages, "a reaction call in the games channel targets a session message"
     assert await stored_in(s, GAMES) == 0
 
-    board_now = await s.db.run(board.get)
+    board_now = await s.db.run(fluxer_seed.view_board)
     assert board_now.message_id is not None
     newest = max(int(mid) for (cid, mid) in s.state.messages if cid == GAMES)
     assert newest == int(board_now.message_id), "the board is no longer the games channel's newest message"

@@ -16,6 +16,7 @@ import aiohttp
 import pytest
 
 from fluxer_client.roles import RoleCache
+from tests import fluxer_seed
 from tests.dbutil import open_test_db
 from lamppost_fluxer import mirrors, play_now, polls, sessions, text
 from lamppost.domain import cards, subscriptions
@@ -132,13 +133,13 @@ def seed(conn: Any, state: FakeFluxerState) -> dict[str, int]:
     mirrors of the home session, the home poll and the home play-now post."""
     card_id = cards.create_card(conn, slug="mc", title="Lobby", author_id=ADMIN, now=NOW)
     cards.set_state(conn, card_id, "live", NOW)
-    cards.set_message(conn, card_id, GAMES, MAIN_MESSAGE, "c" * 64)
+    fluxer_seed.card(conn, card_id, GAMES, MAIN_MESSAGE, "c" * 64)
     local_sub = subscriptions.add(conn, card_id, GUILD, LOCAL_CH)
     assert subscriptions.set_mode_if(conn, local_sub, "redirect", "local")
     both_sub = subscriptions.add(conn, card_id, GUILD, BOTH_CH)
     assert subscriptions.set_mode_if(conn, both_sub, "redirect", "both")
-    subscriptions.set_message(conn, card_id, LOCAL_CH, LOCAL_COPY_MSG, "d" * 64)
-    subscriptions.set_message(conn, card_id, BOTH_CH, BOTH_COPY_MSG, "e" * 64)
+    fluxer_seed.copy(conn, card_id, LOCAL_CH, LOCAL_COPY_MSG, "d" * 64)
+    fluxer_seed.copy(conn, card_id, BOTH_CH, BOTH_COPY_MSG, "e" * 64)
 
     home_session = sessions.add(conn, card_id=card_id, guild_id=GUILD, channel_id=HOME_CH,
                                 message_id=HOME_SESSION_MSG, starts_at=STARTS, ends_at=STARTS + 3600,

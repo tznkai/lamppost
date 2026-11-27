@@ -19,9 +19,10 @@ import aiohttp
 import pytest
 
 from fluxer_client.rest import FluxerREST
+from tests import fluxer_seed
 from tests.dbutil import open_test_db
 from lamppost_fluxer import play_now, render, wake_requests
-from lamppost.domain import board, cards
+from lamppost.domain import cards
 from lamppost.domain.locks import CardLocks
 from lamppost.domain.cards import ChannelLink
 from lamppost_fluxer.config import Config
@@ -80,7 +81,7 @@ def seed(conn) -> int:
     assert wake_requests.add_open(conn, card, REQUESTER, 1) is True
     play_now.add(conn, card_id=card, guild_id=GUILD, channel_id=PLAY_CH, message_id=PLAY_NOW_MSG,
                  presser_id=PRESSER, offers_wake=True, now=1, expires_at=10**9)
-    board.set_message(conn, GAMES, BOARD_MSG, "0" * 64)
+    fluxer_seed.board(conn, GAMES, BOARD_MSG, "0" * 64)
     return card
 
 

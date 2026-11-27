@@ -12,6 +12,7 @@ from pathlib import Path
 import aiohttp
 import pytest
 
+from tests import fluxer_seed
 from tests.dbutil import open_test_db
 from lamppost_fluxer import text
 from lamppost.domain import cards
@@ -158,7 +159,7 @@ async def test_set_on_a_posted_live_card_seeds_the_play_now_reaction(db, fake, s
     assert card is not None
     world.state.messages[(GAMES, POSTED)] = {"content": "posted"}
     await world.db.run(lambda c: cards.set_state(c, card.id, "live", 1_800_000_000))
-    await world.db.run(lambda c: cards.set_message(c, card.id, GAMES, POSTED, None))
+    await world.db.run(lambda c: fluxer_seed.card(c, card.id, GAMES, POSTED, None))
     await world.run(f"!card set mc play_now_channel {GUILD} {TEXT}")
 
     assert len(play_now_puts(world, GAMES, POSTED)) == 1

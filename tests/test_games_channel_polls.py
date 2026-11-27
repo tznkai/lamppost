@@ -20,6 +20,7 @@ import pytest
 from fluxer_client import events
 from fluxer_client.roles import RoleCache
 from fluxer_client.rest import FluxerREST
+from tests import fluxer_seed
 from tests.dbutil import open_test_db
 from lamppost_fluxer import polls, sessions, text
 from lamppost.domain import cards
@@ -210,7 +211,7 @@ async def test_a_full_poll_scenario_never_touches_the_games_channel_and_logs_no_
 
     # 1. The card and the board are posted to the games channel.
     await s.poller.tick()
-    card = await s.db.run(lambda c: cards.get_by_id(c, s.card_id))
+    card = await s.db.run(lambda c: fluxer_seed.view_card(c, cards.get_by_id(c, s.card_id)))
     assert card is not None and card.message_id is not None
     card_message = card.message_id
 

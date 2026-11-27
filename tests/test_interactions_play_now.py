@@ -21,6 +21,7 @@ import pytest
 from fluxer_client import events
 from fluxer_client.rest import FluxerHTTPError, FluxerREST, ReactionUsersPage
 from fluxer_client.roles import RoleCache
+from tests import fluxer_seed
 from tests.dbutil import open_test_db
 from lamppost_fluxer import play_now, render, scope, text
 from lamppost.domain import cards, subscriptions
@@ -95,17 +96,17 @@ def seed(conn) -> None:
     card = cards.create_card(conn, slug="mc", title=CARD_TITLE, author_id=ADMIN, now=1)
     assert card == CARD_ID
     cards.set_state(conn, card, "live", 1)
-    cards.set_message(conn, card, GAMES, CARD_MSG, "a" * 64)
+    fluxer_seed.card(conn, card, GAMES, CARD_MSG, "a" * 64)
     cards.set_follow_role(conn, card, GUILD, ALPHA_ROLE)
     cards.update_fields(conn, card, 1, how_to_join=JOIN)
     second = cards.create_card(conn, slug="ark", title=SECOND_TITLE, author_id=ADMIN, now=1)
     assert second == SECOND_ID
     cards.set_state(conn, second, "live", 1)
-    cards.set_message(conn, second, GAMES, SECOND_MSG, "a" * 64)
+    fluxer_seed.card(conn, second, GAMES, SECOND_MSG, "a" * 64)
     subscriptions.add(conn, card, GUILD, COPY)
-    subscriptions.set_message(conn, card, COPY, COPY_MSG, "a" * 64)
+    fluxer_seed.copy(conn, card, COPY, COPY_MSG, "a" * 64)
     subscriptions.add(conn, card, OTHER_GUILD, FAR_COPY)
-    subscriptions.set_message(conn, card, FAR_COPY, FAR_MSG, "a" * 64)
+    fluxer_seed.copy(conn, card, FAR_COPY, FAR_MSG, "a" * 64)
 
 
 @dataclass

@@ -8,8 +8,8 @@ from pathlib import Path
 
 from lamppost.store.db import Database, MigrationSet
 
-# One line per adapter that owns tables, e.g. MigrationSet("fluxer", "lamppost_fluxer") (added in Phase 3).
-MIGRATION_SETS: tuple[MigrationSet, ...] = ()
+# One line per adapter that owns tables. The adapter's migrations are package resources of its own package.
+MIGRATION_SETS: tuple[MigrationSet, ...] = (MigrationSet("fluxer", "lamppost_fluxer"),)
 
 
 def open_database(path: Path) -> Database:

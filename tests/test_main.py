@@ -194,7 +194,8 @@ def _seed_live_card(conn: sqlite3.Connection) -> None:
 
 def _stored_message_id(path: Path) -> str | None:
     with contextlib.closing(sqlite3.connect(path)) as conn:
-        row = conn.execute("SELECT message_id FROM cards WHERE slug = 'alpha'").fetchone()
+        row = conn.execute("SELECT b.message_id FROM cards c JOIN fluxer_card_message b ON b.card_id = c.id "
+                           "WHERE c.slug = 'alpha'").fetchone()
     return None if row is None else row[0]
 
 

@@ -19,6 +19,7 @@ from _live import Live, LiveRefused, Redactor, Results, endpoint_secrets, live, 
 from fluxer_client.ids import is_snowflake
 from fluxer_client.rest import FluxerHTTPError, FluxerREST
 from lamppost_fluxer import render
+from lamppost_fluxer.bindings import CardMessage
 from lamppost.domain import cards
 from lamppost.domain.resolver import CardStatus, StatusKind
 from lamppost_sources.base import PlayerCounts
@@ -155,7 +156,9 @@ def placeholder_card(number: int, channel: str) -> cards.Card:
 def board_sample_payload(instance: str, guild: str, channel: str) -> dict[str, Any]:
     """The board for six placeholder cards with fake statuses, built by the same render function the poller uses."""
     entries = [(placeholder_card(number, channel), status) for number, status in enumerate(SAMPLE_STATUSES, start=1)]
-    return render.board_message(entries, games_channel_id=channel, games_guild_id=guild, instance_url=instance)
+    posted = {card.id: CardMessage(channel, SAMPLE_MESSAGE_ID, None) for card, _ in entries}
+    return render.board_message(entries, games_channel_id=channel, games_guild_id=guild, instance_url=instance,
+                                messages=posted)
 
 
 async def check_jump_links(ctx: Ctx) -> None:

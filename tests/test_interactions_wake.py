@@ -14,6 +14,7 @@ import pytest
 
 from fluxer_client.rest import FluxerREST
 from fluxer_client.roles import RoleCache
+from tests import fluxer_seed
 from tests.dbutil import open_test_db
 from lamppost_fluxer import text, wake_requests
 from lamppost.domain import cards
@@ -190,6 +191,6 @@ async def test_a_wake_press_on_a_local_or_both_copy_opens_the_same_request_as_on
 def _live_asleep_card(conn: sqlite3.Connection) -> int:
     card_id = cards.create_card(conn, slug="mc", title=TITLE, author_id="1001", now=1)
     cards.set_state(conn, card_id, "live", 1)
-    cards.set_message(conn, card_id, CARD_CHANNEL, CARD_MESSAGE, None)
+    fluxer_seed.card(conn, card_id, CARD_CHANNEL, CARD_MESSAGE, None)
     cards.set_manager(conn, card_id, ManagerRef(pterodactyl.KIND, "abcd1234"))
     return card_id

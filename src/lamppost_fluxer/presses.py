@@ -23,6 +23,7 @@ from typing import Literal, Protocol
 from fluxer_client import events
 from fluxer_client.rest import FluxerHTTPError, FluxerREST
 from lamppost_fluxer import (
+    bindings,
     interaction_settings,
     mirrors,
     notify,
@@ -32,7 +33,7 @@ from lamppost_fluxer import (
     sessions,
     text,
 )
-from lamppost.domain import board, cards, subscriptions
+from lamppost.domain import cards
 from lamppost.domain.subscriptions import Subscription
 from lamppost_fluxer.config import Config
 from lamppost.store.db import Database
@@ -121,14 +122,16 @@ def _find_surface(conn, channel_id: str, message_id: str
     """The card, the kind of surface a message is, for a copy its subscription and for a play-now mirror the home
     play-now message's id. A live card's, a live copy's, a live play-now post's or a live play-now mirror's, in this
     channel. The board's message is never a surface."""
-    if board.get(conn).message_id == message_id:
+    board_row = bindings.board_message(conn)
+    if board_row is not None and board_row.message_id == message_id:
         return None
-    card = cards.get_by_message_id(conn, message_id)
+    card = bindings.card_for_message(conn, message_id)
     if card is not None:
-        if card.state != "live" or card.channel_id != channel_id:
+        held = bindings.card_message(conn, card.id)
+        if card.state != "live" or held is None or held.channel_id != channel_id:
             return None
         return card.id, "card", None, None
-    sub = subscriptions.get_by_message_id(conn, message_id)
+    sub = bindings.subscription_for_message(conn, message_id)
     if sub is not None:
         if sub.channel_id != channel_id or sub.paused:
             return None

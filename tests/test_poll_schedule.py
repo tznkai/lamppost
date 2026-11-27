@@ -19,6 +19,7 @@ import pytest
 from fluxer_client import events
 from fluxer_client.roles import RoleCache
 from fluxer_client.rest import FluxerREST, encode_emoji
+from tests import fluxer_seed
 from tests.dbutil import open_test_db
 from lamppost_fluxer import poll_members, polls, render, sessions, text
 from lamppost.domain import cards, subscriptions
@@ -116,7 +117,7 @@ class World:
 def _card(conn: Any) -> int:
     card_id = cards.create_card(conn, slug="lobby", title="Lobby", author_id=ADMIN, now=1)
     cards.set_state(conn, card_id, "live", 1)
-    cards.set_message(conn, card_id, GAMES, CARD_MSG, HASH)
+    fluxer_seed.card(conn, card_id, GAMES, CARD_MSG, HASH)
     cards.set_follow_role(conn, card_id, GUILD, ROLE)
     return card_id
 

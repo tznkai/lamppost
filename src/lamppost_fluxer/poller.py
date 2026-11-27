@@ -13,7 +13,7 @@ import asyncio
 import logging
 import time
 from collections import OrderedDict
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
@@ -22,8 +22,8 @@ import aiohttp
 
 from fluxer_client.events import MessageDelete
 from fluxer_client.rest import FluxerHTTPError, FluxerREST
-from lamppost_fluxer import notify, render, sessions, text, wake_requests
-from lamppost.domain import board, cards, subscriptions
+from lamppost_fluxer import bindings, notify, render, sessions, text, wake_requests
+from lamppost.domain import cards, subscriptions
 from lamppost_fluxer.card_commands import TEXT_CHANNEL_TYPE, VOICE_CHANNEL_TYPE, channel_name
 from lamppost.domain.locks import CardLocks
 from lamppost_fluxer.config import Config
@@ -175,23 +175,25 @@ class Poller:
         """Checks each stored message once. A message that is gone is forgotten, so the next tick posts a new one."""
         live = await self._db.run(lambda c: cards.list_cards(c, "live"))
         for card in live:
-            if card.channel_id is None or card.message_id is None:
+            posted = await self._db.run(lambda c, card_id=card.id: bindings.card_message(c, card_id))
+            if posted is None:
                 continue
             try:
-                message = await self._rest.get_message(card.channel_id, card.message_id)
+                message = await self._rest.get_message(posted.channel_id, posted.message_id)
             except FluxerHTTPError as exc:
                 if exc.status == 404:
-                    await self._forget_message(card.channel_id, card.message_id)
+                    await self._forget_message(posted.channel_id, posted.message_id)
                 else:
                     _reconcile_failed(card.id, exc)
             except Exception as exc:  # noqa: BLE001 - a failed lookup leaves this card alone; the others still run
                 _reconcile_failed(card.id, exc)
             else:
-                await self._seed_surface(card, card.channel_id, card.message_id, "card", None, message)
+                await self._seed_surface(card, posted.channel_id, posted.message_id, "card", None, message)
         for card in live:
             for sub in await self._subscriptions_of(card.id):
-                if sub.message_id is not None:
-                    await self._reconcile_copy(card, sub, sub.message_id)
+                copy = await self._db.run(lambda c, sub_id=sub.id: bindings.copy_message(c, sub_id))
+                if copy is not None:
+                    await self._reconcile_copy(card, sub, copy.message_id)
         await self._reconcile_board()
         if self._interactions is not None:
             try:
@@ -219,7 +221,7 @@ class Poller:
 
     async def _reconcile_board(self) -> None:
         """Checks the stored board message once, the way cards are checked. A message that is gone is forgotten."""
-        state = await self._db.run(board.get)
+        state = await self._db.run(_board_state)
         if state.channel_id is None or state.message_id is None:
             return
         try:
@@ -470,11 +472,11 @@ class Poller:
     async def _dm_admins(self, content: str, *, failed_event: str) -> None:
         await notify.dm_admins(self._rest, self._config, content, failed_event=failed_event)
 
-    async def _read_board(self) -> board.BoardState | None:
+    async def _read_board(self) -> _BoardState | None:
         """The stored board state, read at the start of a tick. A failed read is logged and gives None: the cards then
         publish as they would with a board stored, and no new board is posted in this tick."""
         try:
-            state = await self._db.run(board.get)
+            state = await self._db.run(_board_state)
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # noqa: BLE001 - a failed read must not stop the cards of this tick
@@ -585,7 +587,7 @@ class Poller:
         board still goes ahead."""
         try:
             live = await self._db.run(lambda c: cards.list_cards(c, "live"))
-            state = await self._db.run(board.get)
+            state = await self._db.run(_board_state)
             if state.message_id is None and not may_post:
                 # This tick's first read failed, so this tick posts no board. The next tick reads again and posts one.
                 log_event(log, "board_post_deferred", level=logging.WARNING)
@@ -608,8 +610,10 @@ class Poller:
                              channel_id: str) -> dict[str, Any]:
         # Until a lookup answers, the board's links are plain text.
         guild_id = await self._games_guild.get(channel_id)
+        messages = await self._db.run(lambda c: _card_messages(c, [card for card, _ in entries]))
         return render.board_message(entries, games_channel_id=channel_id, games_guild_id=guild_id,
-                                    instance_url=self._config.instance_url, requested=self._requested)
+                                    instance_url=self._config.instance_url, requested=self._requested,
+                                    messages=messages)
 
     async def _board_post(self, channel_id: str, payload: dict[str, Any]) -> None:
         sent = await self._rest.send_message(channel_id, embeds=payload["embeds"],
@@ -618,7 +622,7 @@ class Poller:
         self._board_channel = channel_id
         self._board_armed = True                # the new board is checked too: a message below it is noticed
         rendered = render.rendered_hash(payload)
-        await self._db.run(lambda c: board.set_message(c, channel_id, message_id, rendered))
+        await self._db.run(lambda c: bindings.set_board_message(c, channel_id, message_id, rendered))
         if await self._undo_if_deleted(channel_id, message_id):
             return  # deleted before its id was stored: forgotten, so it is posted again
         log_event(log, "board_posted")
@@ -634,7 +638,7 @@ class Poller:
             await self._board_post(channel_id, payload)
             return
         # Conditional, as for cards: a message deleted during the edit is not written back.
-        await self._db.run(lambda c: board.set_hash_if(c, channel_id, message_id, rendered))
+        await self._db.run(lambda c: bindings.set_board_hash_if(c, channel_id, message_id, rendered))
 
     async def _publish(self, card_id: int, embed: dict[str, Any], far_embed: dict[str, Any],
                        scope_embeds: dict[int, dict[str, Any]]) -> None:
@@ -675,9 +679,12 @@ class Poller:
                 log_event(log, "games_channel_unset", level=logging.WARNING)
         else:
             try:
-                await self._sync(fresh.id, post_channel=channel_id, edit_channel=fresh.channel_id,
-                                 message_id=fresh.message_id, stored_hash=fresh.runtime.rendered_hash,
-                                 rendered=rendered, payload=payload, subscription=False)
+                posted = await self._db.run(lambda c: bindings.card_message(c, fresh.id))
+                await self._sync(fresh.id, post_channel=channel_id,
+                                 edit_channel=None if posted is None else posted.channel_id,
+                                 message_id=None if posted is None else posted.message_id,
+                                 stored_hash=None if posted is None else posted.rendered_hash,
+                                 rendered=rendered, payload=payload)
             except Exception as exc:  # noqa: BLE001 - logged here, and the copies below still run
                 log_event(log, "card_poll_failed", level=logging.WARNING, card_id=fresh.id,
                           reason=type(exc).__name__)
@@ -723,7 +730,7 @@ class Poller:
             return None, False
 
         def read(conn: Any) -> tuple[subscriptions.Subscription | None, bool]:
-            sub = subscriptions.get_by_message_id(conn, message_id)
+            sub = bindings.subscription_for_message(conn, message_id)
             return sub, sub is not None and cards.get_subscription_role(conn, sub.id) is not None
 
         return await self._db.run(read)
@@ -757,9 +764,11 @@ class Poller:
             if sub.is_scope and sub.id in scope_payloads:
                 copy_rendered, copy_payload = scope_payloads[sub.id]
             try:
+                stored = await self._db.run(lambda c, sub_id=sub.id: bindings.copy_message(c, sub_id))
                 await self._sync(card_id, post_channel=sub.channel_id, edit_channel=sub.channel_id,
-                                 message_id=sub.message_id, stored_hash=sub.content_hash, rendered=copy_rendered,
-                                 payload=copy_payload, subscription=True, guild_id=sub.guild_id)
+                                 message_id=None if stored is None else stored.message_id,
+                                 stored_hash=None if stored is None else stored.content_hash, rendered=copy_rendered,
+                                 payload=copy_payload, sub_id=sub.id, guild_id=sub.guild_id)
             except FluxerHTTPError as exc:
                 if exc.status == 403:
                     await self._pause_subscription(card_id, slug, sub.channel_id, text.SUBSCRIPTION_PAUSED_ALERT)
@@ -784,55 +793,54 @@ class Poller:
                               failed_event="subscription_alert_failed")
 
     async def _sync(self, card_id: int, *, post_channel: str, edit_channel: str | None, message_id: str | None,
-                    stored_hash: str | None, rendered: str, payload: dict[str, Any], subscription: bool,
+                    stored_hash: str | None, rendered: str, payload: dict[str, Any], sub_id: int | None = None,
                     guild_id: str | None = None) -> None:
         """Posts the message when none is stored, and edits it when its rendering changed. The card's own message and each
         copy both go through here, so they share the post, the edit, the repost after a 404 and the conditional store.
-        `guild_id` is a copy's community, and None for the card's own message."""
+        `sub_id` is the copy's subscription, and None for the card's own message. `guild_id` is a copy's community."""
         if message_id is None or edit_channel is None:
-            await self._post(card_id, post_channel, rendered, payload, subscription=subscription, guild_id=guild_id)
+            await self._post(card_id, post_channel, rendered, payload, sub_id=sub_id, guild_id=guild_id)
         elif rendered != stored_hash:
-            await self._edit(card_id, edit_channel, message_id, rendered, payload, subscription=subscription,
-                             guild_id=guild_id)
+            await self._edit(card_id, edit_channel, message_id, rendered, payload, sub_id=sub_id, guild_id=guild_id)
 
     async def _post(self, card_id: int, channel_id: str, rendered: str, payload: dict[str, Any], *,
-                    subscription: bool = False, guild_id: str | None = None) -> None:
+                    sub_id: int | None = None, guild_id: str | None = None) -> None:
         sent = await self._rest.send_message(channel_id, embeds=payload["embeds"],
                                              allowed_mentions=payload["allowed_mentions"])
         message_id = sent["id"]
         if self._is_board_channel(channel_id):
             self._board_armed = True            # a card posted below the board: the next check looks at the newest message
-        if subscription:
-            await self._db.run(lambda c: subscriptions.set_message(c, card_id, channel_id, message_id, rendered))
+        if sub_id is not None:
+            await self._db.run(lambda c: bindings.set_copy_message(c, sub_id, message_id, rendered))
         else:
-            await self._db.run(lambda c: cards.set_message(c, card_id, channel_id, message_id, rendered))
+            await self._db.run(lambda c: bindings.set_card_message(c, card_id, channel_id, message_id, rendered))
         if await self._undo_if_deleted(channel_id, message_id):
             return                              # deleted before its id was stored: forgotten, so nothing to seed
         # Seeded by `_publish` after the card's lock is released. Posting makes no REST call for this.
-        kind = "copy" if subscription else "card"
+        kind = "copy" if sub_id is not None else "card"
         self._to_seed.setdefault(card_id, []).append((channel_id, message_id, kind, guild_id))
 
     async def _edit(self, card_id: int, channel_id: str, message_id: str, rendered: str,
-                    payload: dict[str, Any], *, subscription: bool = False, guild_id: str | None = None) -> None:
+                    payload: dict[str, Any], *, sub_id: int | None = None, guild_id: str | None = None) -> None:
         try:
             await self._rest.edit_message(channel_id, message_id, embeds=payload["embeds"],
                                           allowed_mentions=payload["allowed_mentions"])
         except FluxerHTTPError as exc:
             if exc.status != 404:
                 raise
-            if subscription:
+            if sub_id is not None:
                 log_event(log, "subscription_message_recreated", card_id=card_id, channel_id=channel_id)
             else:
                 log_event(log, "card_message_recreated", card_id=card_id)
-            await self._post(card_id, channel_id, rendered, payload, subscription=subscription, guild_id=guild_id)
+            await self._post(card_id, channel_id, rendered, payload, sub_id=sub_id, guild_id=guild_id)
             return
         # Conditional: a message deleted while the edit was in flight is not written back. A delete that commits
         # before this write leaves the card without the message, and one that commits after it clears the message,
         # so no undo is needed here.
-        if subscription:
-            await self._db.run(lambda c: subscriptions.set_hash_if(c, card_id, channel_id, message_id, rendered))
+        if sub_id is not None:
+            await self._db.run(lambda c: bindings.set_copy_hash_if(c, sub_id, message_id, rendered))
         else:
-            await self._db.run(lambda c: cards.set_hash_if(c, card_id, channel_id, message_id, rendered))
+            await self._db.run(lambda c: bindings.set_card_hash_if(c, card_id, channel_id, message_id, rendered))
 
     async def _undo_if_deleted(self, channel_id: str, message_id: str) -> bool:
         """A message that was deleted before its id was stored is forgotten, and it is posted again. Returns whether it
@@ -869,11 +877,36 @@ def _verified_links(card: cards.Card) -> list[tuple[str, int, cards.ChannelLink,
 def _clear_posted(conn: Any, channel_id: str, message_id: str) -> bool:
     """Forgets a deleted or missing message wherever it is stored: a card's message, a card's copy, or the board's.
     Message ids are unique, so at most one of them matches. Returns whether one was forgotten."""
-    if cards.clear_message_if(conn, channel_id, message_id) is not None:
+    if bindings.clear_card_message_if(conn, channel_id, message_id) is not None:
         return True
-    if subscriptions.clear_message_if(conn, channel_id, message_id) is not None:
+    if bindings.clear_copy_message_if(conn, channel_id, message_id) is not None:
         return True
-    return board.clear_message_if(conn, channel_id, message_id)
+    return bindings.clear_board_message_if(conn, channel_id, message_id)
+
+
+@dataclass(frozen=True)
+class _BoardState:
+    """The stored board as the poller reads it. Every field is None when no board is stored."""
+    channel_id: str | None
+    message_id: str | None
+    content_hash: str | None
+
+
+def _board_state(conn: Any) -> _BoardState:
+    found = bindings.board_message(conn)
+    if found is None:
+        return _BoardState(None, None, None)
+    return _BoardState(found.channel_id, found.message_id, found.content_hash)
+
+
+def _card_messages(conn: Any, listed: Sequence[cards.Card]) -> dict[int, bindings.CardMessage]:
+    """Where each listed card's message is posted. A card with no message has no entry."""
+    messages: dict[int, bindings.CardMessage] = {}
+    for card in listed:
+        posted = bindings.card_message(conn, card.id)
+        if posted is not None:
+            messages[card.id] = posted
+    return messages
 
 
 def _reconcile_failed(card_id: int, exc: Exception) -> None:

@@ -19,6 +19,7 @@ import pytest
 
 from fluxer_client.events import MessageCreate
 from fluxer_client.rest import FluxerREST
+from tests import fluxer_seed
 from tests.dbutil import open_test_db
 from lamppost_fluxer import admin, polls, render, sessions, text
 from lamppost.domain import cards
@@ -93,7 +94,7 @@ class World:
         self.state.requests.clear()
 
     async def card(self, slug: str) -> cards.Card | None:
-        return await self.db.run(lambda c: cards.get_by_slug(c, slug))
+        return await self.db.run(lambda c: fluxer_seed.view_card(c, cards.get_by_slug(c, slug)))
 
 
 async def build(db: Database, state: FakeFluxerState, base: str, session: aiohttp.ClientSession,
@@ -835,7 +836,7 @@ async def _live_card_with_message(world: World) -> None:
     card = await world.card("mc")
     assert card is not None
     world.state.messages[(GUILD, "5101")] = {"content": "posted"}
-    await world.db.run(lambda c: cards.set_message(c, card.id, GUILD, "5101", None))
+    await world.db.run(lambda c: fluxer_seed.card(c, card.id, GUILD, "5101", None))
 
 
 async def test_archive_deletes_the_message_and_keeps_every_row(ptero_world: World) -> None:

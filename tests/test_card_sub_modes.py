@@ -17,6 +17,7 @@ import pytest
 
 from fluxer_client import events
 from fluxer_client.roles import RoleCache
+from tests import fluxer_seed
 from tests.dbutil import open_test_db
 from lamppost_fluxer import card_commands, mirrors, play_now, polls, rsvp, sessions, text
 from lamppost.domain import cards, subscriptions
@@ -217,7 +218,7 @@ async def seed_scope(world: World, card_id: int, sub_id: int) -> dict[str, int]:
                             scope_sub_id=sub_id)
         mirrors.add(conn, sub_id=sub_id, channel_id=FAR_COPY, message_id=MIRROR_MSG, kind="session",
                     object_id=home, content_hash=None)
-        subscriptions.set_message(conn, card_id, FAR_COPY, COPY_MSG, "c" * 64)
+        fluxer_seed.copy(conn, card_id, FAR_COPY, COPY_MSG, "c" * 64)
         return {"home": home, "scope_session": scope_session, "poll": poll, "play_now": live}
     return await world.db.run(seed)
 
@@ -644,7 +645,7 @@ async def test_interactions_on_seeds_a_local_copy_with_its_mode_set(modes_world:
     await modes_world.run(f"!card subscribe mc {FAR} {FAR_COPY} mode=local")
     sub = await sub_of(modes_world, card.id)
     assert sub is not None
-    await modes_world.db.run(lambda c: subscriptions.set_message(c, card.id, FAR_COPY, COPY_MSG, "a" * 64))
+    await modes_world.db.run(lambda c: fluxer_seed.copy(c, card.id, FAR_COPY, COPY_MSG, "a" * 64))
     await modes_world.run("!card interactions off")
     modes_world.state.requests.clear()
 
@@ -661,7 +662,7 @@ async def test_a_redirect_copy_loses_its_bell_when_its_role_step_fails_on_switch
     sub = await sub_of(modes_world, card.id)
     assert sub is not None and sub.mode == "redirect"
     await modes_world.db.run(lambda c: cards.set_follow_role(c, card.id, GAMES, "7300"))
-    await modes_world.db.run(lambda c: subscriptions.set_message(c, card.id, FAR_COPY, COPY_MSG, "b" * 64))
+    await modes_world.db.run(lambda c: fluxer_seed.copy(c, card.id, FAR_COPY, COPY_MSG, "b" * 64))
     modes_world.state.reactions[(FAR_COPY, COPY_MSG)] = {FOLLOW_EMOJI: [BOT]}
     modes_world.state.overrides[f"POST {ROLES}"] = Override(403, FORBIDDEN)
 

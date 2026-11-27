@@ -18,6 +18,7 @@ from fluxer_client.events import MessageCreate
 from fluxer_client.rest import FluxerHTTPError, FluxerREST
 from fluxer_client.roles import RoleCache
 from lamppost_fluxer import (
+    bindings,
     card_fields,
     follow_roles,
     interaction_settings,
@@ -638,28 +639,30 @@ async def _archive_locked(event: MessageCreate, ctx: CardContext, card_id: int, 
     # in the reply. Any other failure stops the archive while the card's message is still there.
     deleted_copies: list[tuple[str, str]] = []
     for sub in subs:
-        if sub.message_id is None:
+        copy = await ctx.db.run(lambda c, sub_id=sub.id: bindings.copy_message(c, sub_id))
+        if copy is None:
             continue
-        outcome = await _delete_posted(ctx.rest, sub.channel_id, sub.message_id)
+        outcome = await _delete_posted(ctx.rest, sub.channel_id, copy.message_id)
         if outcome is _Delete.RETRY:
             await _stop_archive(ctx, event, deleted_copies)
             return None
         if outcome is _Delete.LEFT:
             left.append(sub.channel_id)
         else:
-            deleted_copies.append((sub.channel_id, sub.message_id))
-    if current.channel_id and current.message_id:
-        outcome = await _delete_posted(ctx.rest, current.channel_id, current.message_id)
+            deleted_copies.append((sub.channel_id, copy.message_id))
+    posted = await ctx.db.run(lambda c: bindings.card_message(c, card_id))
+    if posted is not None:
+        outcome = await _delete_posted(ctx.rest, posted.channel_id, posted.message_id)
         if outcome is _Delete.RETRY:
             await _stop_archive(ctx, event, deleted_copies)
             return None
         if outcome is _Delete.LEFT:
-            left.append(current.channel_id)
+            left.append(posted.channel_id)
     now = int(ctx.clock())
 
     def archive_tx(conn: Any) -> None:
-        cards.set_message(conn, card_id, None, None, None)
-        subscriptions.clear_messages(conn, card_id)
+        bindings.forget_card_message(conn, card_id)
+        bindings.clear_copy_messages(conn, card_id)
         cards.set_state(conn, card_id, "archived", now)
 
     await ctx.db.run(archive_tx)
@@ -705,7 +708,7 @@ async def _stop_archive(ctx: CardContext, event: MessageCreate, deleted_copies: 
     if deleted_copies:
         def forget(conn: Any) -> None:
             for channel_id, message_id in deleted_copies:
-                subscriptions.clear_message_if(conn, channel_id, message_id)
+                bindings.clear_copy_message_if(conn, channel_id, message_id)
 
         await ctx.db.run(forget)
         ctx.kick()
@@ -933,7 +936,8 @@ async def _change_mode_locked(ctx: CardContext, card: cards.Card, sub: subscript
         return None
     if new_mode == "redirect":
         await ctx.db.run(lambda c: subscriptions.set_local_channel(c, sub.id, None))
-    unseed = (sub.channel_id, sub.message_id) if ended is not None and sub.message_id is not None else None
+    copy = await ctx.db.run(lambda c: bindings.copy_message(c, sub.id))
+    unseed = (sub.channel_id, copy.message_id) if ended is not None and copy is not None else None
     return _ModeChange(ended=ended, unseed=unseed, mirrors_left=mirrors_left)
 
 
@@ -1009,8 +1013,9 @@ async def _unsubscribe(event: MessageCreate, ctx: CardContext, rest: str) -> _Re
         else:
             if _is_scoped(sub.mode):
                 ended = await scope_cleanup.end_scope_locked(ctx, card.id, sub.id, event.author_id, counts=counts)
-            copy_gone = (sub.message_id is None
-                         or await _delete_posted(ctx.rest, channel_id, sub.message_id) is _Delete.GONE)
+            copy = await ctx.db.run(lambda c: bindings.copy_message(c, sub.id))
+            copy_gone = (copy is None
+                         or await _delete_posted(ctx.rest, channel_id, copy.message_id) is _Delete.GONE)
             if await ctx.db.run(lambda c: scope_cleanup.has_scope_rows(c, sub.id)):
                 await scope_cleanup.delete_scope_rows_locked(ctx, sub.id)
             await ctx.db.run(lambda c: subscriptions.remove_by_id(c, sub.id))
@@ -1044,12 +1049,14 @@ def _targets(conn: Any, listed: list[cards.Card]) -> list[_Target]:
     """The posted messages of each card and its active copies, each card before its own copies."""
     targets: list[_Target] = []
     for card in listed:
-        if card.channel_id is not None and card.message_id is not None:
-            targets.append(_Target(card, "card", card.channel_id, card.message_id, None))
+        posted = bindings.card_message(conn, card.id)
+        if posted is not None:
+            targets.append(_Target(card, "card", posted.channel_id, posted.message_id, None))
         for sub in subscriptions.list_active(conn, card.id):
-            if sub.message_id is not None:
+            copy = bindings.copy_message(conn, sub.id)
+            if copy is not None:
                 has_role = cards.get_subscription_role(conn, sub.id) is not None
-                targets.append(_Target(card, "copy", sub.channel_id, sub.message_id, sub.guild_id, sub, has_role))
+                targets.append(_Target(card, "copy", sub.channel_id, copy.message_id, sub.guild_id, sub, has_role))
     return targets
 
 

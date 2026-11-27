@@ -43,55 +43,6 @@ async def test_a_fresh_database_has_one_empty_board_row(db: Database) -> None:
     assert await db.run(board.get) == board.BoardState(None, None, None)
 
 
-async def test_set_message_stores_the_channel_the_message_and_the_hash(db: Database) -> None:
-    await db.run(lambda c: board.set_message(c, CHANNEL, MESSAGE, HASH))
-
-    assert await db.run(board.get) == board.BoardState(CHANNEL, MESSAGE, HASH)
-
-
-async def test_set_message_replaces_a_previous_message_and_its_channel(db: Database) -> None:
-    await db.run(lambda c: board.set_message(c, CHANNEL, MESSAGE, HASH))
-
-    await db.run(lambda c: board.set_message(c, OTHER_CHANNEL, LATER_MESSAGE, LATER_HASH))
-
-    assert await db.run(board.get) == board.BoardState(OTHER_CHANNEL, LATER_MESSAGE, LATER_HASH)
-
-
-async def test_clear_message_if_clears_only_the_message_it_names(db: Database) -> None:
-    await db.run(lambda c: board.set_message(c, CHANNEL, MESSAGE, HASH))
-
-    assert await db.run(lambda c: board.clear_message_if(c, CHANNEL, LATER_MESSAGE)) is False
-    assert await db.run(lambda c: board.clear_message_if(c, OTHER_CHANNEL, MESSAGE)) is False
-    assert await db.run(board.get) == board.BoardState(CHANNEL, MESSAGE, HASH)
-
-    assert await db.run(lambda c: board.clear_message_if(c, CHANNEL, MESSAGE)) is True
-    assert await db.run(board.get) == board.BoardState(None, None, None)
-
-
-async def test_clear_message_if_on_an_empty_board_changes_nothing(db: Database) -> None:
-    assert await db.run(lambda c: board.clear_message_if(c, CHANNEL, MESSAGE)) is False
-    assert await db.run(board.get) == board.BoardState(None, None, None)
-
-
-async def test_set_hash_if_writes_only_while_the_board_still_holds_that_message(db: Database) -> None:
-    await db.run(lambda c: board.set_message(c, CHANNEL, MESSAGE, HASH))
-
-    assert await db.run(lambda c: board.set_hash_if(c, CHANNEL, MESSAGE, LATER_HASH)) is True
-    assert await db.run(board.get) == board.BoardState(CHANNEL, MESSAGE, LATER_HASH)
-
-    assert await db.run(lambda c: board.set_hash_if(c, CHANNEL, LATER_MESSAGE, HASH)) is False
-    assert await db.run(lambda c: board.set_hash_if(c, OTHER_CHANNEL, MESSAGE, HASH)) is False
-    assert await db.run(board.get) == board.BoardState(CHANNEL, MESSAGE, LATER_HASH)
-
-
-async def test_a_hash_write_after_the_message_was_cleared_is_not_stored(db: Database) -> None:
-    await db.run(lambda c: board.set_message(c, CHANNEL, MESSAGE, HASH))
-    await db.run(lambda c: board.clear_message_if(c, CHANNEL, MESSAGE))
-
-    assert await db.run(lambda c: board.set_hash_if(c, CHANNEL, MESSAGE, LATER_HASH)) is False
-    assert await db.run(board.get) == board.BoardState(None, None, None)
-
-
 # Schema: the CHECKs refuse malformed rows, whichever statement writes them.
 
 REJECTED: list[tuple[str, str, tuple[object, ...]]] = [

@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 
 from lamppost_fluxer import render, text
+from lamppost_fluxer.bindings import CardMessage
 from lamppost.domain.cards import Card
 from lamppost.domain.resolver import CardStatus, StatusKind
 from lamppost_fluxer.status_text import status_label
@@ -46,10 +47,17 @@ def message_units(payload: dict[str, Any]) -> int:
     return total
 
 
+def posted(entries: list[tuple[Card, CardStatus | None]]) -> dict[int, CardMessage]:
+    """Where each card's message is posted, as the poller reads it from the bindings: a card with a channel and a message."""
+    return {c.id: CardMessage(c.channel_id, c.message_id, None)
+            for c, _ in entries if c.channel_id is not None and c.message_id is not None}
+
+
 def linked_board(titles: list[str]) -> dict[str, Any]:
     """A board of cards with no status, each with a message in the board's channel, so every value is a jump link."""
     entries = [(card(title, id=n + 1, channel=MAX_ID, message=MAX_ID), None) for n, title in enumerate(titles)]
-    return render.board_message(entries, games_channel_id=MAX_ID, games_guild_id=MAX_ID, instance_url=FULL_URL)
+    return render.board_message(entries, games_channel_id=MAX_ID, games_guild_id=MAX_ID, instance_url=FULL_URL,
+                                messages=posted(entries))
 
 
 def card(title: str = "Card", *, id: int = 1, sort: int = 0, channel: str | None = GAMES,
@@ -60,7 +68,8 @@ def card(title: str = "Card", *, id: int = 1, sort: int = 0, channel: str | None
 
 
 def board(entries: list[tuple[Card, CardStatus | None]], **overrides: Any) -> dict[str, Any]:
-    options: dict[str, Any] = {"games_channel_id": GAMES, "games_guild_id": GUILD, "instance_url": INSTANCE}
+    options: dict[str, Any] = {"games_channel_id": GAMES, "games_guild_id": GUILD, "instance_url": INSTANCE,
+                               "messages": posted(entries)}
     options.update(overrides)
     return render.board_message(entries, **options)
 
@@ -267,7 +276,7 @@ def test_the_message_total_stays_within_6000_utf16_units_at_the_url_cap_and_25_d
         StatusKind.READY, counts=PlayerCounts(999, 999))) for n in range(240)]
 
     payload = render.board_message(entries, games_channel_id=MAX_ID, games_guild_id=MAX_ID,
-                                   instance_url=FULL_URL)
+                                   instance_url=FULL_URL, messages=posted(entries))
 
     for embed in payload["embeds"]:
         for field in embed.get("fields", []):
@@ -309,11 +318,12 @@ def test_the_total_budget_drops_whole_cells_and_keeps_the_leading_ones() -> None
     entries = [(card("*" * 200, id=n, channel=max_id, message=max_id), READY) for n in range(240)]
 
     payload = render.board_message(entries, games_channel_id=max_id, games_guild_id=max_id,
-                                   instance_url=worst_url)
+                                   instance_url=worst_url, messages=posted(entries))
 
     shown = cells(payload)
     assert shown == cells(render.board_message(entries[: len(shown)], games_channel_id=max_id,
-                                               games_guild_id=max_id, instance_url=worst_url))
+                                               games_guild_id=max_id, instance_url=worst_url,
+                                               messages=posted(entries)))
 
 
 def test_a_board_cell_shows_the_requested_count_for_an_asleep_card() -> None:
