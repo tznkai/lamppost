@@ -9,9 +9,14 @@ Imports nothing from an adapter. Game sources (`lamppost_sources`) and chat adap
 from __future__ import annotations
 
 import enum
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Literal, Protocol, TypeAlias
+from typing import TYPE_CHECKING, Literal, Protocol, TypeAlias
+
+if TYPE_CHECKING:
+    from lamppost.domain.cards import Card
+    from lamppost.views import View
 
 
 @dataclass(frozen=True)
@@ -40,7 +45,7 @@ class RoleRef:
 
 @dataclass(frozen=True)
 class SurfaceRef:
-    kind: Literal["server", "copy", "session", "poll", "play_now", "board", "report"]
+    kind: Literal["server", "copy", "session", "poll", "play_now", "board", "report", "mirror"]
     object_id: int
     scope_sub_id: int | None = None
 
@@ -55,6 +60,71 @@ class ShowOutcome(enum.StrEnum):
 class Delivery(enum.StrEnum):
     DELIVERED = "delivered"
     UNDELIVERABLE = "undeliverable"
+
+
+@dataclass(frozen=True)
+class Notice:
+    """What the core wants said. `reason` is a reason key; the adapter maps it to wording."""
+
+    reason: str  # e.g. "probe_alert", "copy_paused", "copy_channel_gone"
+    card_id: int | None = None
+    sub_id: int | None = None
+    session_id: int | None = None  # used from Phase 4
+    poll_id: int | None = None  # used from Phase 5
+    counts: Mapping[str, int] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Done:
+    object_id: int | None = None
+
+
+@dataclass(frozen=True)
+class Refused:
+    reason: str  # reason key; the adapter maps it to wording
+
+
+Outcome: TypeAlias = Done | Refused
+
+
+class ChatAdapter(Protocol):
+    """The chat side of the core. Views in, outcomes and notices out; no wording and no message ids."""
+
+    name: str
+
+    @property
+    def due(self) -> float | None:
+        """Adapter-side work (e.g. a board repost) or None."""
+        ...
+
+    async def before_tick(self, servers: Sequence["Card"]) -> None:
+        """Adapter upkeep, e.g. channel names. Runs outside any card lock."""
+        ...
+
+    async def after_publish(self, card_id: int) -> None:
+        """Runs after the card lock is released (e.g. reaction seeding)."""
+        ...
+
+    async def show(self, surface: SurfaceRef, view: "View") -> ShowOutcome:
+        """Always posts."""
+        ...
+
+    async def update(self, surface: SurfaceRef, view: "View") -> ShowOutcome:
+        """Posts when the adapter holds no message for the surface, edits otherwise. No change is OK."""
+        ...
+
+    async def retire(self, surface: SurfaceRef) -> ShowOutcome:
+        """Deletes the message; a 404 counts as OK."""
+        ...
+
+    async def notify(self, actor: ActorRef, notice: Notice) -> Delivery:
+        ...
+
+    async def followers(self, place: PlaceRef, role: RoleRef) -> list[ActorRef]:
+        ...
+
+    async def announce(self, place: PlaceRef, notice: Notice) -> Delivery:
+        ...
 
 
 class CardFieldError(ValueError):
