@@ -163,13 +163,14 @@ def surface_for_message(conn: sqlite3.Connection, message_id: str) -> SurfaceRef
 
 
 def card_for_message(conn: sqlite3.Connection, message_id: str) -> cards.Card | None:
-    """The card whose own message this is, for a lookup from a reaction or a message event. The card's columns for
-    its message are stale: use `card_message` for where it is posted."""
+    """The card whose own message this is, for a lookup from a reaction or a message event. Core 0012 dropped the
+    card's message columns, so use `card_message` for where the card is posted."""
     row = conn.execute("SELECT card_id FROM fluxer_card_message WHERE message_id = ?", (message_id,)).fetchone()
     return None if row is None else cards.get_by_id(conn, row[0])
 
 
 def subscription_for_message(conn: sqlite3.Connection, message_id: str) -> subscriptions.Subscription | None:
-    """The copy whose message this is. The copy's columns for its message are stale: use `copy_message`."""
+    """The copy whose message this is. Core 0012 dropped the copy's message columns, so use `copy_message` for where the
+    copy is posted."""
     row = conn.execute("SELECT sub_id FROM fluxer_copy_message WHERE message_id = ?", (message_id,)).fetchone()
     return None if row is None else subscriptions.get_by_id(conn, row[0])
