@@ -210,5 +210,5 @@ class Probe(Protocol):
         ...
 
 
+# An input adapter: a host manager (power state) or a probe (player counts).
 GameSource: TypeAlias = HostManager | Probe
-"""An input adapter: a host manager (power state) or a probe (player counts)."""

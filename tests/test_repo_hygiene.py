@@ -706,3 +706,151 @@ def test_invisible_scan_reports_the_tracked_line_and_never_the_character(tmp_pat
 def test_no_bidi_or_zero_width_characters_in_tracked_files():
     offenders = invisible_offenders(PROJECT)
     assert offenders == [], f"tracked files contain bidi or zero-width characters (path:line only): {offenders}"
+
+
+@pytest.mark.parametrize("source", [
+    'x = "Your card is live!"\n',
+    'NOTE = "\U0001F514"\n',
+    'def f(slug):\n    reply = f"Card {slug} archived."\n    return reply\n',
+    'def f():\n    return "Card " + "archived"\n',
+])
+def test_core_prose_scan_flags_user_facing_strings(tmp_path, source):
+    (tmp_path / "m.py").write_text(source, "utf-8")
+    assert core_prose_offenders(tmp_path) == ["m.py:" + ("2" if "def f" in source else "1")]
+
+
+@pytest.mark.parametrize("source", [
+    'Q = "SELECT id FROM cards WHERE state = ?"\n',
+    'import re\nP = re.compile(r"[0-9]{1,25}")\n',
+    'COLS = "id, card_id, guild_id"\n',
+    'def f():\n    raise ValueError("bad component name")\n',
+    'def f():\n    """A docstring that reads as a sentence."""\n',
+    'S = "copy_paused"\n',
+    'from lamppost.logs import log_event\n'
+    'def f(log):\n    log_event(log, "probe_alert", card_id=1)\n',
+])
+def test_core_prose_scan_passes_code_shapes(tmp_path, source):
+    (tmp_path / "m.py").write_text(source, "utf-8")
+    assert core_prose_offenders(tmp_path) == []
+
+
+def test_core_text_allowed_is_empty_or_reviewed():
+    # Every entry must carry a reason in the comment above it; an empty allowlist is the goal.
+    assert all(isinstance(entry, str) and entry for entry in CORE_TEXT_ALLOWED)
+
+
+def test_the_core_has_no_user_facing_text():
+    # Guard against a vacuous pass: the core package must exist before its strings can be checked.
+    assert (PROJECT / "src" / "lamppost" / "__init__.py").is_file(), "lamppost core package is missing"
+    offenders = core_prose_offenders(PROJECT / "src" / "lamppost")
+    assert offenders == [], f"prose in the core (path:line only; move it to the adapter or add a reason): {offenders}"
+
+
+def test_the_core_imports_no_module_named_text(tmp_path):
+    pkg = tmp_path / "pkg"
+    pkg.mkdir()
+    (pkg / "a.py").write_text("import lamppost_fluxer.text\nfrom lamppost.text import X\nimport json\n", "utf-8")
+    assert core_named_text_offenders(tmp_path) == ["pkg/a.py: lamppost_fluxer.text", "pkg/a.py: lamppost.text"]
+    assert core_named_text_offenders(PROJECT / "src" / "lamppost") == []
+
+
+# Core code holds no user-facing text (AC3.4). Text belongs in the adapter's text.py; the core returns reason keys.
+CORE_PROSE_SQL = re.compile(
+    r"^\s*(SELECT|INSERT|UPDATE|DELETE|WITH|CREATE|DROP|ALTER|PRAGMA|BEGIN|COMMIT|ROLLBACK|REPLACE)\b", re.IGNORECASE)
+IDENTIFIER_LIST = re.compile(r"^\s*[A-Za-z0-9_.]+(\s*,\s*[A-Za-z0-9_.]+)*\s*$")
+TWO_WORDS = re.compile(r"[A-Za-z]+\s+[A-Za-z]+")
+# Strings that look like prose but are not user-facing. Each entry needs a reason; the goal is an empty set.
+CORE_TEXT_ALLOWED: frozenset[str] = frozenset({
+    # The nine bidi overrides and isolates that the card field validator refuses: a character set, not text.
+    "\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069",
+    # The fallback log message for a record whose arguments do not format (`logs.py`). It is developer-facing and
+    # pinned by tests/test_logs.py, so its wording stays. An f-string placeholder counts as one space.
+    "  (unformattable args)",
+    # The text of DatabaseRefused (`store/db.py`). The exit path reads only its `reason` key; the text is for tracebacks.
+    "database refused:  ",
+})
+
+
+def _is_str_unit(node: ast.AST) -> bool:
+    """A str constant, an f-string, or a concatenation of those: judged as one piece of text."""
+    if isinstance(node, ast.Constant):
+        return isinstance(node.value, str)
+    if isinstance(node, ast.JoinedStr):
+        return True
+    return isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add) and _is_str_unit(node.left) \
+        and _is_str_unit(node.right)
+
+
+def _str_text(node: ast.AST) -> str:
+    """The text of a str unit, with each f-string placeholder read as a space."""
+    if isinstance(node, ast.Constant):
+        return node.value
+    if isinstance(node, ast.JoinedStr):
+        return "".join(_str_text(part) if isinstance(part, ast.Constant) else " " for part in node.values)
+    return _str_text(node.left) + _str_text(node.right)
+
+
+def _called_name(call: ast.Call) -> str | None:
+    if isinstance(call.func, ast.Name):
+        return call.func.id
+    if isinstance(call.func, ast.Attribute):
+        return call.func.attr
+    return None
+
+
+def _is_docstring(node: ast.AST, parents: dict[int, ast.AST]) -> bool:
+    stmt = parents.get(id(node))
+    if not isinstance(stmt, ast.Expr):
+        return False
+    owner = parents.get(id(stmt))
+    return isinstance(owner, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and owner.body[0] is stmt
+
+
+def _prose_skipped(node: ast.AST, text: str, parents: dict[int, ast.AST]) -> bool:
+    if _is_docstring(node, parents) or CORE_PROSE_SQL.match(text) or IDENTIFIER_LIST.match(text):
+        return True
+    if text in CORE_TEXT_ALLOWED:
+        return True
+    parent = parents.get(id(node))
+    if not isinstance(parent, ast.Call):
+        return False
+    if isinstance(parent.func, ast.Attribute) and isinstance(parent.func.value, ast.Name) \
+            and parent.func.value.id == "re":
+        return True  # a regex pattern
+    if _called_name(parent) == "log_event" and len(parent.args) > 1 and parent.args[1] is node:
+        return True  # the event name, the second argument (the first is the logger)
+    grand = parents.get(id(parent))
+    return isinstance(grand, ast.Raise) and any(arg is node for arg in parent.args)  # developer-facing
+
+
+def core_prose_offenders(root: Path) -> list[str]:
+    """`path:line` for each string in the Python under `root` that reads as prose: two alphabetic words in a row, or
+    any non-ASCII character. Docstrings, raise messages, log event names, regex patterns, SQL, identifier lists and the
+    reviewed CORE_TEXT_ALLOWED entries are skipped."""
+    offenders: list[str] = []
+    for path in sorted(root.rglob("*.py")):
+        tree = ast.parse(path.read_text("utf-8"), filename=str(path))
+        parents = {id(child): parent for parent in ast.walk(tree) for child in ast.iter_child_nodes(parent)}
+        for node in ast.walk(tree):
+            if not _is_str_unit(node):
+                continue
+            parent = parents.get(id(node))
+            if isinstance(parent, ast.JoinedStr) or (isinstance(parent, ast.BinOp) and _is_str_unit(parent)):
+                continue  # part of an enclosing f-string or concatenation, judged with it
+            text = _str_text(node)
+            if _prose_skipped(node, text, parents):
+                continue
+            if TWO_WORDS.search(text) or any(ord(ch) > 127 for ch in text):
+                offenders.append(f"{path.relative_to(root)}:{node.lineno}")
+    return offenders
+
+
+def core_named_text_offenders(root: Path) -> list[str]:
+    """`path: module` for each import under `root` whose module path has a segment named `text`."""
+    offenders: list[str] = []
+    for path in sorted(root.rglob("*.py")):
+        tree = ast.parse(path.read_text("utf-8"), filename=str(path))
+        for module in _imported_modules(tree):
+            if "text" in module.split("."):
+                offenders.append(f"{path.relative_to(root)}: {module}")
+    return offenders
