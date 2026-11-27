@@ -863,3 +863,43 @@ def test_the_same_rebuild_without_the_header_fails_on_the_restrict_child(tmp_pat
 
     assert _children(path) == ([(1,), (2,)], [(10, 1), (11, 2)], [(20, 1), (21, 2)])
     assert _versions(path) == {"core": 11, "testcomp": 1}
+
+
+# A tagged migration pending exactly at its core version (the file was left at core N by a crash between the
+# core and the extra commit, or by a Phase 2 build) must run; only a file past N is refused.
+
+def test_fluxer_0001_runs_on_a_file_left_exactly_at_core_11(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.v10_fixture import COPY_CHANNEL, GAMES_CHANNEL, HASH, seed_v10
+
+    path = tmp_path / "panel.db"
+    rows = seed_v10(path, monkeypatch)
+    open_at(path, monkeypatch, core=11).close()          # core 11 without the fluxer set, as a crash leaves it
+
+    lamppost.app.open_database(path).close()
+
+    with contextlib.closing(sqlite3.connect(path)) as c:
+        assert c.execute("PRAGMA user_version").fetchone() == (12,)
+        assert c.execute("SELECT card_id, channel_id, message_id, rendered_hash FROM fluxer_card_message"
+                         ).fetchall() == [(rows.card_id, GAMES_CHANNEL, rows.card_message_id, HASH)]
+        assert c.execute("SELECT sub_id, message_id, content_hash FROM fluxer_copy_message").fetchall() == [
+            (rows.sub_id, rows.copy_message_id, HASH)]
+        assert c.execute("SELECT id, channel_id, message_id, content_hash FROM fluxer_board_message"
+                         ).fetchall() == [(1, GAMES_CHANNEL, rows.board_message_id, HASH)]
+        assert c.execute("SELECT channel_id FROM card_subscription WHERE id = ?", (rows.sub_id,)).fetchone() == (
+            COPY_CHANNEL,)
+        assert dict(c.execute("SELECT component, version FROM schema_versions").fetchall()) == {
+            "core": 12, "fluxer": 1}
+
+
+def test_tagged_extra_pending_exactly_at_its_core_version_runs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                               caplog: pytest.LogCaptureFixture) -> None:
+    path = tmp_path / "panel.db"
+    open_at(path, monkeypatch, core=11).close()
+    _register(monkeypatch, testcomp=((1, AFTER_11 + TX_SQL),))
+
+    with caplog.at_level(logging.INFO):
+        open_at(path, monkeypatch, core=11, extra={"testcomp": 1}).close()
+
+    assert _order(caplog) == [("testcomp", 1)]
+    assert _versions(path) == {"core": 11, "testcomp": 1}
+    assert "t_x" in _raw_tables(path)

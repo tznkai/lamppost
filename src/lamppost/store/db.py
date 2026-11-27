@@ -225,11 +225,12 @@ def _migration_plan(current: dict[str, int], extra_sets: Sequence[MigrationSet]
                 continue
             if after > len(core_all):
                 raise RuntimeError("after-core names a core version this build does not have")
-            if after <= core_done:
+            if after < core_done:
                 log_event(log, "db_migration_order", level=logging.ERROR, kind=extra.component, code=after)
                 raise DatabaseRefused("unavailable")
             tagged.setdefault(after, []).append(entry)
-    plan: list[tuple[str, int, str]] = []
+    # a tagged migration at core_done is still pending when the file sits exactly at that core version: it goes first
+    plan: list[tuple[str, int, str]] = list(tagged.pop(core_done, []))
     for version, sql in core_pending:
         version_sql = f"PRAGMA user_version = {version};"
         if version >= SCHEMA_VERSIONS_SINCE:
