@@ -11,8 +11,8 @@ from __future__ import annotations
 
 from mcstatus import BedrockServer, JavaServer
 
-from lamppost_fluxer.sources._probe_util import _count, _detail, _guard
-from lamppost_fluxer.sources.base import PlayerCounts, ProbeDetails, ProbeFailed, ProbeResult
+from lamppost_sources._probe_util import _count, _detail, _guard
+from lamppost_sources.base import PlayerCounts, ProbeDetails, ProbeFailed, ProbeResult
 
 
 class BedrockProbe:

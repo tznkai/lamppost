@@ -6,19 +6,30 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import aiohttp
 
-from lamppost_fluxer.config import Config
-from lamppost_fluxer.sources import a2s as a2s_probe
-from lamppost_fluxer.sources import minecraft, pterodactyl
-from lamppost_fluxer.sources.base import HostManager, Probe
+from lamppost_sources import a2s as a2s_probe
+from lamppost_sources import minecraft, pterodactyl
+from lamppost_sources.base import HostManager, Probe
+
+
+@dataclass(frozen=True)
+class SourceSettings:
+    """What the game sources need from configuration. Built by the composition root; never holds chat settings."""
+
+    pterodactyl_url: str | None = None
+    pterodactyl_api_key: str | None = field(default=None, repr=False)
+
+    @property
+    def pterodactyl_configured(self) -> bool:
+        return self.pterodactyl_url is not None and self.pterodactyl_api_key is not None
 
 
 @dataclass(frozen=True)
 class ManagerPlugin:
-    create: Callable[[aiohttp.ClientSession, Config], HostManager | None]  # returns None when not configured
+    create: Callable[[aiohttp.ClientSession, SourceSettings], HostManager | None]  # None when not configured
     ref_hint: str  # the ref the kind expects, shown in `!card help fields`
 
     def __post_init__(self) -> None:
@@ -42,10 +53,10 @@ class Sources:
     probes: Mapping[str, Probe]
 
 
-def build_sources(session: aiohttp.ClientSession, config: Config) -> Sources:
+def build_sources(session: aiohttp.ClientSession, settings: SourceSettings) -> Sources:
     managers: dict[str, HostManager] = {}
     for kind, plugin in MANAGER_PLUGINS.items():
-        manager = plugin.create(session, config)
+        manager = plugin.create(session, settings)
         if manager is not None:
             managers[kind] = manager
     return Sources(managers=managers, probes=dict(PROBES))

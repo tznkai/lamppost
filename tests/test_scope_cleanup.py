@@ -36,7 +36,7 @@ from lamppost_fluxer.session_commands import SessionCommands
 from lamppost_fluxer.session_flow import SessionFlow
 from lamppost_fluxer.session_jobs import SessionJobs
 from lamppost_fluxer.session_post import SessionPost
-from lamppost_fluxer.sources.registry import build_sources
+from lamppost_sources.registry import build_sources
 from tests.fakes import FakeFluxerState, Override, make_rest_app
 
 TOKEN = "scope-cleanup-token"
@@ -125,7 +125,7 @@ async def world(tmp_path: Path, aiohttp_server: Any) -> AsyncIterator[World]:
                                         games_guild=GamesGuild(rest, config),
                                         seeder=Seeder(rest=rest, pacer=pacer, db=database), pacer=pacer,
                                         identity=BotIdentity(user_id=BOT), roles=RoleCache(rest), clock=clock)
-            ctx = CardContext(db=database, rest=rest, config=config, sources=build_sources(client, config),
+            ctx = CardContext(db=database, rest=rest, config=config, sources=build_sources(client, config.source_settings()),
                               locks=locks, session_commands=commands, poll_closer=closer,
                               play_now_ender=interactions)
             try:

@@ -54,7 +54,7 @@ user-facing description, the purge status file format and the "Exit 3" recovery 
   or expiry), `wake_requests.py` (the request store), `request_commands.py` (`!request list|clear`). `play_now.py` is
   the play-now store: one row per press, live until its expiry, then expired. The play-now send itself is
   `interactions.send_play_now`.
-- `src/lamppost_fluxer/sources/`: `base.py` (result types and the `HostManager`/`Probe` protocols), `registry.py`
+- `src/lamppost_sources/`: `base.py` (result types and the `HostManager`/`Probe` protocols), `registry.py`
   (the kind-to-plugin map), `pterodactyl.py` (host manager), `minecraft.py` (Bedrock and Java probes), `a2s.py`
   (A2S probe), `_probe_util.py` (the shared guard and limits).
 - `tests/`: pytest suite. `tests/fakes.py` holds the fake REST and gateway servers. `tests/fake_ptero.py` and `tests/fake_probes.py` hold the Panel and probe fakes. `tests/test_review_refs.py`
@@ -179,7 +179,7 @@ Any change that moves referenced code must update `REVIEW.md` in the same change
   to `request_commands.handle`, and documented in `README.md`. `clear` closes the card's open rows as `cleared` through
   `WakeRequests.close`, so each requester gets one close DM.
 - `!card help` lists the subcommands; `!card help fields` lists every field with limits, ranges and kinds taken from
-  the code that enforces them (`card_fields`, `sources/registry.py`). `tests/test_card_help.py` checks they match and
+  the code that enforces them (`card_fields`, `lamppost_sources/registry.py`). `tests/test_card_help.py` checks they match and
   that each reply fits one message, so a new field or limit needs no hand edit of the help numbers but a new field
   needs a line in `text.HELP_FIELDS`. A manager plugin must give a ref hint for the help.
 - Every send, edit and store for a card (its message, its copies) runs under that card's lock from
@@ -194,7 +194,7 @@ Any change that moves referenced code must update `REVIEW.md` in the same change
 - Card replies and card text live in `text.py`, which never says "guild". `tests/test_text.py` enforces it.
 - `!card list` sends its lines in messages under `card_commands.LIST_CHUNK` UTF-16 units each (`render.units`), so a
   message stays under Fluxer's 2000-unit limit. `!card show`'s outside preview is fitted to the same limit in units.
-- Adding a plugin is one module plus one line in `sources/registry.py`.
+- Adding a plugin is one module plus one line in `lamppost_sources/registry.py`.
 - Card subscriptions (`subscriptions.py`, migration 0005): a copy of the full card message in another text channel. Its
   payload is the card's own, from `render.card_message`, with `allowed_mentions={"parse": []}`. The poller posts, edits
   and reposts a copy through the card's `_sync` path, under the card's lock, after the card's own message. A failed post

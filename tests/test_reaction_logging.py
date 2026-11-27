@@ -37,7 +37,7 @@ from lamppost.logs import setup_logging
 from lamppost_fluxer.pacer import ChannelPacer
 from lamppost_fluxer.presses import FOLLOW_EMOJI, PLAY_NOW_EMOJI, WAKE_EMOJI, Presses
 from lamppost_fluxer.seeding import Seeder
-from lamppost_fluxer.sources.registry import Sources
+from lamppost_sources.registry import Sources
 from lamppost_fluxer.wake import WakeRequests
 from tests.fakes import FakeFluxerState, Override, make_rest_app
 

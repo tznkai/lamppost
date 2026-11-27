@@ -12,8 +12,8 @@ from io import StringIO
 import pytest
 
 from lamppost.logs import setup_logging
-from lamppost_fluxer.sources.base import PlayerCounts, ProbeDetails, ProbeFailed, ProbeResult
-from lamppost_fluxer.sources.minecraft import BedrockProbe, JavaProbe
+from lamppost_sources.base import PlayerCounts, ProbeDetails, ProbeFailed, ProbeResult
+from lamppost_sources.minecraft import BedrockProbe, JavaProbe
 from tests.fake_probes import bedrock_reply, closed_port, java_server, udp_server
 
 HOST = "127.0.0.1"

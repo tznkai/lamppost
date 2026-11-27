@@ -12,7 +12,7 @@ import pytest
 from lamppost_fluxer import render, text
 from lamppost_fluxer.cards import Card
 from lamppost_fluxer.resolver import CardStatus, StatusKind, status_label
-from lamppost_fluxer.sources.base import PlayerCounts
+from lamppost_sources.base import PlayerCounts
 from tests.fakes import instance_url_of_length
 
 INSTANCE = "https://fluxer.invalid"

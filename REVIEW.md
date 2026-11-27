@@ -9,11 +9,11 @@ Paths are relative to this directory.
 
 ## Token handling
 
-- `src/lamppost_fluxer/config.py:21` `_TOKEN = re.compile(` — the token must be printable ASCII with no spaces, because it is placed in an `Authorization` header.
-- `src/lamppost_fluxer/config.py:27` `Message names the variable, never its value.` — configuration errors name the variable, so a bad token is reported without being echoed. This is the docstring's intent; the enforcement is in the raise lines below.
-- `src/lamppost_fluxer/config.py:142` `raise ConfigError("FLUXER_TOKEN must be printable ASCII without spaces")` — the bad-token message states the rule and names the variable, and it never includes the token.
-- `src/lamppost_fluxer/config.py:43` `raise ConfigError(message) from None` — a URL that fails to parse raises the generic message, and the parser's own text (which may echo the value) is dropped.
-- `src/lamppost_fluxer/config.py:91` `token: str = field(repr=False)` — the token is left out of `repr(Config)`, so a logged or printed config does not show it.
+- `src/lamppost_fluxer/config.py:23` `_TOKEN = re.compile(` — the token must be printable ASCII with no spaces, because it is placed in an `Authorization` header.
+- `src/lamppost_fluxer/config.py:29` `Message names the variable, never its value.` — configuration errors name the variable, so a bad token is reported without being echoed. This is the docstring's intent; the enforcement is in the raise lines below.
+- `src/lamppost_fluxer/config.py:147` `raise ConfigError("FLUXER_TOKEN must be printable ASCII without spaces")` — the bad-token message states the rule and names the variable, and it never includes the token.
+- `src/lamppost_fluxer/config.py:45` `raise ConfigError(message) from None` — a URL that fails to parse raises the generic message, and the parser's own text (which may echo the value) is dropped.
+- `src/lamppost_fluxer/config.py:93` `token: str = field(repr=False)` — the token is left out of `repr(Config)`, so a logged or printed config does not show it.
 - `src/fluxer_client/rest.py:102` `self._headers = {"Authorization": f"Bot {token}"}` — the only place REST sends the token. It goes in a header, never in a URL or a log line.
 - `src/fluxer_client/gateway.py:135` `"token": self.token, "session_id"` — the resume frame (op 6) carries the token.
 - `src/fluxer_client/gateway.py:173` `"token": self.token,` — the identify frame (op 2) carries the token.
@@ -186,7 +186,7 @@ Paths are relative to this directory.
 - `tests/test_repo_hygiene.py:30` `def is_secret(` — the check that a tracked name is a secret.
 - `tools/live/_live.py:40` `def read_env_file(` — the live tool's own `KEY=VALUE` parser. It does no interpolation. Only the live tool reads a `.env` file.
 - `tools/live/_live.py:61` `**read_env_file(env_file)` — values from the real environment override values from the `.env` file.
-- `src/lamppost_fluxer/config.py:136` `def from_env(` — the panel reads environment variables only. It never opens `.env`; the operator sources the file in their shell.
+- `src/lamppost_fluxer/config.py:141` `def from_env(` — the panel reads environment variables only. It never opens `.env`; the operator sources the file in their shell.
 
 ## Published-tree hygiene
 
@@ -199,13 +199,13 @@ Paths are relative to this directory.
 
 ## Pterodactyl read-only access
 
-- `src/lamppost_fluxer/sources/pterodactyl.py:33` `_ENDPOINTS = ("", "/resources", "/schedules")` — the only three paths the plugin reads: server details, `/resources` and `/schedules`.
-- `src/lamppost_fluxer/sources/pterodactyl.py:32` `_SERVER_ID = re.compile(r"[0-9a-f]{8}")` — a server id must be eight lowercase hex digits before it reaches a URL.
-- `src/lamppost_fluxer/sources/pterodactyl.py:97` `async with self._session.get(` — the one request call in the module, and it is a GET.
-- `src/lamppost_fluxer/sources/pterodactyl.py:98` `allow_redirects=False` — a redirect is not followed, so the key is never sent to another host.
-- `src/lamppost_fluxer/sources/pterodactyl.py:77` `"Authorization": f"Bearer {api_key}"` — the key goes only in this header, never in a URL or a log line.
-- `src/lamppost_fluxer/sources/pterodactyl.py:126` `details = await self._get(ref, "")` — a 409 on `/resources` falls back to the details endpoint, the only read that reports suspension.
-- `src/lamppost_fluxer/sources/pterodactyl.py:107` `status = resp.status` — only the status code is kept from an error reply. The error body is never read, so Panel text cannot reach an error message.
+- `src/lamppost_sources/pterodactyl.py:35` `_ENDPOINTS = ("", "/resources", "/schedules")` — the only three paths the plugin reads: server details, `/resources` and `/schedules`.
+- `src/lamppost_sources/pterodactyl.py:34` `_SERVER_ID = re.compile(r"[0-9a-f]{8}")` — a server id must be eight lowercase hex digits before it reaches a URL.
+- `src/lamppost_sources/pterodactyl.py:99` `async with self._session.get(` — the one request call in the module, and it is a GET.
+- `src/lamppost_sources/pterodactyl.py:100` `allow_redirects=False` — a redirect is not followed, so the key is never sent to another host.
+- `src/lamppost_sources/pterodactyl.py:79` `"Authorization": f"Bearer {api_key}"` — the key goes only in this header, never in a URL or a log line.
+- `src/lamppost_sources/pterodactyl.py:128` `details = await self._get(ref, "")` — a 409 on `/resources` falls back to the details endpoint, the only read that reports suspension.
+- `src/lamppost_sources/pterodactyl.py:109` `status = resp.status` — only the status code is kept from an error reply. The error body is never read, so Panel text cannot reach an error message.
 - `tests/test_pterodactyl_ast.py:43` `def test_no_write_or_socket_method_is_called` — the AST test that the module calls no write, socket or websocket method.
 - `tests/test_pterodactyl_ast.py:73` `def test_endpoints_is_the_three_read_paths` — the allowlist test: `_ENDPOINTS` is exactly the three read paths, and every `_get` call uses one of them.
 
@@ -213,29 +213,29 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 
 ## Schedule payloads
 
-- `src/lamppost_fluxer/sources/pterodactyl.py:184` `power_payload = (` — a task payload is kept only when the action is `power` and the payload is one of the four power kinds. Every other payload is dropped at parse time, so command text and backup names never leave the parser.
-- `src/lamppost_fluxer/sources/pterodactyl.py:57` `name: str = field(repr=False)` — the schedule name is Panel text. It is kept out of `repr`, and nothing logs it.
+- `src/lamppost_sources/pterodactyl.py:186` `power_payload = (` — a task payload is kept only when the action is `power` and the payload is one of the four power kinds. Every other payload is dropped at parse time, so command text and backup names never leave the parser.
+- `src/lamppost_sources/pterodactyl.py:59` `name: str = field(repr=False)` — the schedule name is Panel text. It is kept out of `repr`, and nothing logs it.
 
 ## Probe details
 
-- `src/lamppost_fluxer/sources/base.py:30` `def sanitize_detail(` — strips Minecraft colour codes and control characters, collapses whitespace and caps the result, so a detail is printable and short before a card shows it.
-- `src/lamppost_fluxer/sources/base.py:26` `DETAIL_MAX = 48` — the length cap that `sanitize_detail` applies.
-- `src/lamppost_fluxer/sources/_probe_util.py:30` `len(value) > RAW_MAX` — a string longer than `RAW_MAX` before sanitising is an oversized reply. It becomes `malformed`, and it is not truncated.
-- `src/lamppost_fluxer/sources/minecraft.py:23` `async_status(tries=1)` — the Bedrock probe makes one request, so a silent server costs one request.
-- `src/lamppost_fluxer/sources/minecraft.py:43` `async_status(tries=1)` — the same single request for the Java probe.
-- `src/lamppost_fluxer/sources/minecraft.py:40` `mcstatus has already built the player sample` — mcstatus builds the Java player sample before this code runs. It is discarded right after parse and never read.
-- `src/lamppost_fluxer/sources/a2s.py:30` `game_mode=None,` — python-a2s does not parse the game mode, so the A2S probe never reports one.
+- `src/lamppost_sources/base.py:30` `def sanitize_detail(` — strips Minecraft colour codes and control characters, collapses whitespace and caps the result, so a detail is printable and short before a card shows it.
+- `src/lamppost_sources/base.py:26` `DETAIL_MAX = 48` — the length cap that `sanitize_detail` applies.
+- `src/lamppost_sources/_probe_util.py:30` `len(value) > RAW_MAX` — a string longer than `RAW_MAX` before sanitising is an oversized reply. It becomes `malformed`, and it is not truncated.
+- `src/lamppost_sources/minecraft.py:23` `async_status(tries=1)` — the Bedrock probe makes one request, so a silent server costs one request.
+- `src/lamppost_sources/minecraft.py:43` `async_status(tries=1)` — the same single request for the Java probe.
+- `src/lamppost_sources/minecraft.py:40` `mcstatus has already built the player sample` — mcstatus builds the Java player sample before this code runs. It is discarded right after parse and never read.
+- `src/lamppost_sources/a2s.py:30` `game_mode=None,` — python-a2s does not parse the game mode, so the A2S probe never reports one.
 - `src/lamppost/logs.py:22` `PINNED_LOGGERS = ("a2s", "mcstatus")` — the probe libraries' loggers are pinned to WARNING, because a2s logs raw packets at DEBUG.
 
 ## Plugin boundary
 
-- `src/lamppost_fluxer/sources/registry.py:29` `MANAGER_PLUGINS: dict` — the host-manager kinds, each with its factory and the ref it expects. Adding a kind is one line here.
-- `src/lamppost_fluxer/sources/registry.py:32` `PROBES: dict[str, Probe]` — the probe kinds, each mapped to one fixed instance.
-- `src/lamppost_fluxer/sources/registry.py:49` `if manager is not None:` — a factory that returns None (the manager is not configured) registers nothing, so the plugin is unreachable.
+- `src/lamppost_sources/registry.py:40` `MANAGER_PLUGINS: dict` — the host-manager kinds, each with its factory and the ref it expects. Adding a kind is one line here.
+- `src/lamppost_sources/registry.py:43` `PROBES: dict[str, Probe]` — the probe kinds, each mapped to one fixed instance.
+- `src/lamppost_sources/registry.py:60` `if manager is not None:` — a factory that returns None (the manager is not configured) registers nothing, so the plugin is unreachable.
 - `src/lamppost/ports.py:119` `class HostManager(Protocol):` — the host-manager contract. `validate_ref` raises only `CardFieldError`, and `power_state` never raises.
 - `src/lamppost/ports.py:135` `class Probe(Protocol):` — the probe contract. A probe returns a result or `ProbeFailed` and never raises.
-- `src/lamppost_fluxer/sources/_probe_util.py:35` `async def _guard(` — every probe runs under this guard, which maps each failure to a fixed reason.
-- `src/lamppost_fluxer/sources/_probe_util.py:48` `never let a library message escape` — the catch-all. A library's error text is never returned.
+- `src/lamppost_sources/_probe_util.py:35` `async def _guard(` — every probe runs under this guard, which maps each failure to a fixed reason.
+- `src/lamppost_sources/_probe_util.py:48` `never let a library message escape` — the catch-all. A library's error text is never returned.
 
 ## Card rendering
 

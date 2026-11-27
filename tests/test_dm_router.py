@@ -25,7 +25,7 @@ from lamppost_fluxer.config import Config
 from lamppost.store.db import Database
 from lamppost_fluxer.dm_router import NON_ADMIN_LIMIT, NON_ADMIN_WINDOW, DmRouter, NonAdminLimiter
 from lamppost.logs import FIELDS_ATTR
-from lamppost_fluxer.sources.registry import build_sources
+from lamppost_sources.registry import build_sources
 from tests.fakes import FakeFluxerState, make_rest_app
 
 TOKEN = "SENTINEL-TOKEN-dm-router"
@@ -149,7 +149,7 @@ def harness(fake, session, card_db):
     state, base = fake
     rest = FluxerREST(session, f"{base}/api", TOKEN)
     config = make_config()
-    card_ctx = CardContext(db=card_db, rest=rest, config=config, sources=build_sources(session, config))
+    card_ctx = CardContext(db=card_db, rest=rest, config=config, sources=build_sources(session, config.source_settings()))
     return state, rest, card_ctx
 
 

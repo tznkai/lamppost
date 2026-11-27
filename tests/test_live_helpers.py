@@ -38,8 +38,8 @@ import ptero_live  # noqa: E402
 import probes_live  # noqa: E402
 from fluxer_client.rest import FluxerHTTPError, FluxerREST  # noqa: E402
 from lamppost_fluxer import render  # noqa: E402
-from lamppost_fluxer.sources.base import PlayerCounts, PowerAction, ProbeDetails, ProbeFailed, ProbeResult  # noqa: E402
-from lamppost_fluxer.sources.pterodactyl import Schedule, Task  # noqa: E402
+from lamppost_sources.base import PlayerCounts, PowerAction, ProbeDetails, ProbeFailed, ProbeResult  # noqa: E402
+from lamppost_sources.pterodactyl import Schedule, Task  # noqa: E402
 from tests.fakes import FakeFluxerState, Override, make_rest_app  # noqa: E402
 
 TOKEN = "SENTINEL-TOKEN-xyz"

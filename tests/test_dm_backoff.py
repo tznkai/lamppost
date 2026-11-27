@@ -28,7 +28,7 @@ from lamppost_fluxer.pacer import ChannelPacer
 from lamppost_fluxer.presses import FOLLOW_EMOJI, PLAY_NOW_EMOJI, WAKE_EMOJI, Presses
 from lamppost_fluxer.seeding import Seeder
 from lamppost_fluxer.session_post import SessionPost
-from lamppost_fluxer.sources.registry import build_sources
+from lamppost_sources.registry import build_sources
 from lamppost_fluxer.wake import WakeRequests
 from tests.fakes import FakeFluxerState, Override, make_rest_app
 
@@ -238,7 +238,7 @@ async def press_world(tmp_path: Path, aiohttp_server, session) -> AsyncIterator[
         identity = BotIdentity(user_id=BOT_ID)
         clock = Clock()
         backoff = DmBackoff(3600, clock=clock)
-        sources = build_sources(session, config)
+        sources = build_sources(session, config.source_settings())
         wake = WakeRequests(db=database, rest=rest, config=config, sources=sources, locks=CardLocks(),
                             status_of=lambda _id: None, clock=clock, backoff=backoff)
         interactions = Interactions(db=database, rest=rest, config=config, locks=CardLocks(), games_guild=games,

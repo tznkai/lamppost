@@ -26,7 +26,7 @@ from lamppost_fluxer.pacer import ChannelPacer
 from lamppost_fluxer.poller import Poller
 from lamppost_fluxer.presses import FOLLOW_EMOJI, PLAY_NOW_EMOJI, POLL_EMOJI, SESSION_EMOJI, WAKE_EMOJI
 from lamppost_fluxer.seeding import Seeder
-from lamppost_fluxer.sources.registry import Sources
+from lamppost_sources.registry import Sources
 from tests.fakes import FakeFluxerState, Override, make_rest_app
 from tests.test_card_commands import World, build
 

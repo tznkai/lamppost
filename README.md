@@ -584,11 +584,11 @@ Every reply names the field and the rule, never the value you sent. Replies use 
 
 ## Adding a host manager or probe
 
-Plugins are modules in `src/lamppost_fluxer/sources/`.
+Plugins are modules in `src/lamppost_sources/`.
 
-1. Write a module that implements a protocol from `sources/base.py`: `HostManager` (`kind`,
+1. Write a module that implements a protocol from `lamppost_sources/base.py`: `HostManager` (`kind`,
    `validate_ref`, `power_state`, `next_power_action`) or `Probe` (`kind`, `probe`).
-2. Add one line to `MANAGER_PLUGINS` or `PROBES` in `sources/registry.py`. A manager plugin is
+2. Add one line to `MANAGER_PLUGINS` or `PROBES` in `lamppost_sources/registry.py`. A manager plugin is
    `ManagerPlugin(create, ref_hint)`: `create` returns `None` when its settings are absent, and `ref_hint` is the
    ref's shape for the card help (for example `<8-character server id>`). A manager module therefore also exposes a
    `REF_HINT` string. A blank hint is refused.

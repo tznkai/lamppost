@@ -16,14 +16,16 @@ import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import aiohttp
 
-from lamppost_fluxer.cards import CardFieldError
-from lamppost_fluxer.config import Config
 from lamppost.logs import log_event
-from lamppost_fluxer.sources.base import POWER_KINDS, PowerAction, PowerState, SourceError
+from lamppost.ports import CardFieldError
+from lamppost_sources.base import POWER_KINDS, PowerAction, PowerState, SourceError
+
+if TYPE_CHECKING:
+    from lamppost_sources.registry import SourceSettings
 
 KIND = "pterodactyl"
 REF_HINT = "<8-character server id>"  # the ref validate_ref accepts, shown in the card help
@@ -211,7 +213,7 @@ def select_next(schedules: Iterable[Schedule], now: datetime) -> PowerAction | N
     return best
 
 
-def create(session: aiohttp.ClientSession, config: Config) -> PterodactylManager | None:
-    if not config.pterodactyl_configured:
+def create(session: aiohttp.ClientSession, settings: SourceSettings) -> PterodactylManager | None:
+    if not settings.pterodactyl_configured:
         return None
-    return PterodactylManager(session, config.pterodactyl_url, config.pterodactyl_api_key)
+    return PterodactylManager(session, settings.pterodactyl_url, settings.pterodactyl_api_key)

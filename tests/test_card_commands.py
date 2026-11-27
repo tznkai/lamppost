@@ -34,7 +34,7 @@ from lamppost_fluxer.pacer import ChannelPacer
 from lamppost_fluxer.rsvp import Counts
 from lamppost_fluxer.session_commands import SessionCommands
 from lamppost_fluxer.session_post import SessionPost
-from lamppost_fluxer.sources.registry import build_sources
+from lamppost_sources.registry import build_sources
 from tests.fakes import FakeFluxerState, Override, make_rest_app
 
 TOKEN = "SENTINEL-TOKEN-7f3a9c"
@@ -101,7 +101,7 @@ async def build(db: Database, state: FakeFluxerState, base: str, session: aiohtt
                               "ADMIN_USER_IDS": "1001", **env})
     rest = FluxerREST(session, f"{base}/api", TOKEN)
     kicks: list[int] = []
-    ctx = CardContext(db=db, rest=rest, config=config, sources=build_sources(session, config),
+    ctx = CardContext(db=db, rest=rest, config=config, sources=build_sources(session, config.source_settings()),
                       kick=lambda: kicks.append(1))
     return World(db=db, state=state, config=config, rest=rest, ctx=ctx, kicks=kicks)
 

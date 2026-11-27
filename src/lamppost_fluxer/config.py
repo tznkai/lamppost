@@ -13,6 +13,8 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from lamppost_sources.registry import SourceSettings
+
 LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
 _ADMIN_ID = re.compile(r"[1-9][0-9]{0,24}")        # snowflake without leading zeros
 _POSITIVE_INT = re.compile(r"[1-9][0-9]{0,9}")
@@ -131,6 +133,9 @@ class Config:
     @property
     def pterodactyl_configured(self) -> bool:
         return self.pterodactyl_url is not None and self.pterodactyl_api_key is not None
+
+    def source_settings(self) -> SourceSettings:
+        return SourceSettings(pterodactyl_url=self.pterodactyl_url, pterodactyl_api_key=self.pterodactyl_api_key)
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> Config:

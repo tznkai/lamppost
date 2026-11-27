@@ -20,7 +20,7 @@ from fluxer_client.ids import is_snowflake
 from fluxer_client.rest import FluxerHTTPError, FluxerREST
 from lamppost_fluxer import cards, render
 from lamppost_fluxer.resolver import CardStatus, StatusKind
-from lamppost_fluxer.sources.base import PlayerCounts
+from lamppost_sources.base import PlayerCounts
 
 NO_MENTIONS: dict[str, list[str]] = {"parse": []}
 EDIT_BURST = 20

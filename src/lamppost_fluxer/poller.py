@@ -31,8 +31,8 @@ from lamppost.jobs.loop import next_wait, run_ticks
 from lamppost.logs import log_event
 from lamppost_fluxer.resolver import CardStatus, next_action_text, resolve
 from lamppost_fluxer.seeding import Seeder, follow_for, has_play_now_target, has_session_channel, wanted_emoji
-from lamppost_fluxer.sources.base import HostManager, PowerAction, PowerState, ProbeFailed, ProbeResult
-from lamppost_fluxer.sources.registry import Sources
+from lamppost_sources.base import HostManager, PowerAction, PowerState, ProbeFailed, ProbeResult
+from lamppost_sources.registry import Sources
 from lamppost_fluxer.wake import WakeRequests
 
 if TYPE_CHECKING:

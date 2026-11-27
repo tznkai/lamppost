@@ -11,8 +11,8 @@ import pytest
 
 from lamppost_fluxer import card_fields, render, text
 from lamppost_fluxer.card_commands import PREVIEW_LIMIT, SETTABLE, help_fields_reply
-from lamppost_fluxer.sources import registry
-from lamppost_fluxer.sources.registry import PROBES, known_manager_kinds, manager_ref_hints
+from lamppost_sources import registry
+from lamppost_sources.registry import PROBES, known_manager_kinds, manager_ref_hints
 
 TEXT_FIELDS = ("title", "description", "join", "first_time", "location")
 

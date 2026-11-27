@@ -30,8 +30,8 @@ from lamppost_fluxer.polls import Poll, PollOption, PollView, Vote
 from lamppost_fluxer.resolver import CardStatus, StatusKind
 from lamppost_fluxer.rsvp import Counts
 from lamppost_fluxer.sessions import Session
-from lamppost_fluxer.sources.base import PlayerCounts
-from lamppost_fluxer.sources.registry import Sources
+from lamppost_sources.base import PlayerCounts
+from lamppost_sources.registry import Sources
 from tests.fakes import FakeFluxerState, make_rest_app
 
 REQUESTER = "424242"        # a person with an open wake request

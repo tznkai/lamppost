@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-MODULE = Path(__file__).resolve().parent.parent / "src" / "lamppost_fluxer" / "sources" / "pterodactyl.py"
+MODULE = Path(__file__).resolve().parent.parent / "src" / "lamppost_sources" / "pterodactyl.py"
 WRITE_METHODS = {"post", "put", "patch", "delete", "head", "options", "request", "ws_connect"}
 FORBIDDEN_FRAGMENTS = (
     "/websocket",

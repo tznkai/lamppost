@@ -17,7 +17,7 @@ from fluxer_client.ids import is_snowflake
 from lamppost_fluxer import subscriptions, text
 from lamppost_fluxer.cards import SHOW_ITEMS, CardFieldError
 from lamppost_fluxer.render import CHANNEL_LINK_RE
-from lamppost_fluxer.sources.registry import Sources, known_manager_kinds
+from lamppost_sources.registry import Sources, known_manager_kinds
 
 TEXT_LIMITS = {"title": 200, "description": 1000, "join": 1000, "first_time": 1000, "location": 200}
 SORT_RANGE = (0, 9999)

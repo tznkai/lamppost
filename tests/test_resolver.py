@@ -10,7 +10,7 @@ import pytest
 
 from lamppost_fluxer import resolver
 from lamppost_fluxer.resolver import StatusKind, next_action_text, resolve, status_label
-from lamppost_fluxer.sources.base import (
+from lamppost_sources.base import (
     PlayerCounts,
     PowerAction,
     PowerState,

@@ -12,8 +12,8 @@ import pytest
 
 from lamppost_fluxer import card_fields
 from lamppost_fluxer.cards import CardFieldError
-from lamppost_fluxer.sources.pterodactyl import PterodactylManager
-from lamppost_fluxer.sources.registry import PROBES, Sources
+from lamppost_sources.pterodactyl import PterodactylManager
+from lamppost_sources.registry import PROBES, Sources
 
 SENTINEL = "SENTINEL-VAL-"
 LONG_NAME = "a." * 130 + "x"          # 262 characters: over the 253 limit for a host name

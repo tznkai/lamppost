@@ -46,7 +46,7 @@ from lamppost_fluxer.session_commands import SessionCommands
 from lamppost_fluxer.session_flow import SessionFlow
 from lamppost_fluxer.session_jobs import SessionJobs
 from lamppost_fluxer.session_post import SessionPost
-from lamppost_fluxer.sources.registry import build_sources
+from lamppost_sources.registry import build_sources
 from lamppost_fluxer.wake import WakeRequests
 
 log = logging.getLogger("lamppost_fluxer")
@@ -83,7 +83,7 @@ async def run(config: Config, db: Database) -> None:
             api, gateway_url = resolve_task.result()      # re-raises a discovery error
             log_event(log, "endpoints_resolved")             # URLs are instance details: not logged
             rest = FluxerREST(session, api, config.token)
-            sources = build_sources(session, config)
+            sources = build_sources(session, config.source_settings())
             # One identity, one role cache, one games-community lookup and one reaction pacer, shared by every part that
             # needs them. The seeder and the presses use the same pacer, so each channel's reaction calls share a budget.
             identity = BotIdentity()

@@ -31,7 +31,7 @@ from lamppost_fluxer.pacer import ChannelPacer
 from lamppost_fluxer.poller import Poller
 from lamppost_fluxer.seeding import Seeder
 from lamppost_fluxer.session_post import SessionPost
-from lamppost_fluxer.sources.registry import Sources
+from lamppost_sources.registry import Sources
 from tests.fakes import FakeFluxerState, Override, Recorded, make_rest_app
 
 TOKEN = "SENTINEL-TOKEN-session-reconcile"

@@ -26,8 +26,8 @@ from lamppost_fluxer.pacer import ChannelPacer
 from lamppost_fluxer.presses import Action, Press, Surface, SurfaceKind
 from lamppost_fluxer.resolver import CardStatus, StatusKind
 from lamppost_fluxer.seeding import Seeder
-from lamppost_fluxer.sources import pterodactyl
-from lamppost_fluxer.sources.registry import Sources
+from lamppost_sources import pterodactyl
+from lamppost_sources.registry import Sources
 from lamppost_fluxer.wake import WakeRequests
 from tests.fakes import FakeFluxerState, Recorded, make_rest_app
 

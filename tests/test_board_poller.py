@@ -24,8 +24,8 @@ from lamppost_fluxer.card_commands import CardLocks
 from lamppost_fluxer.config import Config
 from lamppost.store.db import Database
 from lamppost_fluxer.poller import Poller
-from lamppost_fluxer.sources.base import PlayerCounts, ProbeDetails, ProbeResult
-from lamppost_fluxer.sources.registry import Sources
+from lamppost_sources.base import PlayerCounts, ProbeDetails, ProbeResult
+from lamppost_sources.registry import Sources
 from tests.fakes import FakeFluxerState, Override, Recorded, make_rest_app, settle, wait_until
 
 TOKEN = "SENTINEL-TOKEN-board-7c1e"

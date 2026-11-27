@@ -12,7 +12,7 @@ import asyncio
 import struct
 from collections.abc import Awaitable
 
-from lamppost_fluxer.sources.base import ProbeFailed, ProbeResult, sanitize_detail
+from lamppost_sources.base import ProbeFailed, ProbeResult, sanitize_detail
 
 RAW_MAX = 1024  # a detail longer than this before sanitising means an oversized reply
 COUNT_MAX = 100_000

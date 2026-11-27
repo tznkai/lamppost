@@ -40,7 +40,7 @@ from lamppost_fluxer.presses import POLL_EMOJI, RUNOFF_EMOJI, SESSION_EMOJI, Pre
 from lamppost_fluxer.seeding import Seeder
 from lamppost_fluxer.session_flow import SessionFlow
 from lamppost_fluxer.session_post import SessionPost
-from lamppost_fluxer.sources.registry import Sources
+from lamppost_sources.registry import Sources
 from tests.fakes import FakeFluxerState, make_rest_app
 from tests.test_board_poller import GAMES, GAMES_MESSAGES, TOKEN, FakeClock, board_posts, card_posts
 

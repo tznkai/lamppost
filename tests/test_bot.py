@@ -33,7 +33,7 @@ from lamppost_fluxer.games import BotIdentity, GamesGuild
 from lamppost.logs import setup_logging
 from lamppost_fluxer.pacer import ChannelPacer
 from lamppost_fluxer.presses import WAKE_EMOJI, Action, Press, Presses, Surface
-from lamppost_fluxer.sources.registry import build_sources
+from lamppost_sources.registry import build_sources
 from tests.fakes import (
     GATEWAY_STATE,
     FakeFluxerState,
@@ -407,7 +407,7 @@ async def test_dm_card_list_is_answered_through_the_card_context(fake, session, 
     state, base = fake
     rest = make_rest(session, base)
     config = make_config("1001")
-    card_ctx = CardContext(db=card_db, rest=rest, config=config, sources=build_sources(session, config))
+    card_ctx = CardContext(db=card_db, rest=rest, config=config, sources=build_sources(session, config.source_settings()))
     bot = Bot(rest=rest, config=config, roles=RoleCache(rest), card_ctx=card_ctx)
     await bot.on_dispatch("READY", READY)
     await bot.on_dispatch("MESSAGE_CREATE", dm_message("!card list"))
@@ -444,7 +444,7 @@ def logged_fields(stream: io.StringIO, event: str) -> list[dict[str, Any]]:
 def card_bot(session: aiohttp.ClientSession, base: str, db: Database) -> Bot:
     rest = make_rest(session, base)
     config = make_config("1001")
-    card_ctx = CardContext(db=db, rest=rest, config=config, sources=build_sources(session, config))
+    card_ctx = CardContext(db=db, rest=rest, config=config, sources=build_sources(session, config.source_settings()))
     return Bot(rest=rest, config=config, roles=RoleCache(rest), card_ctx=card_ctx)
 
 

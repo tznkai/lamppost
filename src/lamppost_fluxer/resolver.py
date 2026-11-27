@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from lamppost_fluxer import text
-from lamppost_fluxer.sources.base import (
+from lamppost_sources.base import (
     PlayerCounts,
     PowerAction,
     PowerState,

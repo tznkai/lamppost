@@ -28,7 +28,7 @@ from lamppost_fluxer.games import BotIdentity, GamesGuild
 from lamppost.logs import log_event
 from lamppost_fluxer.presses import FOLLOW_EMOJI, PLAY_NOW_EMOJI, POLL_EMOJI, SESSION_EMOJI, WAKE_EMOJI
 from lamppost_fluxer.seeding import Seeder, follow_for, has_play_now_target, has_session_channel, wanted_emoji
-from lamppost_fluxer.sources.registry import PROBES, Sources, known_manager_kinds, manager_ref_hints
+from lamppost_sources.registry import PROBES, Sources, known_manager_kinds, manager_ref_hints
 
 if TYPE_CHECKING:
     # wake.py imports CardLocks from this module, so the wake requests are named for type checking only.

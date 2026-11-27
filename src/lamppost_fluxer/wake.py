@@ -23,8 +23,8 @@ from lamppost.store.db import Database
 from lamppost_fluxer.dm_backoff import DmBackoff
 from lamppost.logs import log_event
 from lamppost_fluxer.resolver import CardStatus, StatusKind, status_label
-from lamppost_fluxer.sources import pterodactyl
-from lamppost_fluxer.sources.registry import Sources
+from lamppost_sources import pterodactyl
+from lamppost_sources.registry import Sources
 from lamppost_fluxer.wake_requests import AdminDm
 
 log = logging.getLogger(__name__)

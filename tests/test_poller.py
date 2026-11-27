@@ -61,9 +61,9 @@ from lamppost_fluxer.seeding import Seeder
 from lamppost_fluxer.session_flow import SessionFlow
 from lamppost_fluxer.session_jobs import SessionJobs
 from lamppost_fluxer.session_post import SessionPost
-from lamppost_fluxer.sources.base import PlayerCounts, ProbeDetails, ProbeFailed, ProbeResult
-from lamppost_fluxer.sources.pterodactyl import PterodactylManager
-from lamppost_fluxer.sources.registry import Sources
+from lamppost_sources.base import PlayerCounts, ProbeDetails, ProbeFailed, ProbeResult
+from lamppost_sources.pterodactyl import PterodactylManager
+from lamppost_sources.registry import Sources
 from lamppost_fluxer.wake import WakeRequests
 from tests.fake_ptero import FakePanelState, FakeServer, Scripted, make_panel_app
 from tests.fake_ptero import schedule as panel_schedule
