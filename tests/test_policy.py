@@ -4,6 +4,8 @@
 
 from __future__ import annotations
 
+import typing
+
 from lamppost.domain.policy import Admins
 from lamppost.ports import ActorRef, SurfaceRef
 
@@ -40,6 +42,8 @@ def test_iterating_yields_every_admin_once():
 
 
 def test_surface_ref_accepts_the_mirror_kind():
+    # A Literal is not enforced at runtime, so the kind set is read from the annotation.
+    assert "mirror" in typing.get_args(typing.get_type_hints(SurfaceRef)["kind"])
     ref = SurfaceRef("mirror", object_id=7)
     assert ref.kind == "mirror"
     assert ref.object_id == 7
