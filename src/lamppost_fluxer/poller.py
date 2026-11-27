@@ -27,6 +27,7 @@ from lamppost_fluxer.card_commands import TEXT_CHANNEL_TYPE, VOICE_CHANNEL_TYPE,
 from lamppost_fluxer.config import Config
 from lamppost.store.db import Database
 from lamppost_fluxer.games import GamesGuild
+from lamppost.jobs.loop import next_wait, run_ticks
 from lamppost.logs import log_event
 from lamppost_fluxer.resolver import CardStatus, next_action_text, resolve
 from lamppost_fluxer.seeding import Seeder, follow_for, has_play_now_target, has_session_channel, wanted_emoji
@@ -40,6 +41,11 @@ if TYPE_CHECKING:
     from lamppost_fluxer.session_jobs import SessionJobs
 
 log = logging.getLogger(__name__)
+
+
+def _log_tick_failed(exc: Exception) -> None:
+    # nothing watches the poller task: a failed tick is logged by name and the loop goes on
+    log_event(log, "poller_tick_failed", level=logging.ERROR, reason=type(exc).__name__)
 
 
 @dataclass
@@ -151,36 +157,16 @@ class Poller:
             raise
         except Exception as exc:  # noqa: BLE001 - the loop must still start when the startup pass fails
             log_event(log, "poller_reconcile_failed", level=logging.ERROR, reason=type(exc).__name__)
-        while True:
-            self._kick.clear()
-            try:
-                await self.tick()
-            except asyncio.CancelledError:
-                raise
-            except Exception as exc:  # noqa: BLE001 - nothing watches this task: it must never end on its own
-                log_event(log, "poller_tick_failed", level=logging.ERROR, reason=type(exc).__name__)
-            try:
-                await asyncio.wait_for(self._kick.wait(), self._wait_timeout())
-            except TimeoutError:
-                pass
+        await run_ticks(tick=self.tick, kick=self._kick, wait_timeout=self._wait_timeout,
+                        on_tick_error=_log_tick_failed)
 
     def _wait_timeout(self) -> float:
-        """How long the run loop waits before its next tick: the poll interval, or less when a re-post, a session job or a
-        poll job is due sooner. A due time at or before the start of the last tick is stale: that tick had its chance at
-        it, so it is ignored. A due time that passed during the last tick (after it started) gives a zero wait, so the next
-        tick runs at once. That tick starts after the due time, so the time is stale there. A tick that keeps failing
-        therefore gets at most one immediate retry, then waits the poll interval."""
-        now = self._clock()
-        timeout = float(self._config.poll_interval_seconds)
+        """How long the run loop waits before its next tick: the poll interval, or less when a re-post, a session job or
+        a poll job is due sooner. The arithmetic is the core's `next_wait`; see it for the stale-due rules."""
         session_due = self._session_jobs.due if self._session_jobs is not None else None
         poll_due = self._poll_jobs.due if self._poll_jobs is not None else None
-        for due in (self._repost_due, session_due, poll_due):
-            if due is None or due <= self._tick_started:
-                continue
-            if due <= now:
-                return 0.0
-            timeout = min(timeout, due - now)
-        return timeout
+        return next_wait(self._clock(), self._config.poll_interval_seconds, self._tick_started,
+                         (self._repost_due, session_due, poll_due))
 
     async def reconcile(self) -> None:
         """Checks each stored message once. A message that is gone is forgotten, so the next tick posts a new one."""

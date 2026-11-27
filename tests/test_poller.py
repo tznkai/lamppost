@@ -53,7 +53,7 @@ from lamppost_fluxer.pacer import ChannelPacer
 from lamppost_fluxer.poll_close import PollCloser
 from lamppost_fluxer.poll_jobs import PollJobs
 from lamppost_fluxer.poll_post import PollPost
-from lamppost_fluxer import poller as poller_module
+from lamppost.jobs import loop as loop_module
 from lamppost_fluxer.poller import _DELETED_CAP, Poller
 from lamppost_fluxer.presses import WAKE_EMOJI, Presses
 from lamppost_fluxer.resolver import StatusKind
@@ -2221,7 +2221,7 @@ async def test_a_tick_that_keeps_failing_with_a_mid_tick_due_time_retries_once_t
         def __getattr__(self, name: str) -> Any:
             return getattr(asyncio, name)
 
-    monkeypatch.setattr(poller_module, "asyncio", FakeAsyncio())
+    monkeypatch.setattr(loop_module, "asyncio", FakeAsyncio())   # the wait now lives in the core loop
     world.clock.now = 2000.0
     poller._board_armed = False
     if mode == "session_due":
