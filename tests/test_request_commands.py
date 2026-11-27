@@ -12,6 +12,7 @@ from pathlib import Path
 import aiohttp
 import pytest
 
+from tests.dbutil import open_test_db
 from lamppost_fluxer import cards, render, wake_requests
 from lamppost_fluxer.card_commands import LIST_CHUNK
 from lamppost.store.db import Database
@@ -33,7 +34,7 @@ DM_MESSAGES = f"/api/v1/channels/{DM}/messages"
 
 @pytest.fixture
 async def db(tmp_path: Path) -> AsyncIterator[Database]:
-    database = Database.open(tmp_path / "panel.db")
+    database = open_test_db(tmp_path / "panel.db")
     try:
         yield database
     finally:

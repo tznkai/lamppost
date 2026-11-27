@@ -25,6 +25,7 @@ import pytest
 
 from fluxer_client.rest import FluxerREST
 from fluxer_client.roles import RoleCache
+from tests.dbutil import open_test_db
 from lamppost_fluxer import cards, play_now
 from lamppost_fluxer.bot import Bot
 from lamppost_fluxer.card_commands import CardLocks
@@ -151,7 +152,7 @@ async def run(tmp_path: Path, aiohttp_server: Any, session: aiohttp.ClientSessio
     state.overrides[f"POST /api/v1/channels/{DM_FAILING}/messages"] = Override(403, FORBIDDEN)
     server = await aiohttp_server(make_rest_app(state))
     rest = FluxerREST(session, f"{str(server.make_url('/')).rstrip('/')}/api", TOKEN)
-    database = Database.open(tmp_path / "logging.db")
+    database = open_test_db(tmp_path / "logging.db")
     try:
         await database.run(seed)
         config = Config.from_env({"FLUXER_TOKEN": TOKEN, "SESSION_TIME_ZONE": "UTC", "FLUXER_INSTANCE_URL": URL, "ADMIN_USER_IDS": ADMIN,

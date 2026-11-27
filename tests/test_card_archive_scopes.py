@@ -16,6 +16,7 @@ import aiohttp
 import pytest
 
 from fluxer_client.roles import RoleCache
+from tests.dbutil import open_test_db
 from lamppost_fluxer import cards, mirrors, play_now, polls, sessions, subscriptions, text
 from lamppost.store.db import Database
 from lamppost_fluxer.dm_backoff import DmBackoff
@@ -87,7 +88,7 @@ class Scenario:
 
 @pytest.fixture
 async def db(tmp_path: Path) -> AsyncIterator[Database]:
-    database = Database.open(tmp_path / "panel.db")
+    database = open_test_db(tmp_path / "panel.db")
     try:
         yield database
     finally:

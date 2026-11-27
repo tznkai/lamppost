@@ -16,10 +16,10 @@ import pytest
 from fluxer_client import events
 from fluxer_client.rest import FluxerREST
 from fluxer_client.roles import RoleCache
+from tests.dbutil import open_test_db
 from lamppost_fluxer import cards, notify, sessions
 from lamppost_fluxer.card_commands import CardLocks
 from lamppost_fluxer.config import Config
-from lamppost.store.db import Database
 from lamppost_fluxer.dm_backoff import DmBackoff
 from lamppost_fluxer.games import BotIdentity, GamesGuild
 from lamppost_fluxer.interactions import Interactions
@@ -226,7 +226,7 @@ async def press_world(tmp_path: Path, aiohttp_server, session) -> AsyncIterator[
     state.dm_channels[PRESSER] = PRESSER_DM
     server = await aiohttp_server(make_rest_app(state))
     api = f"{str(server.make_url('/')).rstrip('/')}/api"
-    database = Database.open(tmp_path / "backoff.db")
+    database = open_test_db(tmp_path / "backoff.db")
     try:
         await database.run(_seed_card)
         config = Config.from_env({"FLUXER_TOKEN": TOKEN, "SESSION_TIME_ZONE": "UTC",
@@ -318,7 +318,7 @@ async def test_a_promotion_dm_is_attempted_during_a_backoff(tmp_path: Path, aioh
     state = FakeFluxerState(bot_user_id=BOT_ID)
     server = await aiohttp_server(make_rest_app(state))
     api = f"{str(server.make_url('/')).rstrip('/')}/api"
-    database = Database.open(tmp_path / "promotion.db")
+    database = open_test_db(tmp_path / "promotion.db")
     try:
         config = Config.from_env({"FLUXER_TOKEN": TOKEN, "SESSION_TIME_ZONE": "UTC",
                                   "FLUXER_INSTANCE_URL": JUMP_URL, "ADMIN_USER_IDS": ADMIN,

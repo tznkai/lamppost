@@ -17,10 +17,10 @@ import aiohttp
 import pytest
 
 from fluxer_client.rest import FluxerREST
+from tests.dbutil import open_test_db
 from lamppost_fluxer import cards, mirrors, sessions, subscriptions
 from lamppost_fluxer.cards import Card
 from lamppost_fluxer.config import Config
-from lamppost.store.db import Database
 from lamppost_fluxer.games_guard import GamesChannelRefused
 from lamppost.logs import FIELDS_ATTR
 from lamppost_fluxer.mirror_post import MirrorPost
@@ -51,7 +51,7 @@ def config_for() -> Config:
 
 @pytest.fixture
 async def world(tmp_path: Path, aiohttp_server: Any) -> AsyncIterator[SimpleNamespace]:
-    database = Database.open(tmp_path / "mirror_post.db")
+    database = open_test_db(tmp_path / "mirror_post.db")
     state = FakeFluxerState(bot_user_id="1900", next_message_id=9001)
     server = await aiohttp_server(make_rest_app(state))
     base = str(server.make_url("/")).rstrip("/")

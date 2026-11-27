@@ -23,6 +23,7 @@ from fluxer_client.events import MessageDelete
 from fluxer_client.gateway import Gateway
 from fluxer_client.rest import FluxerREST, encode_emoji
 from fluxer_client.roles import RoleCache
+from tests.dbutil import open_test_db
 from lamppost_fluxer import cards, text
 from lamppost_fluxer.bot import Bot
 from lamppost_fluxer.card_commands import CardContext
@@ -395,7 +396,7 @@ async def test_invalid_session_reidentifies_then_answers_admin_dm(aiohttp_server
 
 @pytest.fixture
 async def card_db(tmp_path):
-    database = Database.open(tmp_path / "panel.db")
+    database = open_test_db(tmp_path / "panel.db")
     try:
         yield database
     finally:
@@ -520,7 +521,7 @@ class _RecordingHandler:
 
 @pytest.fixture
 async def press_db(tmp_path):
-    database = Database.open(tmp_path / "panel.db")
+    database = open_test_db(tmp_path / "panel.db")
     try:
         def seed(conn) -> None:
             card = cards.create_card(conn, slug="mc", title="Minecraft", author_id="1001", now=1)

@@ -12,6 +12,7 @@ import aiohttp
 import pytest
 
 from fluxer_client.rest import FluxerREST
+from tests.dbutil import open_test_db
 from lamppost_fluxer import cards, scope, subscriptions
 from lamppost_fluxer.cards import ChannelLink
 from lamppost_fluxer.config import Config
@@ -43,7 +44,7 @@ SUB_ROLE = "7002"
 
 @pytest.fixture
 async def db(tmp_path: Path) -> AsyncIterator[Database]:
-    database = Database.open(tmp_path / "panel.db")
+    database = open_test_db(tmp_path / "panel.db")
     try:
         yield database
     finally:

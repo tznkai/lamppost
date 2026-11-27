@@ -18,6 +18,7 @@ import aiohttp
 import pytest
 
 from fluxer_client.rest import FluxerHTTPError, FluxerREST
+from tests.dbutil import open_test_db
 from lamppost_fluxer import cards, render, sessions
 from lamppost_fluxer import purge as purge_module
 from lamppost_fluxer.config import Config
@@ -53,7 +54,7 @@ PATCH = f"/api/v1/channels/{CHANNEL}/messages/{MSG}"
 
 @pytest.fixture
 async def db(tmp_path: Path) -> AsyncIterator[Database]:
-    database = Database.open(tmp_path / "panel.db")
+    database = open_test_db(tmp_path / "panel.db")
     try:
         yield database
     finally:

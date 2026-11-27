@@ -19,6 +19,7 @@ import pytest
 
 from fluxer_client import events
 from fluxer_client.rest import FluxerREST, encode_emoji
+from tests.dbutil import open_test_db
 from lamppost_fluxer import board, cards, interaction_settings, play_now, polls, subscriptions, text
 from lamppost_fluxer.config import Config
 from lamppost.store.db import Database
@@ -181,7 +182,7 @@ async def harness(tmp_path: Path, session, fake) -> AsyncIterator[Callable[..., 
 
     async def build(*, pacer: ChannelPacer | BarrierPacer | None = None, **env: str) -> Harness:
         rest = FluxerREST(session, f"{base}/api", TOKEN)
-        database = Database.open(tmp_path / f"panel{len(opened)}.db")
+        database = open_test_db(tmp_path / f"panel{len(opened)}.db")
         opened.append(database)
         await database.run(seed)
         config = Config.from_env({"FLUXER_TOKEN": TOKEN, "SESSION_TIME_ZONE": "UTC", "FLUXER_INSTANCE_URL": "https://fluxer.invalid",

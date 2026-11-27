@@ -17,9 +17,9 @@ import aiohttp
 import pytest
 
 from fluxer_client.rest import FluxerREST
+from tests.dbutil import open_test_db
 from lamppost_fluxer import cards, polls
 from lamppost_fluxer.config import Config
-from lamppost.store.db import Database
 from lamppost_fluxer.dm_backoff import DmBackoff
 from lamppost_fluxer.games import BotIdentity
 from lamppost_fluxer.interactions import GamesChannelRefused
@@ -53,7 +53,7 @@ def config_for() -> Config:
 
 @pytest.fixture
 async def world(tmp_path: Path, aiohttp_server: Any) -> AsyncIterator[SimpleNamespace]:
-    database = Database.open(tmp_path / "poll_post.db")
+    database = open_test_db(tmp_path / "poll_post.db")
     state = FakeFluxerState(bot_user_id=BOT, next_message_id=9001)
     server = await aiohttp_server(make_rest_app(state))
     base = str(server.make_url("/")).rstrip("/")

@@ -12,8 +12,9 @@ import logging
 import os
 import re
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from pathlib import Path
 
 from lamppost.store.fsutil import fsync_dir, next_free_path, quarantine_target
@@ -21,6 +22,9 @@ from lamppost.logs import log_event
 
 log = logging.getLogger(__name__)
 _MIGRATION = re.compile(r"(\d{4})_[a-z0-9_]+\.sql")
+_COMPONENT = re.compile(r"[a-z][a-z0-9_]*")
+CORE = "core"
+SCHEMA_VERSIONS_SINCE = 11   # the core version that creates schema_versions
 SIDE_FILES = ("-wal", "-shm", "-journal")
 # How long a connection waits for another connection's write lock before the panel refuses (db_unavailable).
 BUSY_TIMEOUT_SECONDS = 5.0
@@ -49,6 +53,19 @@ def load_migrations(package: str = "lamppost.store", folder: str = "migrations")
 
 
 LATEST_VERSION = len(load_migrations())
+
+
+@dataclass(frozen=True)
+class MigrationSet:
+    """One component's numbered migrations, found as package resources. `component` is interpolated into the
+    version SQL, so it must match _COMPONENT."""
+    component: str
+    package: str
+    folder: str = "migrations"
+
+    def __post_init__(self) -> None:
+        if not _COMPONENT.fullmatch(self.component) or self.component == CORE:
+            raise ValueError("bad component name")
 
 
 def _integrity_ok(conn: sqlite3.Connection) -> bool:
@@ -106,8 +123,9 @@ def _check_writable(path: Path) -> None:
             raise _refuse_unavailable("SQLITE_READONLY")
 
 
-def _inspect(path: Path) -> tuple[bool, int]:
-    """(healthy, user_version) from a read-only connection; never modifies the file.
+def _inspect(path: Path) -> tuple[bool, dict[str, int]]:
+    """(healthy, versions) from a read-only connection; never modifies the file. `versions` maps each component to
+    its recorded version. The core version is the schema_versions row when that table exists, else user_version.
 
     Only real corruption (integrity not ok, SQLITE_NOTADB, SQLITE_CORRUPT) returns healthy=False and leads to
     quarantine. Any other SQLite error (permissions, locked, a hot rollback journal that needs a write to roll
@@ -116,12 +134,63 @@ def _inspect(path: Path) -> tuple[bool, int]:
     try:
         with contextlib.closing(sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)) as conn:
             if not _integrity_ok(conn):
-                return False, 0
-            return True, conn.execute("PRAGMA user_version").fetchone()[0]
+                return False, {}
+            versions = {CORE: conn.execute("PRAGMA user_version").fetchone()[0]}
+            has_table = conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'schema_versions'").fetchone()
+            if has_table:
+                versions.update(conn.execute("SELECT component, version FROM schema_versions").fetchall())
+            return True, versions
     except sqlite3.Error as exc:
         if _primary_code(exc) in _CORRUPT_CODES:
-            return False, 0
+            return False, {}
         raise _unavailable(exc) from None
+
+
+def _check_not_newer(versions: dict[str, int], extra_sets: Sequence[MigrationSet]) -> None:
+    """Refuse a file a newer build wrote: an unknown component, or any version above that component's latest. The
+    file is not touched on this path."""
+    sets = {s.component: s for s in extra_sets}
+    for component, version in versions.items():
+        if component == CORE:
+            latest = LATEST_VERSION
+        elif component in sets:
+            latest = len(load_migrations(sets[component].package, sets[component].folder))
+        else:
+            latest = -1     # a component this build does not know about
+        if version > latest:
+            log_event(log, "db_schema_newer", level=logging.ERROR, count=version, kind=component)
+            raise DatabaseRefused("schema_newer")
+
+
+def _migration_plan(current: dict[str, int], extra_sets: Sequence[MigrationSet]
+                    ) -> list[tuple[str, int, str]]:
+    """(component, version, sql) for every pending migration: core first, then each extra set in registry order.
+    Each script carries its version SQL. Core versions set user_version, and from SCHEMA_VERSIONS_SINCE on also
+    record the core row. An extra set records only its own row, which needs core at or above SCHEMA_VERSIONS_SINCE:
+    core runs first, so that holds by the time an extra set's row is written."""
+    plan: list[tuple[str, int, str]] = []
+    core_done = current.get(CORE, 0)
+    core_pending = [(v, sql) for v, sql in load_migrations() if v > core_done]
+    for version, sql in core_pending:
+        version_sql = f"PRAGMA user_version = {version};"
+        if version >= SCHEMA_VERSIONS_SINCE:
+            version_sql += _record_sql(CORE, version)
+        plan.append((CORE, version, f"{sql}\n{version_sql}"))
+    final_core = max([core_done] + [v for v, _ in core_pending])
+    for extra in extra_sets:
+        assert final_core >= SCHEMA_VERSIONS_SINCE, "an extra set needs schema_versions, which core 11 creates"
+        done = current.get(extra.component, 0)
+        for version, sql in load_migrations(extra.package, extra.folder):
+            if version > done:
+                plan.append((extra.component, version, f"{sql}\n{_record_sql(extra.component, version)}"))
+    return plan
+
+
+def _record_sql(component: str, version: int) -> str:
+    # component matches _COMPONENT (validated by MigrationSet, or the constant CORE), so it is safe to interpolate
+    return (f"INSERT INTO schema_versions (component, version) VALUES ('{component}', {version}) "
+            "ON CONFLICT (component) DO UPDATE SET version = excluded.version;")
 
 
 def _write_probe(conn: sqlite3.Connection) -> None:
@@ -156,7 +225,7 @@ class Database:
         self._executor = executor
 
     @classmethod
-    def open(cls, path: Path) -> Database:
+    def open(cls, path: Path, extra_sets: Sequence[MigrationSet] = ()) -> Database:
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
         except PermissionError:
@@ -165,21 +234,19 @@ class Database:
             raise _refuse_unavailable("SQLITE_CANTOPEN") from None
         _check_directory(path.parent)
         existed = path.exists()
-        version = 0
+        versions: dict[str, int] = {}
         if not existed and any(path.parent.glob(glob.escape(path.name) + ".corrupt*")):
             # a previous start quarantined the DB: never silently replace it with an empty one
             log_event(log, "db_quarantine_pending", level=logging.ERROR)
             raise DatabaseRefused("quarantined")
         _check_writable(path)
         if existed:
-            healthy, version = _inspect(path)
+            healthy, versions = _inspect(path)
             if not healthy:
                 _quarantine(path)
                 log_event(log, "db_quarantined", level=logging.ERROR)
                 raise DatabaseRefused("quarantined")
-            if version > LATEST_VERSION:
-                log_event(log, "db_schema_newer", level=logging.ERROR, count=version)
-                raise DatabaseRefused("schema_newer")
+            _check_not_newer(versions, extra_sets)
         executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="panel-db")
         try:
             conn = executor.submit(cls._connect, path).result()
@@ -190,7 +257,7 @@ class Database:
             raise
         db = cls(conn, executor)
         try:
-            executor.submit(db._migrate, path, version, existed).result()
+            executor.submit(db._migrate, path, versions, existed, extra_sets).result()
         except BaseException as exc:
             db.close()
             if isinstance(exc, sqlite3.Error) and _primary_code(exc) in _UNAVAILABLE_CODES:
@@ -212,27 +279,31 @@ class Database:
             raise
         return conn
 
-    def _migrate(self, path: Path, current: int, existed: bool) -> None:
-        pending = [(v, sql) for v, sql in load_migrations() if v > current]
-        if not pending:
+    def _migrate(self, path: Path, current: dict[str, int], existed: bool,
+                 extra_sets: Sequence[MigrationSet] = ()) -> None:
+        plan = _migration_plan(current, extra_sets)
+        if not plan:
             return
         if existed:
-            backup_path = next_free_path(path, f".pre-v{pending[0][0]}")
+            # one backup per run, named for the first pending migration: .pre-v<N> for core, .pre-<component>-v<N> else
+            component, first, _ = plan[0]
+            suffix = f".pre-v{first}" if component == CORE else f".pre-{component}-v{first}"
+            backup_path = next_free_path(path, suffix)
             dest = sqlite3.connect(backup_path)
             try:
                 self._conn.backup(dest)
             finally:
                 dest.close()
             fsync_dir(path.parent)      # the backup's directory entry must survive a crash before the migration commits
-            log_event(log, "db_backup_written", count=pending[0][0])
-        for version, sql in pending:
+            log_event(log, "db_backup_written", count=first)
+        for component, version, sql in plan:
             try:
-                self._conn.executescript(f"BEGIN IMMEDIATE;\n{sql}\nPRAGMA user_version = {version};\nCOMMIT;")
+                self._conn.executescript(f"BEGIN IMMEDIATE;\n{sql}\nCOMMIT;")
             except BaseException:
                 if self._conn.in_transaction:
                     self._conn.execute("ROLLBACK")
                 raise
-            log_event(log, "db_migrated", count=version)
+            log_event(log, "db_migrated", count=version, kind=component)
 
     async def run[T](self, fn: Callable[[sqlite3.Connection], T]) -> T:
         """Run fn(conn) in one transaction on the DB thread; commit on return, roll back on any exception."""

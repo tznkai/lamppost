@@ -18,6 +18,7 @@ import pytest
 
 from fluxer_client.events import MessageDelete
 from fluxer_client.rest import FluxerHTTPError, FluxerREST
+from tests.dbutil import open_test_db
 from lamppost_fluxer import board, cards, text
 from lamppost_fluxer.card_commands import CardLocks
 from lamppost_fluxer.config import Config
@@ -101,7 +102,7 @@ class World:
 
 @pytest.fixture
 async def db(tmp_path: Path) -> AsyncIterator[Database]:
-    database = Database.open(tmp_path / "panel.db")
+    database = open_test_db(tmp_path / "panel.db")
     try:
         yield database
     finally:

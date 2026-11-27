@@ -21,6 +21,7 @@ import pytest
 from fluxer_client import events
 from fluxer_client.roles import RoleCache
 from fluxer_client.rest import FluxerREST, encode_emoji
+from tests.dbutil import open_test_db
 from lamppost_fluxer import cards, interaction_settings, play_now, rsvp, sessions, subscriptions, text
 from lamppost_fluxer.card_commands import CardLocks
 from lamppost_fluxer.cards import ChannelLink
@@ -124,7 +125,7 @@ async def build(tmp_path: Path, aiohttp_server: Any) -> AsyncIterator[Callable[.
             server = await aiohttp_server(make_rest_app(state))
             base = str(server.make_url("/")).rstrip("/")
             rest = FluxerREST(client, f"{base}/api", TOKEN)
-            database = Database.open(tmp_path / f"flow{len(opened)}.db")
+            database = open_test_db(tmp_path / f"flow{len(opened)}.db")
             opened.append(database)
             config = config_for(play_now=play_now)
             clock = Clock()

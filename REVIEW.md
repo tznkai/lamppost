@@ -17,10 +17,10 @@ Paths are relative to this directory.
 - `src/fluxer_client/rest.py:102` `self._headers = {"Authorization": f"Bot {token}"}` — the only place REST sends the token. It goes in a header, never in a URL or a log line.
 - `src/fluxer_client/gateway.py:135` `"token": self.token, "session_id"` — the resume frame (op 6) carries the token.
 - `src/fluxer_client/gateway.py:173` `"token": self.token,` — the identify frame (op 2) carries the token.
-- `src/lamppost_fluxer/__main__.py:223` `print(f"Configuration error: {exc}"` — one of the two panel prints (the other is the usage line below). It writes to stderr a configuration message, which names variables and never values.
-- `src/lamppost_fluxer/__main__.py:218` `print(USAGE, file=sys.stderr)` — the second panel print, for a bad command line. It writes the fixed `USAGE` text to stderr, which names no values.
-- `src/lamppost_fluxer/__main__.py:225` `setup_logging(config.log_level, [s for s in (config.token, config.pterodactyl_api_key) if s])` — the token and the Pterodactyl key are handed to the redaction filter before anything can log.
-- `src/lamppost_fluxer/__main__.py:242` `last resort: log (redacted) and exit 1` — the last-resort catch-all logs through the redacting handler and returns 1. No raw traceback reaches stderr.
+- `src/lamppost_fluxer/__main__.py:224` `print(f"Configuration error: {exc}"` — one of the two panel prints (the other is the usage line below). It writes to stderr a configuration message, which names variables and never values.
+- `src/lamppost_fluxer/__main__.py:219` `print(USAGE, file=sys.stderr)` — the second panel print, for a bad command line. It writes the fixed `USAGE` text to stderr, which names no values.
+- `src/lamppost_fluxer/__main__.py:226` `setup_logging(config.log_level, [s for s in (config.token, config.pterodactyl_api_key) if s])` — the token and the Pterodactyl key are handed to the redaction filter before anything can log.
+- `src/lamppost_fluxer/__main__.py:243` `last resort: log (redacted) and exit 1` — the last-resort catch-all logs through the redacting handler and returns 1. No raw traceback reaches stderr.
 
 ## Logging
 
@@ -124,11 +124,11 @@ Paths are relative to this directory.
 - `src/lamppost_fluxer/purge.py:99` `def write_status(` — the status file is written atomically and holds only timestamps and counts, and the deferred count.
 - `src/lamppost_fluxer/purge.py:120` `await db.checkpoint()` — a WAL checkpoint after each run. A checkpoint failure after the commit is reported as `ok: false`, though the rows may already be gone.
 - `src/lamppost_fluxer/purge.py:148` `log.exception("purge_loop_error")` — the per-iteration catch-all. A failing iteration is logged, and the loop goes on.
-- `src/lamppost_fluxer/__main__.py:168` `purge_task = asyncio.create_task(purge_loop(` — the purge task and the poller start only once the gateway task exists, so a stop that wins discovery never starts either.
-- `src/lamppost_fluxer/__main__.py:169` `scrub=session_post.scrub,` — the `run` purge gets the session scrubber. The `purge` subcommand passes none, so it defers due sessions instead of deleting them.
-- `src/lamppost_fluxer/__main__.py:187` `gw_task.cancel()` — `run()`'s finally cancels the gateway task first, so the session never closes under a live reconnect.
-- `src/lamppost_fluxer/__main__.py:192` `poller_task.cancel()` — the card poller is cancelled and awaited after the gateway task and before the purge task, so no card write is in flight when the session closes.
-- `src/lamppost_fluxer/__main__.py:199` `purge_task.cancel()` — the purge task is cancelled and awaited on every exit, after the poller.
+- `src/lamppost_fluxer/__main__.py:169` `purge_task = asyncio.create_task(purge_loop(` — the purge task and the poller start only once the gateway task exists, so a stop that wins discovery never starts either.
+- `src/lamppost_fluxer/__main__.py:170` `scrub=session_post.scrub,` — the `run` purge gets the session scrubber. The `purge` subcommand passes none, so it defers due sessions instead of deleting them.
+- `src/lamppost_fluxer/__main__.py:188` `gw_task.cancel()` — `run()`'s finally cancels the gateway task first, so the session never closes under a live reconnect.
+- `src/lamppost_fluxer/__main__.py:193` `poller_task.cancel()` — the card poller is cancelled and awaited after the gateway task and before the purge task, so no card write is in flight when the session closes.
+- `src/lamppost_fluxer/__main__.py:200` `purge_task.cancel()` — the purge task is cancelled and awaited on every exit, after the poller.
 - `src/lamppost/store/migrations/0008_sessions.sql:11` `REFERENCES cards(id) ON DELETE RESTRICT` — a card that still has sessions cannot be deleted.
 - `src/lamppost/store/migrations/0008_sessions.sql:23` `state IN ('upcoming', 'ended', 'cancelled')` — the session states the purge reads.
 - `src/lamppost/store/migrations/0008_sessions.sql:29` `CHECK ((state = 'upcoming') = (closed_at IS NULL))` — a session has a close time exactly when it is no longer upcoming, so `closed_at` is the purge's clock.
@@ -145,22 +145,22 @@ Paths are relative to this directory.
 
 ## DB quarantine and backups
 
-- `src/lamppost/store/db.py:24` `SIDE_FILES = ("-wal", "-shm", "-journal")` — a quarantined database takes its side files with it, including a hot `-journal`.
-- `src/lamppost/store/db.py:60` `_UNAVAILABLE_CODES = frozenset(` — BUSY, READONLY, CANTOPEN and PERM mean this process cannot use the file right now. The panel refuses as `unavailable` and leaves the file alone. Corruption codes are the only ones that quarantine.
-- `src/lamppost/store/db.py:79` `def _check_directory(` — refuses unless the data directory is readable, searchable and writable. This runs before any lookup in the directory.
-- `src/lamppost/store/db.py:93` `def _check_writable(` — pre-checks the existing database file before SQLite creates any side file.
-- `src/lamppost/store/db.py:109` `def _inspect(` — the startup check, through a read-only connection. Any error that is not corruption is refused as `unavailable`.
-- `src/lamppost/store/db.py:117` `?mode=ro", uri=True)` — the inspection connection is opened read-only.
-- `src/lamppost/store/db.py:127` `def _write_probe(` — proves the file can be written and its lock taken. It writes the same `user_version` and always rolls back.
-- `src/lamppost/store/db.py:143` `def _quarantine(` — moves the damaged file and its side files aside under new names. Nothing is overwritten.
-- `src/lamppost/store/db.py:162` `except PermissionError:` — a data directory the process cannot create is `unavailable`. Other `mkdir` errors stay exit 1.
-- `src/lamppost/store/db.py:169` `path.parent.glob(glob.escape(path.name)` — after a quarantine, a missing database with a `.corrupt*` file beside it is refused. The panel never silently replaces it with an empty database.
-- `src/lamppost/store/db.py:171` `log_event(log, "db_quarantine_pending"` — the refusal for the case above.
-- `src/lamppost/store/db.py:182` `raise DatabaseRefused("schema_newer")` — a newer schema is refused, and the file is not touched.
-- `src/lamppost/store/db.py:188` `_primary_code(exc) in _UNAVAILABLE_CODES` — a connection failure with an unavailable code becomes the `unavailable` refusal.
-- `src/lamppost/store/db.py:208` `conn.execute("PRAGMA secure_delete = ON")` — deleted rows are overwritten on disk, so purged data does not survive in free pages. Backup copies are not covered (see the next reference).
-- `src/lamppost/store/db.py:220` `next_free_path(path, f".pre-v{pending[0][0]}")` — the pre-migration backup. A `.pre-v<N>` backup keeps the rows that were purged before it was taken. Rotating those backups is a deployment concern, not a code one.
-- `src/lamppost/store/db.py:226` `# the backup's directory entry must survive` — the backup's directory is fsynced before the migration commits.
+- `src/lamppost/store/db.py:28` `SIDE_FILES = ("-wal", "-shm", "-journal")` — a quarantined database takes its side files with it, including a hot `-journal`.
+- `src/lamppost/store/db.py:77` `_UNAVAILABLE_CODES = frozenset(` — BUSY, READONLY, CANTOPEN and PERM mean this process cannot use the file right now. The panel refuses as `unavailable` and leaves the file alone. Corruption codes are the only ones that quarantine.
+- `src/lamppost/store/db.py:96` `def _check_directory(` — refuses unless the data directory is readable, searchable and writable. This runs before any lookup in the directory.
+- `src/lamppost/store/db.py:110` `def _check_writable(` — pre-checks the existing database file before SQLite creates any side file.
+- `src/lamppost/store/db.py:126` `def _inspect(` — the startup check, through a read-only connection. Any error that is not corruption is refused as `unavailable`.
+- `src/lamppost/store/db.py:135` `?mode=ro", uri=True)` — the inspection connection is opened read-only.
+- `src/lamppost/store/db.py:196` `def _write_probe(` — proves the file can be written and its lock taken. It writes the same `user_version` and always rolls back.
+- `src/lamppost/store/db.py:212` `def _quarantine(` — moves the damaged file and its side files aside under new names. Nothing is overwritten.
+- `src/lamppost/store/db.py:231` `except PermissionError:` — a data directory the process cannot create is `unavailable`. Other `mkdir` errors stay exit 1.
+- `src/lamppost/store/db.py:238` `path.parent.glob(glob.escape(path.name)` — after a quarantine, a missing database with a `.corrupt*` file beside it is refused. The panel never silently replaces it with an empty database.
+- `src/lamppost/store/db.py:240` `log_event(log, "db_quarantine_pending"` — the refusal for the case above.
+- `src/lamppost/store/db.py:163` `raise DatabaseRefused("schema_newer")` — a newer schema is refused, and the file is not touched.
+- `src/lamppost/store/db.py:255` `_primary_code(exc) in _UNAVAILABLE_CODES` — a connection failure with an unavailable code becomes the `unavailable` refusal.
+- `src/lamppost/store/db.py:275` `conn.execute("PRAGMA secure_delete = ON")` — deleted rows are overwritten on disk, so purged data does not survive in free pages. Backup copies are not covered (see the next reference).
+- `src/lamppost/store/db.py:291` `next_free_path(path, suffix)` — the pre-migration backup. A `.pre-v<N>` backup keeps the rows that were purged before it was taken. Rotating those backups is a deployment concern, not a code one.
+- `src/lamppost/store/db.py:297` `# the backup's directory entry must survive` — the backup's directory is fsynced before the migration commits.
 
 ## Live-tool redaction
 
@@ -192,10 +192,10 @@ Paths are relative to this directory.
 
 - `tests/test_repo_hygiene.py:149` `ALLOWED_IPS = frozenset(` — the only addresses a tracked file may contain are the loopback and unspecified ones.
 - `tests/test_repo_hygiene.py:150` `ALLOWED_HOSTS = frozenset(` — the only named hosts allowed: reserved documentation names, the license host, Fluxer's public docs host and two test placeholders.
-- `tests/test_repo_hygiene.py:168` `URL_AUTHORITY = re.compile(` — every network-scheme URL host in a tracked file is checked against the allowlist.
-- `tests/test_repo_hygiene.py:171` `DOTTED_IPV4 = re.compile(` — every dotted IPv4 address, zero-padded or not, is checked against the allowlist.
-- `tests/test_repo_hygiene.py:178` `BARE_NAME = re.compile(` — a bare dotted name is checked only when it ends in a listed TLD, so file names and Python attribute access are ignored.
-- `tests/test_repo_hygiene.py:234` `def network_offenders(` — the scan. Secrets are skipped before any read, and a finding names the file, line and kind, never the value.
+- `tests/test_repo_hygiene.py:169` `URL_AUTHORITY = re.compile(` — every network-scheme URL host in a tracked file is checked against the allowlist.
+- `tests/test_repo_hygiene.py:172` `DOTTED_IPV4 = re.compile(` — every dotted IPv4 address, zero-padded or not, is checked against the allowlist.
+- `tests/test_repo_hygiene.py:179` `BARE_NAME = re.compile(` — a bare dotted name is checked only when it ends in a listed TLD, so file names and Python attribute access are ignored.
+- `tests/test_repo_hygiene.py:235` `def network_offenders(` — the scan. Secrets are skipped before any read, and a finding names the file, line and kind, never the value.
 
 ## Pterodactyl read-only access
 
@@ -298,7 +298,7 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 - `src/lamppost_fluxer/poller.py:846` `cards.set_hash_if(c, card_id` — the rendered hash is stored only if the message is still the same one, so a delete during an edit is not written back.
 - `src/lamppost_fluxer/poller.py:55` `_DELETED_CAP = 256` — the remembered deletes are bounded. The oldest entries are evicted, which covers the window between a send and its commit.
 - `src/lamppost_fluxer/poller.py:860` `self._deleted[(channel_id, message_id)] = None` — a repeated delete keeps its place, so eviction is by insertion order.
-- `src/lamppost_fluxer/__main__.py:192` `poller_task.cancel()` — the poller is cancelled and awaited before the purge task, so no card write is in flight when the session closes.
+- `src/lamppost_fluxer/__main__.py:193` `poller_task.cancel()` — the poller is cancelled and awaited before the purge task, so no card write is in flight when the session closes.
 
 - `src/lamppost_fluxer/poller.py:616` `log_event(log, "board_sync_failed"` — a failed board post or edit is logged with the exception type only, and the next tick retries it. No title or status is logged.
 - `src/lamppost_fluxer/poller.py:648` `board.set_hash_if(c, channel_id` — the board hash is stored only while the board still holds that message, so a delete during an edit is not written back.
@@ -312,9 +312,9 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 
 ## Private denylist
 
-- `tests/test_repo_hygiene.py:496` `return Path(common).parent / DENYLIST_RELATIVE` — the denylist lives in the main checkout's `docs/private/`, found through the git common directory, so a worktree reads the same file. The path is computed and the file is not opened here.
-- `tests/test_repo_hygiene.py:524` `offenders.append(f"{path.relative_to(root)}:{number}")` — a finding is the path and the line only. The denylisted literal is never printed. Secret files are skipped before any read.
-- `tests/test_repo_hygiene.py:579` `pytest.skip("private denylist absent")` — where the denylist is absent, as in the published split repository, the test skips.
+- `tests/test_repo_hygiene.py:497` `return Path(common).parent / DENYLIST_RELATIVE` — the denylist lives in the main checkout's `docs/private/`, found through the git common directory, so a worktree reads the same file. The path is computed and the file is not opened here.
+- `tests/test_repo_hygiene.py:525` `offenders.append(f"{path.relative_to(root)}:{number}")` — a finding is the path and the line only. The denylisted literal is never printed. Secret files are skipped before any read.
+- `tests/test_repo_hygiene.py:580` `pytest.skip("private denylist absent")` — where the denylist is absent, as in the published split repository, the test skips.
 
 ## Session time parser
 
@@ -333,8 +333,8 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 - `src/lamppost_fluxer/purge.py:81` `await scrub(session)` — the scrub edits the message to its closed form without the location, while the row still exists.
 - `src/lamppost_fluxer/purge.py:83` `"session_scrub_failed"` — a failed scrub is logged with the session id and the exception type only.
 - `src/lamppost_fluxer/purge.py:86` `_purge_tx(conn, now, session_ids=session_ids` — the delete runs for every due id after the loop, even when a scrub failed. The delete re-checks the due rule, so a row that changed since it was read is kept.
-- `src/lamppost_fluxer/__main__.py:169` `scrub=session_post.scrub,` — the `run` purge is the only caller that gets the scrubber.
-- `src/lamppost_fluxer/__main__.py:209` `scrub=None,` — the `purge` subcommand passes no scrubber, so due sessions stay in place and are reported as deferred.
+- `src/lamppost_fluxer/__main__.py:170` `scrub=session_post.scrub,` — the `run` purge is the only caller that gets the scrubber.
+- `src/lamppost_fluxer/__main__.py:210` `scrub=None,` — the `purge` subcommand passes no scrubber, so due sessions stay in place and are reported as deferred.
 
 ## Waitlist promotion
 

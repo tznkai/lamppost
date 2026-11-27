@@ -15,6 +15,7 @@ from typing import Any
 import aiohttp
 import pytest
 
+from tests.dbutil import open_test_db
 from lamppost_fluxer import board, cards, render, subscriptions, text
 from lamppost_fluxer.games import GamesGuild
 from lamppost_fluxer.card_commands import SUBCOMMANDS
@@ -42,7 +43,7 @@ def copy_path(channel_id: str, message_id: str) -> str:
 
 @pytest.fixture
 async def db(tmp_path: Path) -> AsyncIterator[Database]:
-    database = Database.open(tmp_path / "panel.db")
+    database = open_test_db(tmp_path / "panel.db")
     try:
         yield database
     finally:

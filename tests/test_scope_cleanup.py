@@ -18,6 +18,7 @@ import pytest
 
 from fluxer_client.rest import FluxerREST
 from fluxer_client.roles import RoleCache
+from tests.dbutil import open_test_db
 from lamppost_fluxer import cards, mirrors, play_now, polls, scope_cleanup, sessions, subscriptions
 from lamppost_fluxer.card_commands import CardContext, CardLocks
 from lamppost_fluxer.config import Config
@@ -97,7 +98,7 @@ class World:
 
 @pytest.fixture
 async def world(tmp_path: Path, aiohttp_server: Any) -> AsyncIterator[World]:
-    database = Database.open(tmp_path / "scope_cleanup.db")
+    database = open_test_db(tmp_path / "scope_cleanup.db")
     state = FakeFluxerState(bot_user_id=BOT)
     for channel, message in ((HOME_CH, HOME_SESSION_MSG), (FAR_CH, SCOPE_SESSION_MSG), (HOME_CH, HOME_POLL_MSG),
                              (FAR_CH, SCOPE_POLL_MSG), (PLAY_CH, PLAY_NOW_MSG), (FAR_CH, MIRROR_OK),

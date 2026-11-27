@@ -152,6 +152,7 @@ ALLOWED_HOSTS = frozenset({
     "www.gnu.org", "fsf.org",                     # the AGPL text in LICENSES/
     "docs.fluxer.app",                            # Fluxer's public documentation
     "unused", "override",                         # placeholder hosts in test fixtures
+    "lamppost.app",                               # the composition root's module path, not a host
 })
 RESERVED_SUFFIXES = (".invalid", ".test", ".example", ".localhost")  # RFC 2606 and RFC 6761
 # Bare dotted names are checked only when they end in one of these: public TLDs and the names a

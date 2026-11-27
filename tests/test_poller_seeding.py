@@ -17,6 +17,7 @@ import pytest
 
 from fluxer_client.rest import FluxerHTTPError
 from fluxer_client.roles import RoleCache
+from tests.dbutil import open_test_db
 from lamppost_fluxer import board, cards, interaction_settings, subscriptions
 from lamppost.store.db import Database
 from lamppost_fluxer.games import BotIdentity, GamesGuild
@@ -94,7 +95,7 @@ def base_roles() -> list[dict[str, Any]]:
 
 @pytest.fixture
 async def db(tmp_path: Path) -> AsyncIterator[Database]:
-    database = Database.open(tmp_path / "panel.db")
+    database = open_test_db(tmp_path / "panel.db")
     try:
         yield database
     finally:

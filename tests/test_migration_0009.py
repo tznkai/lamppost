@@ -13,6 +13,8 @@ from typing import Any
 import pytest
 
 import lamppost.store.db as dbmod
+from tests.dbutil import open_test_db
+from tests.migration_util import open_at
 from lamppost.store.db import Database, DatabaseRefused
 
 POLL_TABLES = ("polls", "poll_options", "poll_ballots", "poll_votes")
@@ -20,7 +22,7 @@ POLL_TABLES = ("polls", "poll_options", "poll_ballots", "poll_votes")
 
 @pytest.fixture
 async def db(tmp_path: Path) -> AsyncIterator[Database]:
-    database = Database.open(tmp_path / "panel.db")
+    database = open_test_db(tmp_path / "panel.db")
     try:
         yield database
     finally:
@@ -52,7 +54,7 @@ async def seeded(db: Database) -> Database:
 async def test_v8_database_migrates_to_v9_and_keeps_its_cards(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     path = tmp_path / "panel.db"
     real_migrations = dbmod.load_migrations()
-    assert [version for version, _ in real_migrations] == list(range(1, 11))
+    assert [version for version, _ in real_migrations] == list(range(1, len(real_migrations) + 1))
 
     monkeypatch.setattr(dbmod, "load_migrations", lambda: real_migrations[:8])
     monkeypatch.setattr(dbmod, "LATEST_VERSION", 8)
@@ -62,7 +64,7 @@ async def test_v8_database_migrates_to_v9_and_keeps_its_cards(tmp_path: Path, mo
         c.commit()
 
     monkeypatch.undo()
-    database = Database.open(path)
+    database = open_at(path, monkeypatch, core=10)
     try:
         backup = path.with_name(path.name + ".pre-v9")
         assert backup.exists()
@@ -82,7 +84,7 @@ async def test_v8_database_migrates_to_v9_and_keeps_its_cards(tmp_path: Path, mo
     finally:
         database.close()
 
-    assert state["version"] == dbmod.LATEST_VERSION == 10
+    assert state["version"] == 10
     assert state["cards"] == [(1, "Game")]
     assert state["strict"] == {name: True for name in POLL_TABLES}
 

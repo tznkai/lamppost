@@ -10,10 +10,12 @@ from pathlib import Path
 
 import pytest
 
+from tests.dbutil import open_test_db
 from lamppost.store.db import Database
 
 # Copied from the schema after src/lamppost/store/migrations/0002_cards.sql. Adding a column means updating this on purpose.
 ALLOWED_COLUMNS: dict[str, set[str]] = {
+    "schema_versions": {"component", "version"},
     "cards": {"id", "title", "description", "channel_id", "message_id", "created_by", "approved_by",
               "created_at", "updated_at", "slug", "how_to_join", "first_time", "sort_order",
               "show_details", "state"},
@@ -71,7 +73,7 @@ ALLOWED_GROUP_COLUMNS: set[str] = set()
 
 @pytest.fixture
 async def db(tmp_path: Path) -> AsyncIterator[Database]:
-    database = Database.open(tmp_path / "panel.db")
+    database = open_test_db(tmp_path / "panel.db")
     try:
         yield database
     finally:

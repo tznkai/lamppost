@@ -12,6 +12,7 @@ from pathlib import Path
 import aiohttp
 import pytest
 
+from tests.dbutil import open_test_db
 from lamppost_fluxer import card_commands, text
 from lamppost_fluxer.cards import Address, ChannelLink
 from lamppost.store.db import Database
@@ -21,7 +22,7 @@ from tests.test_card_commands import NOT_VOICE, SENTINEL, World, build, make_mc,
 
 @pytest.fixture
 async def db(tmp_path: Path) -> AsyncIterator[Database]:
-    database = Database.open(tmp_path / "panel.db")
+    database = open_test_db(tmp_path / "panel.db")
     try:
         yield database
     finally:

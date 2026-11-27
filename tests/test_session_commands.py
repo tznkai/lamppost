@@ -19,11 +19,11 @@ import pytest
 
 from fluxer_client import events
 from fluxer_client.rest import FluxerREST
+from tests.dbutil import open_test_db
 from lamppost_fluxer import card_fields, cards, render, sessions, text
 from lamppost_fluxer.card_commands import CardLocks
 from lamppost_fluxer.cards import CardFieldError
 from lamppost_fluxer.config import Config
-from lamppost.store.db import Database
 from lamppost_fluxer.dm_backoff import DmBackoff
 from lamppost_fluxer.dm_router import DmRouter, NonAdminLimiter
 from lamppost.logs import FIELDS_ATTR
@@ -65,7 +65,7 @@ def fixed_clock() -> float:
 
 @pytest.fixture
 async def world(tmp_path: Path, aiohttp_server: Any) -> AsyncIterator[SimpleNamespace]:
-    database = Database.open(tmp_path / "session_commands.db")
+    database = open_test_db(tmp_path / "session_commands.db")
     state = FakeFluxerState(bot_user_id="1900")
     server = await aiohttp_server(make_rest_app(state))
     base = str(server.make_url("/")).rstrip("/")

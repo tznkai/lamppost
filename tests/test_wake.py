@@ -15,6 +15,7 @@ import aiohttp
 import pytest
 
 from fluxer_client.rest import FluxerREST
+from tests.dbutil import open_test_db
 from lamppost_fluxer import cards, notify, render, wake_requests
 from lamppost_fluxer.card_commands import CardLocks
 from lamppost_fluxer.cards import ManagerRef
@@ -74,7 +75,7 @@ def make_config() -> Config:
 
 @pytest.fixture
 async def db(tmp_path: Path) -> AsyncIterator[Database]:
-    database = Database.open(tmp_path / "panel.db")
+    database = open_test_db(tmp_path / "panel.db")
     try:
         yield database
     finally:

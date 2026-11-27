@@ -16,6 +16,7 @@ import pytest
 
 from fluxer_client.rest import FluxerREST
 from fluxer_client.roles import RoleCache
+from tests.dbutil import open_test_db
 from lamppost_fluxer import cards, follow_roles, subscriptions
 from lamppost_fluxer.cards import Card, FollowRole
 from lamppost_fluxer.config import Config
@@ -80,7 +81,7 @@ async def session():
 
 @pytest.fixture
 async def db(tmp_path: Path):
-    database = Database.open(tmp_path / "panel.db")
+    database = open_test_db(tmp_path / "panel.db")
     try:
         yield database
     finally:

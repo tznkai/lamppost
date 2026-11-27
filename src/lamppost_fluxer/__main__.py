@@ -23,6 +23,7 @@ from fluxer_client.roles import RoleCache
 from lamppost_fluxer.bot import Bot
 from lamppost_fluxer.card_commands import CardContext
 from lamppost_fluxer.config import Config, ConfigError
+from lamppost.app import open_database
 from lamppost.store.db import Database, DatabaseRefused
 from lamppost_fluxer.dm_backoff import DmBackoff
 from lamppost_fluxer.dm_router import DmRouter, NonAdminLimiter
@@ -226,7 +227,7 @@ def main(argv: list[str] | None = None, *, deprecated_entry: bool = False) -> in
     if deprecated_entry:
         log_event(log, "deprecated_entry_point", level=logging.WARNING)
     try:
-        db = Database.open(config.db_path)
+        db = open_database(config.db_path)
     except DatabaseRefused:
         return 3        # db.py already logged db_quarantined / db_quarantine_pending / db_schema_newer / db_unavailable
     except Exception:  # noqa: BLE001 - e.g. a failing migration or mkdir: redacted JSON log, never a raw traceback

@@ -15,6 +15,7 @@ import pytest
 
 from fluxer_client.events import MessageDelete
 from fluxer_client.rest import FluxerHTTPError, FluxerREST
+from tests.dbutil import open_test_db
 from lamppost_fluxer import cards
 from lamppost.store.db import Database
 from tests.fakes import FakeFluxerState, Override, Recorded, make_rest_app
@@ -46,7 +47,7 @@ class RecordingWake:
 
 @pytest.fixture
 async def db(tmp_path: Path) -> AsyncIterator[Database]:
-    database = Database.open(tmp_path / "panel.db")
+    database = open_test_db(tmp_path / "panel.db")
     try:
         yield database
     finally:

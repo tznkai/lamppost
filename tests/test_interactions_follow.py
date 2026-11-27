@@ -18,6 +18,7 @@ import pytest
 from fluxer_client import events
 from fluxer_client.rest import FluxerREST
 from fluxer_client.roles import RoleCache
+from tests.dbutil import open_test_db
 from lamppost_fluxer import cards, play_now, render, subscriptions, text
 from lamppost_fluxer.card_commands import CardLocks
 from lamppost_fluxer.config import Config
@@ -130,7 +131,7 @@ async def harness(tmp_path: Path, session, fake) -> AsyncIterator[Callable[..., 
 
     async def build(**env: str) -> Harness:
         rest = FluxerREST(session, api, TOKEN)
-        database = Database.open(tmp_path / f"panel{len(opened)}.db")
+        database = open_test_db(tmp_path / f"panel{len(opened)}.db")
         opened.append(database)
         await database.run(seed)
         config = Config.from_env({"FLUXER_TOKEN": TOKEN, "SESSION_TIME_ZONE": "UTC", "FLUXER_INSTANCE_URL": JUMP_URL,

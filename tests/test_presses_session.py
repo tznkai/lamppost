@@ -18,6 +18,7 @@ import pytest
 
 from fluxer_client import events
 from fluxer_client.rest import FluxerREST
+from tests.dbutil import open_test_db
 from lamppost_fluxer import cards, interaction_settings, rsvp, sessions
 from lamppost_fluxer.config import Config
 from lamppost.store.db import Database
@@ -76,7 +77,7 @@ async def fake(aiohttp_server: Any) -> tuple[FakeFluxerState, str]:
 @pytest.fixture
 async def world(tmp_path: Path, fake: tuple[FakeFluxerState, str]) -> AsyncIterator[World]:
     state, api = fake
-    database = Database.open(tmp_path / "presses_session.db")
+    database = open_test_db(tmp_path / "presses_session.db")
     try:
         card_id, session_id = await database.run(seed)
         async with aiohttp.ClientSession() as client:

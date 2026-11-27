@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.dbutil import open_test_db
 from lamppost_fluxer import cards, play_now, subscriptions
 from lamppost.store.db import Database
 from lamppost_fluxer.play_now import PlayNow
@@ -24,7 +25,7 @@ TTL = 3600
 
 @pytest.fixture
 async def db(tmp_path: Path) -> AsyncIterator[Database]:
-    database = Database.open(tmp_path / "panel.db")
+    database = open_test_db(tmp_path / "panel.db")
     try:
         yield database
     finally:

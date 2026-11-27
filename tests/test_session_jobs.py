@@ -21,6 +21,7 @@ import pytest
 
 from fluxer_client.roles import RoleCache
 from fluxer_client.rest import FluxerREST
+from tests.dbutil import open_test_db
 from lamppost_fluxer import cards, sessions, subscriptions, text
 from lamppost_fluxer.card_commands import CardLocks
 from lamppost_fluxer.cards import ManagerRef
@@ -94,7 +95,7 @@ def config_for() -> Config:
 
 @pytest.fixture
 async def world(tmp_path: Path, aiohttp_server: Any) -> AsyncIterator[World]:
-    database = Database.open(tmp_path / "session_jobs.db")
+    database = open_test_db(tmp_path / "session_jobs.db")
     state = FakeFluxerState(bot_user_id=BOT_ID)
     server = await aiohttp_server(make_rest_app(state))
     base = str(server.make_url("/")).rstrip("/")

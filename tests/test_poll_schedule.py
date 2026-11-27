@@ -19,6 +19,7 @@ import pytest
 from fluxer_client import events
 from fluxer_client.roles import RoleCache
 from fluxer_client.rest import FluxerREST, encode_emoji
+from tests.dbutil import open_test_db
 from lamppost_fluxer import cards, poll_members, polls, render, sessions, subscriptions, text
 from lamppost_fluxer.card_commands import CardLocks
 from lamppost_fluxer.config import Config
@@ -122,7 +123,7 @@ def _card(conn: Any) -> int:
 @pytest.fixture
 async def world(tmp_path: Path, aiohttp_server: Any, request: pytest.FixtureRequest) -> AsyncIterator[World]:
     """A test may pass `config_for` options with `@pytest.mark.parametrize("world", [{...}], indirect=True)`."""
-    database = Database.open(tmp_path / "poll_schedule.db")
+    database = open_test_db(tmp_path / "poll_schedule.db")
     state = FakeFluxerState(bot_user_id=BOT, next_message_id=9001)
     state.guilds.update({GUILD: {"id": GUILD}})
     state.channels.update({

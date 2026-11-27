@@ -25,6 +25,7 @@ from typing import Any
 import pytest
 from aiohttp import web
 
+from tests.dbutil import open_test_db
 import lamppost_fluxer.__main__ as panel_main
 from fluxer_client.gateway import FatalGatewayError
 from lamppost_fluxer import cards
@@ -199,7 +200,7 @@ def _stored_message_id(path: Path) -> str | None:
 
 async def test_a_live_card_is_posted_by_the_running_process_and_sigterm_exits_zero(aiohttp_server, tmp_path):
     db_path = tmp_path / "data" / "panel.db"
-    db = Database.open(db_path)
+    db = open_test_db(db_path)
     try:
         await db.run(_seed_live_card)
     finally:
@@ -259,7 +260,7 @@ def _seed_draft_card(conn: sqlite3.Connection) -> None:
 
 async def test_a_publish_by_direct_message_kicks_the_poller_before_the_poll_interval(aiohttp_server, tmp_path):
     db_path = tmp_path / "data" / "panel.db"
-    db = Database.open(db_path)
+    db = open_test_db(db_path)
     try:
         await db.run(_seed_draft_card)
     finally:
@@ -309,7 +310,7 @@ async def test_a_publish_by_direct_message_kicks_the_poller_before_the_poll_inte
 
 async def test_a_message_delete_in_the_running_process_reposts_the_card(aiohttp_server, tmp_path):
     db_path = tmp_path / "data" / "panel.db"
-    db = Database.open(db_path)
+    db = open_test_db(db_path)
     try:
         await db.run(_seed_live_card)
     finally:
@@ -515,7 +516,7 @@ def _seed_purge_rows(conn: sqlite3.Connection, now: int) -> None:
 
 async def test_purge_subcommand_defers_due_sessions_and_exits_zero(tmp_path):
     now = int(time.time())
-    db = Database.open(tmp_path / "panel.db")
+    db = open_test_db(tmp_path / "panel.db")
     try:
         await db.run(lambda conn: _seed_purge_rows(conn, now))
     finally:
@@ -541,7 +542,7 @@ async def test_purge_subcommand_defers_due_sessions_and_exits_zero(tmp_path):
 
 async def test_purge_subcommand_uses_the_configured_session_retention(tmp_path):
     now = int(time.time())
-    db = Database.open(tmp_path / "panel.db")
+    db = open_test_db(tmp_path / "panel.db")
     try:
         # closed two days ago: due under a one-day retention, kept under the seven-day default
         def seed(conn: sqlite3.Connection) -> None:
@@ -569,7 +570,7 @@ async def test_purge_subcommand_uses_the_configured_session_retention(tmp_path):
 
 
 def test_purge_once_exits_1_when_the_purge_fails(tmp_path):
-    db = Database.open(tmp_path / "panel.db")
+    db = open_test_db(tmp_path / "panel.db")
     # break a purge query without touching the panel's own connection. The play-now delete runs on every purge, even
     # with no due session (the subcommand defers sessions, so the RSVP query would not run).
     with contextlib.closing(sqlite3.connect(tmp_path / "panel.db")) as conn:
@@ -616,7 +617,7 @@ async def _in_process_panel(aiohttp_server, tmp_path: Path, gateway_script) -> t
     config = Config.from_env({"FLUXER_TOKEN": TOKEN, "SESSION_TIME_ZONE": "UTC", "FLUXER_API_URL": str(rest.make_url("/api")).rstrip("/"),
                               "FLUXER_GATEWAY_URL": gateway_url, "ADMIN_USER_IDS": ADMIN_DEFAULT,
                               "DATA_DIR": str(tmp_path)})
-    return config, Database.open(tmp_path / "panel.db")
+    return config, open_test_db(tmp_path / "panel.db")
 
 
 async def test_purge_task_is_cancelled_when_the_gateway_fails_fatally(aiohttp_server, tmp_path, monkeypatch):
@@ -1044,3 +1045,22 @@ async def test_read_only_db_exits_3_as_unavailable_and_is_untouched(tmp_path):
     assert "db_unavailable" in [e["event"] for e in json_lines(out)]
     assert TOKEN not in out + err
     assert "Traceback" not in err
+
+
+async def test_schema_versions_core_12_exits_3_and_leaves_file_unchanged(tmp_path, monkeypatch):
+    from tests.migration_util import open_at
+
+    db = tmp_path / "panel.db"
+    open_at(db, monkeypatch, core=11).close()
+    with contextlib.closing(sqlite3.connect(db)) as conn:
+        conn.execute("UPDATE schema_versions SET version = 12 WHERE component = 'core'")
+        conn.commit()
+    before = db.read_bytes()
+    mtime = db.stat().st_mtime_ns
+    code, out, err = await run_panel(child_env(tmp_path, DB_PATH=str(db)), tmp_path)
+
+    assert code == 3
+    assert db.read_bytes() == before
+    assert db.stat().st_mtime_ns == mtime
+    assert "db_schema_newer" in [e["event"] for e in json_lines(out)]
+    assert TOKEN not in out + err

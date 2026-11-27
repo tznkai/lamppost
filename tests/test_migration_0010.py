@@ -13,6 +13,8 @@ from typing import Any
 import pytest
 
 import lamppost.store.db as dbmod
+from tests.dbutil import open_test_db
+from tests.migration_util import open_at
 from lamppost_fluxer import cards, sessions
 from lamppost.store.db import Database, DatabaseRefused
 
@@ -22,7 +24,7 @@ HASH = "a" * 64
 
 @pytest.fixture
 async def db(tmp_path: Path) -> AsyncIterator[Database]:
-    database = Database.open(tmp_path / "panel.db")
+    database = open_test_db(tmp_path / "panel.db")
     try:
         yield database
     finally:
@@ -63,7 +65,7 @@ def _seed_v9(path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 def _migrate(path: Path, monkeypatch: pytest.MonkeyPatch) -> Database:
     _seed_v9(path, monkeypatch)
     monkeypatch.undo()
-    return Database.open(path)
+    return open_at(path, monkeypatch, core=10)
 
 
 # Migration 0010 from a v9 database -------------------------------------------------------------------
@@ -72,7 +74,7 @@ async def test_v9_database_becomes_v10_with_redirect_subscriptions_and_home_scop
                                                                                   monkeypatch: pytest.MonkeyPatch) -> None:
     path = tmp_path / "panel.db"
     real_migrations = dbmod.load_migrations()
-    assert [version for version, _ in real_migrations] == list(range(1, 11))
+    assert [version for version, _ in real_migrations] == list(range(1, len(real_migrations) + 1))
 
     database = _migrate(path, monkeypatch)
     try:
@@ -101,7 +103,7 @@ async def test_v9_database_becomes_v10_with_redirect_subscriptions_and_home_scop
     finally:
         database.close()
 
-    assert state["version"] == dbmod.LATEST_VERSION == 10
+    assert state["version"] == 10
     assert state["subs"] == [
         (1, 1, "4001", "3001", None, None, 0, "redirect", None),
         (2, 1, "4002", "3002", None, None, 1, "redirect", None),

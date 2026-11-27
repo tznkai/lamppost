@@ -22,10 +22,10 @@ import pytest
 from fluxer_client import events
 from fluxer_client.roles import RoleCache
 from fluxer_client.rest import FluxerREST
+from tests.dbutil import open_test_db
 from lamppost_fluxer import cards, mirrors, play_now, polls, sessions, subscriptions
 from lamppost_fluxer.card_commands import CardContext, CardLocks
 from lamppost_fluxer.config import Config
-from lamppost.store.db import Database
 from lamppost_fluxer.dm_backoff import DmBackoff
 from lamppost_fluxer.dm_router import DmRouter, NonAdminLimiter
 from lamppost_fluxer.games import BotIdentity, GamesGuild
@@ -108,7 +108,7 @@ def _member(state: FakeFluxerState, guild: str, user: str, role: str) -> None:
 
 @pytest.fixture
 async def scenario(tmp_path: Path, aiohttp_server: Any) -> AsyncIterator[Scenario]:
-    database = Database.open(tmp_path / "panel.db")
+    database = open_test_db(tmp_path / "panel.db")
     state = FakeFluxerState(bot_user_id=BOT_ID, next_message_id=9001)
     state.guilds[GUILD] = {"id": GUILD}
     state.guilds[OTHER] = {"id": OTHER}

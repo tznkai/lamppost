@@ -17,6 +17,7 @@ import aiohttp
 import pytest
 
 from fluxer_client.rest import FluxerREST
+from tests.dbutil import open_test_db
 from lamppost_fluxer import cards, polls, render, text
 from lamppost_fluxer.card_commands import CardLocks
 from lamppost_fluxer.config import Config
@@ -94,7 +95,7 @@ def jobs_for(world: World, config: Config) -> PollJobs:
 
 @pytest.fixture
 async def world(tmp_path: Path, aiohttp_server: Any) -> AsyncIterator[World]:
-    database = Database.open(tmp_path / "poll_jobs.db")
+    database = open_test_db(tmp_path / "poll_jobs.db")
     state = FakeFluxerState(bot_user_id=BOT, next_message_id=9001)
     state.messages[(CHANNEL, POLL_MSG)] = {"embeds": []}
     server = await aiohttp_server(make_rest_app(state))

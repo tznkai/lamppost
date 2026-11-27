@@ -19,6 +19,7 @@ import pytest
 
 from fluxer_client.rest import FluxerREST, ReactionUsersPage
 from fluxer_client.roles import RoleCache
+from tests.dbutil import open_test_db
 from lamppost_fluxer import cards, rsvp, sessions, text
 from lamppost_fluxer.card_commands import CardLocks
 from lamppost_fluxer.config import Config
@@ -82,7 +83,7 @@ async def world(tmp_path: Path, aiohttp_server: Any) -> AsyncIterator[World]:
     })
     server = await aiohttp_server(make_rest_app(state))
     base = str(server.make_url("/")).rstrip("/")
-    database = Database.open(tmp_path / "reconcile.db")
+    database = open_test_db(tmp_path / "reconcile.db")
     try:
         _, session_id = await database.run(seed)
         async with aiohttp.ClientSession() as client:

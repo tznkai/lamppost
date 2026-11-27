@@ -21,10 +21,10 @@ import pytest
 from fluxer_client import events
 from fluxer_client.roles import RoleCache
 from fluxer_client.rest import FluxerREST
+from tests.dbutil import open_test_db
 from lamppost_fluxer import board, cards, render, sessions, text
 from lamppost_fluxer.card_commands import CardLocks
 from lamppost_fluxer.config import Config
-from lamppost.store.db import Database
 from lamppost_fluxer.dm_backoff import DmBackoff
 from lamppost_fluxer.dm_router import DmRouter, NonAdminLimiter
 from lamppost_fluxer.games import BotIdentity, GamesGuild
@@ -74,7 +74,7 @@ class Scenario:
 
 @pytest.fixture
 async def scenario(tmp_path: Path, aiohttp_server: Any) -> AsyncIterator[Scenario]:
-    database = Database.open(tmp_path / "panel.db")
+    database = open_test_db(tmp_path / "panel.db")
     state = FakeFluxerState(bot_user_id=BOT_ID)
     state.channels[GAMES] = {"id": GAMES, "name": "games", "type": 0, "guild_id": GUILD}
     state.channels[PLAY_NOW] = {"id": PLAY_NOW, "name": "play-now", "type": 0, "guild_id": GUILD}

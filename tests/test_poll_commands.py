@@ -20,6 +20,7 @@ import pytest
 
 from fluxer_client import events
 from fluxer_client.rest import FluxerREST
+from tests.dbutil import open_test_db
 from lamppost_fluxer import cards, poll_letters, polls, text
 from lamppost_fluxer.card_commands import CardLocks
 from lamppost_fluxer.config import Config
@@ -132,7 +133,7 @@ async def build(tmp_path: Path, aiohttp_server: Any) -> AsyncIterator[Callable[[
             server = await aiohttp_server(make_rest_app(state))
             base = str(server.make_url("/")).rstrip("/")
             rest = FluxerREST(client, f"{base}/api", TOKEN)
-            database = Database.open(tmp_path / f"commands{len(opened)}.db")
+            database = open_test_db(tmp_path / f"commands{len(opened)}.db")
             opened.append(database)
             config = config_for()
             clock = Clock()

@@ -18,6 +18,7 @@ import pytest
 
 from fluxer_client import events
 from fluxer_client.rest import encode_emoji
+from tests.dbutil import open_test_db
 from lamppost_fluxer import cards, interaction_settings, polls, sessions, subscriptions, text
 from lamppost.store.db import Database
 from lamppost_fluxer.games import BotIdentity, GamesGuild
@@ -59,7 +60,7 @@ def sent(world: World, method: str) -> list[str]:
 
 @pytest.fixture
 async def db(tmp_path: Path) -> AsyncIterator[Database]:
-    database = Database.open(tmp_path / "panel.db")
+    database = open_test_db(tmp_path / "panel.db")
     try:
         yield database
     finally:

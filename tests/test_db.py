@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 
 import lamppost.store.db as dbmod
-from lamppost.store.db import Database, DatabaseRefused
+from lamppost.store.db import Database, DatabaseRefused, MigrationSet
 
 EXPECTED_TABLES = {
     "cards", "card_location", "card_seats", "card_voice", "card_text_channel", "card_address", "card_manager",
@@ -46,7 +46,7 @@ def test_migration_is_a_package_resource() -> None:
     assert "0001_init.sql" in {entry.name for entry in folder.iterdir()}
     assert "CREATE TABLE cards" in (folder / "0001_init.sql").read_text("utf-8")
     assert [version for version, _ in dbmod.load_migrations()] == list(range(1, len(dbmod.load_migrations()) + 1))
-    assert [version for version, _ in dbmod.load_migrations("lamppost.store")] == list(range(1, 11))
+    assert [version for version, _ in dbmod.load_migrations("lamppost.store")] == list(range(1, 12))
 
 
 def test_migrations_leave_transactions_and_version_to_the_runner() -> None:
@@ -564,3 +564,103 @@ async def test_checkpoint_truncates_the_wal(db: Database, tmp_path: Path) -> Non
     assert wal.stat().st_size > 0
     await db.checkpoint()
     assert wal.stat().st_size == 0
+
+
+# Per-component migration sets (schema_versions) ------------------------------------------------------
+
+TESTCOMP = MigrationSet("testcomp", "tests_migration_pkg")
+TESTCOMP_SQL = "CREATE TABLE t_x (a INTEGER) STRICT;"
+
+
+def _stub_testcomp(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The extra package is not a real resource, so its one migration is supplied here; the core is read as usual."""
+    real = dbmod.load_migrations
+
+    def fake(package: str = "lamppost.store", folder: str = "migrations") -> list[tuple[int, str]]:
+        if package == "tests_migration_pkg":
+            return [(1, TESTCOMP_SQL)]
+        return real(package, folder)
+
+    monkeypatch.setattr(dbmod, "load_migrations", fake)
+
+
+def _versions(path: Path) -> dict[str, int]:
+    with contextlib.closing(sqlite3.connect(path)) as c:
+        return dict(c.execute("SELECT component, version FROM schema_versions").fetchall())
+
+
+def test_migration_set_rejects_core_and_bad_names() -> None:
+    with pytest.raises(ValueError):
+        MigrationSet("core", "tests_migration_pkg")
+    with pytest.raises(ValueError):
+        MigrationSet("Bad-Name", "tests_migration_pkg")
+
+
+def test_v10_file_with_an_extra_set_gets_core_11_then_the_extra_set(tmp_path: Path,
+                                                                    monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.v10_fixture import seed_v10
+
+    path = tmp_path / "panel.db"
+    seed_v10(path, monkeypatch)
+    _stub_testcomp(monkeypatch)
+
+    Database.open(path, (TESTCOMP,)).close()
+
+    assert _versions(path) == {"core": 11, "testcomp": 1}
+    assert path.with_name("panel.db.pre-v11").exists()
+    assert list(tmp_path.glob("panel.db.pre-testcomp*")) == []
+    with contextlib.closing(sqlite3.connect(path)) as c:
+        assert "t_x" in _tables(c)
+
+
+def test_core_11_file_with_an_extra_set_gets_only_the_extra_set_and_its_own_backup(tmp_path: Path,
+                                                                                   monkeypatch: pytest.MonkeyPatch
+                                                                                   ) -> None:
+    from tests.migration_util import open_at
+
+    path = tmp_path / "panel.db"
+    open_at(path, monkeypatch, core=11).close()
+    _stub_testcomp(monkeypatch)
+
+    Database.open(path, (TESTCOMP,)).close()
+
+    assert _versions(path) == {"core": 11, "testcomp": 1}
+    assert path.with_name("panel.db.pre-testcomp-v1").exists()
+    assert list(tmp_path.glob("panel.db.pre-v*")) == []
+
+
+def test_component_unknown_to_this_build_is_refused_and_untouched(tmp_path: Path,
+                                                                  monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.migration_util import open_at
+
+    path = tmp_path / "panel.db"
+    open_at(path, monkeypatch, core=11).close()
+    _stub_testcomp(monkeypatch)
+    Database.open(path, (TESTCOMP,)).close()
+    before = (path.read_bytes(), path.stat().st_mtime_ns)
+
+    with pytest.raises(DatabaseRefused) as info:
+        Database.open(path)
+
+    assert info.value.reason == "schema_newer"
+    assert (path.read_bytes(), path.stat().st_mtime_ns) == before
+
+
+def test_extra_set_recorded_above_its_latest_is_refused_and_untouched(tmp_path: Path,
+                                                                      monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.migration_util import open_at
+
+    path = tmp_path / "panel.db"
+    open_at(path, monkeypatch, core=11).close()
+    _stub_testcomp(monkeypatch)
+    Database.open(path, (TESTCOMP,)).close()
+    with contextlib.closing(sqlite3.connect(path)) as c:
+        c.execute("UPDATE schema_versions SET version = 2 WHERE component = 'testcomp'")
+        c.commit()
+    before = (path.read_bytes(), path.stat().st_mtime_ns)
+
+    with pytest.raises(DatabaseRefused) as info:
+        Database.open(path, (TESTCOMP,))
+
+    assert info.value.reason == "schema_newer"
+    assert (path.read_bytes(), path.stat().st_mtime_ns) == before

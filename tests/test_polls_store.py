@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.dbutil import open_test_db
 from lamppost_fluxer import polls, subscriptions
 from lamppost.store.db import Database
 from lamppost_fluxer.polls import MAX_OPTIONS, TooManyOptions
@@ -17,7 +18,7 @@ from lamppost_fluxer.polls import MAX_OPTIONS, TooManyOptions
 
 @pytest.fixture
 async def db(tmp_path: Path) -> AsyncIterator[Database]:
-    database = Database.open(tmp_path / "panel.db")
+    database = open_test_db(tmp_path / "panel.db")
     try:
         yield database
     finally:
