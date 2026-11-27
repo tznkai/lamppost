@@ -26,7 +26,7 @@ from lamppost_fluxer.config import Config
 from lamppost_fluxer.db import Database
 from lamppost_fluxer.dm_backoff import DmBackoff
 from lamppost_fluxer.dm_router import DmRouter, NonAdminLimiter
-from lamppost_fluxer.logs import FIELDS_ATTR
+from lamppost.logs import FIELDS_ATTR
 from lamppost_fluxer.pacer import ChannelPacer
 from lamppost_fluxer.session_commands import SessionCommands
 from lamppost_fluxer.session_post import SessionPost

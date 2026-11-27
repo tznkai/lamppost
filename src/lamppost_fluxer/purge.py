@@ -16,8 +16,8 @@ from pathlib import Path
 
 from lamppost_fluxer import sessions
 from lamppost_fluxer.db import Database
-from lamppost_fluxer.fsutil import atomic_write
-from lamppost_fluxer.logs import log_event
+from lamppost.store.fsutil import atomic_write
+from lamppost.logs import log_event
 from lamppost_fluxer.sessions import Session
 
 log = logging.getLogger(__name__)

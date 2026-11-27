@@ -9,7 +9,7 @@ import os
 import tempfile
 from pathlib import Path
 
-from lamppost_fluxer.logs import log_event
+from lamppost.logs import log_event
 
 log = logging.getLogger(__name__)
 

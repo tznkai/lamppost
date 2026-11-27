@@ -13,8 +13,6 @@ from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from typing import TextIO
 
-from fluxer_client.ids import is_snowflake
-
 ID_KEYS = frozenset({"guild_id", "channel_id", "message_id", "user_id", "role_id"})
 OTHER_KEYS = frozenset({
     "event_type", "command", "status", "code", "count", "duration_ms", "card_id", "field", "kind", "reason",
@@ -24,13 +22,19 @@ OTHER_KEYS = frozenset({
 PINNED_LOGGERS = ("a2s", "mcstatus")
 _SAFE_TOKEN = re.compile(r"[A-Za-z0-9_.:-]{1,64}")   # str values of OTHER_KEYS must look like identifiers
 FIELDS_ATTR = "panel_fields"
+# Ids are opaque decimal strings, the form every adapter's ids take in logs (1-25 digits, fullmatch).
+_DECIMAL_ID = re.compile(r"[0-9]{1,25}")
+
+
+def _is_decimal_id(value: object) -> bool:
+    return isinstance(value, str) and _DECIMAL_ID.fullmatch(value) is not None
 
 
 def clean_fields(fields: Mapping[str, object]) -> dict[str, object]:
     kept: dict[str, object] = {}
     for key, value in fields.items():
         if key in ID_KEYS:
-            if is_snowflake(value):
+            if _is_decimal_id(value):
                 kept[key] = value
         elif key in OTHER_KEYS:
             if isinstance(value, bool) or (isinstance(value, (int, float)) and math.isfinite(value)):

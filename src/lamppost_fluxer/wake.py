@@ -21,7 +21,7 @@ from lamppost_fluxer.cards import Card
 from lamppost_fluxer.config import Config
 from lamppost_fluxer.db import Database
 from lamppost_fluxer.dm_backoff import DmBackoff
-from lamppost_fluxer.logs import log_event
+from lamppost.logs import log_event
 from lamppost_fluxer.resolver import CardStatus, StatusKind, status_label
 from lamppost_fluxer.sources import pterodactyl
 from lamppost_fluxer.sources.registry import Sources

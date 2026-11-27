@@ -22,7 +22,7 @@ from lamppost_fluxer.cards import Card
 from lamppost_fluxer.config import Config
 from lamppost_fluxer.db import Database
 from lamppost_fluxer.games_guard import GamesChannelRefused
-from lamppost_fluxer.logs import FIELDS_ATTR
+from lamppost.logs import FIELDS_ATTR
 from lamppost_fluxer.mirror_post import MirrorPost
 from lamppost_fluxer.subscriptions import Subscription
 from tests.fakes import FakeFluxerState, Override, make_rest_app

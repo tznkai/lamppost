@@ -22,7 +22,7 @@ from lamppost_fluxer.config import Config
 from lamppost_fluxer.db import Database
 from lamppost_fluxer.dm_backoff import DmBackoff
 from lamppost_fluxer.interactions import GamesChannelRefused
-from lamppost_fluxer.logs import FIELDS_ATTR
+from lamppost.logs import FIELDS_ATTR
 from lamppost_fluxer.pacer import ChannelPacer
 from lamppost_fluxer.session_post import SessionPost
 from tests.fakes import FakeFluxerState, Override, make_rest_app

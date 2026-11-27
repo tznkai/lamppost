@@ -24,7 +24,7 @@ from lamppost_fluxer import notify, polls, render, text
 from lamppost_fluxer.config import Config
 from lamppost_fluxer.db import Database
 from lamppost_fluxer.dm_backoff import DmBackoff
-from lamppost_fluxer.logs import log_event
+from lamppost.logs import log_event
 from lamppost_fluxer.poll_close import PollCloser
 from lamppost_fluxer.poll_post import poll_jump
 

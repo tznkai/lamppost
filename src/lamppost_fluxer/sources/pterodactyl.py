@@ -22,7 +22,7 @@ import aiohttp
 
 from lamppost_fluxer.cards import CardFieldError
 from lamppost_fluxer.config import Config
-from lamppost_fluxer.logs import log_event
+from lamppost.logs import log_event
 from lamppost_fluxer.sources.base import POWER_KINDS, PowerAction, PowerState, SourceError
 
 KIND = "pterodactyl"

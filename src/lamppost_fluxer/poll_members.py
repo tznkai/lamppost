@@ -11,7 +11,7 @@ from typing import Any
 
 from fluxer_client.ids import is_snowflake
 from fluxer_client.rest import FluxerREST
-from lamppost_fluxer.logs import log_event
+from lamppost.logs import log_event
 
 PAGE_SIZE = 1000
 MAX_PAGES = 50

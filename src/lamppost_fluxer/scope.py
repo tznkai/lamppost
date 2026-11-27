@@ -19,7 +19,7 @@ from fluxer_client.rest import FluxerREST
 from lamppost_fluxer import cards, subscriptions
 from lamppost_fluxer.cards import Card, FollowRole
 from lamppost_fluxer.config import Config
-from lamppost_fluxer.logs import log_event
+from lamppost.logs import log_event
 from lamppost_fluxer.presses import Surface
 from lamppost_fluxer.subscriptions import Subscription
 

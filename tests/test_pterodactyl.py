@@ -15,7 +15,7 @@ import pytest
 
 from lamppost_fluxer.cards import CardFieldError
 from lamppost_fluxer.config import Config
-from lamppost_fluxer.logs import setup_logging
+from lamppost.logs import setup_logging
 from lamppost_fluxer.sources import registry
 from lamppost_fluxer.sources.base import PowerAction, PowerState, SourceError
 from lamppost_fluxer.sources.pterodactyl import (

@@ -28,7 +28,7 @@ from lamppost_fluxer.dm_backoff import DmBackoff
 from lamppost_fluxer.dm_router import DmRouter, NonAdminLimiter
 from lamppost_fluxer.games import BotIdentity, GamesGuild
 from lamppost_fluxer.interactions import Interactions
-from lamppost_fluxer.logs import FIELDS_ATTR, JsonFormatter
+from lamppost.logs import FIELDS_ATTR, JsonFormatter
 from lamppost_fluxer.pacer import ChannelPacer
 from lamppost_fluxer.poll_close import PollCloser
 from lamppost_fluxer.poll_commands import PollCommands

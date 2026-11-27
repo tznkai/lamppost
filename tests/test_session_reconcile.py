@@ -25,7 +25,7 @@ from lamppost_fluxer.config import Config
 from lamppost_fluxer.db import Database
 from lamppost_fluxer.games import BotIdentity, GamesGuild
 from lamppost_fluxer.interactions import MAX_REACTOR_PAGES, Interactions
-from lamppost_fluxer.logs import FIELDS_ATTR
+from lamppost.logs import FIELDS_ATTR
 from lamppost_fluxer.pacer import ChannelPacer
 from lamppost_fluxer.poller import Poller
 from lamppost_fluxer.seeding import Seeder

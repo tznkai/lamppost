@@ -12,7 +12,7 @@ import pytest
 from fluxer_client.rest import FluxerREST
 from lamppost_fluxer import notify
 from lamppost_fluxer.config import Config
-from lamppost_fluxer.logs import FIELDS_ATTR
+from lamppost.logs import FIELDS_ATTR
 from tests.fakes import FakeFluxerState, Override, make_rest_app
 
 TOKEN = "SENTINEL-TOKEN-notify"

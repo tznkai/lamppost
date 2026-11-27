@@ -26,7 +26,7 @@ from lamppost_fluxer.config import Config
 from lamppost_fluxer.db import Database
 from lamppost_fluxer.dm_backoff import DmBackoff
 from lamppost_fluxer.games import BotIdentity
-from lamppost_fluxer.logs import FIELDS_ATTR, setup_logging
+from lamppost.logs import FIELDS_ATTR, setup_logging
 from lamppost_fluxer.poll_close import PollCloser
 from lamppost_fluxer.poll_post import PollPost
 from lamppost_fluxer.pacer import ChannelPacer

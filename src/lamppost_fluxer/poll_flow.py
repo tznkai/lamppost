@@ -30,7 +30,7 @@ from lamppost_fluxer.config import Config
 from lamppost_fluxer.db import Database
 from lamppost_fluxer.dm_backoff import DmBackoff
 from lamppost_fluxer.games import GamesGuild
-from lamppost_fluxer.logs import log_event
+from lamppost.logs import log_event
 from lamppost_fluxer.mirror_post import MirrorPost
 from lamppost_fluxer.poll_post import PollPost, mirror_payload, session_jump
 from lamppost_fluxer.presses import RUNOFF_EMOJI, SESSION_EMOJI, Press

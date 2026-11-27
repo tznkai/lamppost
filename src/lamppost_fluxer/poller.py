@@ -27,7 +27,7 @@ from lamppost_fluxer.card_commands import TEXT_CHANNEL_TYPE, VOICE_CHANNEL_TYPE,
 from lamppost_fluxer.config import Config
 from lamppost_fluxer.db import Database
 from lamppost_fluxer.games import GamesGuild
-from lamppost_fluxer.logs import log_event
+from lamppost.logs import log_event
 from lamppost_fluxer.resolver import CardStatus, next_action_text, resolve
 from lamppost_fluxer.seeding import Seeder, follow_for, has_play_now_target, has_session_channel, wanted_emoji
 from lamppost_fluxer.sources.base import HostManager, PowerAction, PowerState, ProbeFailed, ProbeResult

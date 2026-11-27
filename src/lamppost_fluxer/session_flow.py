@@ -30,7 +30,7 @@ from lamppost_fluxer.db import Database
 from lamppost_fluxer.dm_backoff import DmBackoff
 from lamppost_fluxer.dm_router import NonAdminLimiter
 from lamppost_fluxer.games import BotIdentity, GamesGuild
-from lamppost_fluxer.logs import log_event
+from lamppost.logs import log_event
 from lamppost_fluxer.pacer import ChannelPacer
 from lamppost_fluxer.presses import Press
 from lamppost_fluxer.session_post import SessionPost

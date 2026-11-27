@@ -22,7 +22,7 @@ from fluxer_client import events
 from fluxer_client.rest import FluxerHTTPError, FluxerREST, ReactionUsersPage
 from fluxer_client.roles import RoleCache
 from lamppost_fluxer import cards, play_now, render, scope, subscriptions, text
-from lamppost_fluxer.logs import FIELDS_ATTR
+from lamppost.logs import FIELDS_ATTR
 from lamppost_fluxer.card_commands import CardLocks
 from lamppost_fluxer.cards import ChannelLink, FollowRole
 from lamppost_fluxer.config import Config

@@ -20,7 +20,7 @@ from lamppost_fluxer.card_commands import CardLocks
 from lamppost_fluxer.cards import ManagerRef
 from lamppost_fluxer.config import Config
 from lamppost_fluxer.db import Database
-from lamppost_fluxer.logs import FIELDS_ATTR
+from lamppost.logs import FIELDS_ATTR
 from lamppost_fluxer.resolver import CardStatus, StatusKind
 from lamppost_fluxer.sources import pterodactyl
 from lamppost_fluxer.sources.registry import Sources

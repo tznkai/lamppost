@@ -23,7 +23,7 @@ from lamppost_fluxer.card_commands import CardContext
 from lamppost_fluxer.config import Config
 from lamppost_fluxer.db import Database
 from lamppost_fluxer.dm_router import NON_ADMIN_LIMIT, NON_ADMIN_WINDOW, DmRouter, NonAdminLimiter
-from lamppost_fluxer.logs import FIELDS_ATTR
+from lamppost.logs import FIELDS_ATTR
 from lamppost_fluxer.sources.registry import build_sources
 from tests.fakes import FakeFluxerState, make_rest_app
 

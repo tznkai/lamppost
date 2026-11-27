@@ -10,7 +10,7 @@ from io import StringIO
 
 import pytest
 
-from lamppost_fluxer.logs import TokenRedactionFilter, log_event, setup_logging, token_variants
+from lamppost.logs import TokenRedactionFilter, log_event, setup_logging, token_variants
 
 TOKEN = "SENTINEL-TOKEN-7f3a9c"
 PTERO = "SENTINEL-PTERO-KEY-91c2"
@@ -307,3 +307,13 @@ def test_warning_text_with_token_is_json_and_redacted(captured):
     assert record["level"] == "WARNING"
     assert "[REDACTED]" in record["event"]
     assert_no_token_forms(captured.getvalue(), TOKEN)
+
+
+def test_core_id_rule_matches_fluxer_snowflake_rule() -> None:
+    from fluxer_client.ids import is_snowflake
+
+    from lamppost.logs import _is_decimal_id
+
+    samples = ["1001", "", "1" * 25, "1" * 26, "12a", "1001\n", 1001, None]
+    for sample in samples:
+        assert _is_decimal_id(sample) == is_snowflake(sample), repr(sample)

@@ -32,7 +32,7 @@ from lamppost_fluxer.config import Config
 from lamppost_fluxer.db import Database
 from lamppost_fluxer.games import BotIdentity, GamesGuild
 from lamppost_fluxer.interactions import Interactions
-from lamppost_fluxer.logs import setup_logging
+from lamppost.logs import setup_logging
 from lamppost_fluxer.pacer import ChannelPacer
 from lamppost_fluxer.presses import FOLLOW_EMOJI, PLAY_NOW_EMOJI, WAKE_EMOJI, Presses
 from lamppost_fluxer.seeding import Seeder

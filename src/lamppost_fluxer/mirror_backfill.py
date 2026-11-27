@@ -15,7 +15,7 @@ from collections.abc import Sequence
 from lamppost_fluxer import cards, polls, sessions, subscriptions
 from lamppost_fluxer.config import Config
 from lamppost_fluxer.db import Database
-from lamppost_fluxer.logs import log_event
+from lamppost.logs import log_event
 from lamppost_fluxer.mirror_post import MirrorPost
 from lamppost_fluxer.poll_post import mirror_payload
 from lamppost_fluxer.session_post import SessionPost

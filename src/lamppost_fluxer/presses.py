@@ -30,7 +30,7 @@ from lamppost_fluxer.config import Config
 from lamppost_fluxer.db import Database
 from lamppost_fluxer.dm_backoff import DmBackoff
 from lamppost_fluxer.games import BotIdentity, GamesGuild
-from lamppost_fluxer.logs import log_event
+from lamppost.logs import log_event
 from lamppost_fluxer.pacer import ChannelPacer
 
 log = logging.getLogger(__name__)

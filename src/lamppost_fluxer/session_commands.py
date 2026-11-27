@@ -23,7 +23,7 @@ from lamppost_fluxer.card_commands import CardLocks, chunks
 from lamppost_fluxer.cards import Card, CardFieldError
 from lamppost_fluxer.config import Config
 from lamppost_fluxer.db import Database
-from lamppost_fluxer.logs import log_event
+from lamppost.logs import log_event
 from lamppost_fluxer.session_post import SessionPost
 from lamppost_fluxer.sessions import Session
 

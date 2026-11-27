@@ -23,7 +23,7 @@ from lamppost_fluxer import purge as purge_module
 from lamppost_fluxer.config import Config
 from lamppost_fluxer.db import Database
 from lamppost_fluxer.dm_backoff import DmBackoff
-from lamppost_fluxer.logs import FIELDS_ATTR
+from lamppost.logs import FIELDS_ATTR
 from lamppost_fluxer.pacer import ChannelPacer
 from lamppost_fluxer.purge import PurgeResult, purge, purge_loop, run_purge, write_status
 from lamppost_fluxer.session_post import SessionPost
@@ -334,7 +334,7 @@ async def test_failed_status_write_keeps_the_previous_file_and_never_raises(
     def failing_replace(src: object, dst: object) -> None:
         raise OSError("simulated disk failure")
 
-    monkeypatch.setattr("lamppost_fluxer.fsutil.os.replace", failing_replace)
+    monkeypatch.setattr("lamppost.store.fsutil.os.replace", failing_replace)
     caplog.set_level(logging.ERROR, logger="lamppost_fluxer.purge")
 
     result = await _run(db, status, NOW + 60)

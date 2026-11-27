@@ -20,7 +20,7 @@ from fluxer_client.roles import RoleCache
 from lamppost_fluxer import board, cards, interaction_settings, subscriptions
 from lamppost_fluxer.db import Database
 from lamppost_fluxer.games import BotIdentity, GamesGuild
-from lamppost_fluxer.logs import FIELDS_ATTR
+from lamppost.logs import FIELDS_ATTR
 from lamppost_fluxer.pacer import ChannelPacer
 from lamppost_fluxer.poller import Poller
 from lamppost_fluxer.presses import FOLLOW_EMOJI, PLAY_NOW_EMOJI, POLL_EMOJI, SESSION_EMOJI, WAKE_EMOJI

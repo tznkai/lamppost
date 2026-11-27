@@ -11,7 +11,7 @@ from io import StringIO
 
 import pytest
 
-from lamppost_fluxer.logs import setup_logging
+from lamppost.logs import setup_logging
 from lamppost_fluxer.sources.a2s import A2SProbe
 from lamppost_fluxer.sources.base import PlayerCounts, ProbeDetails, ProbeFailed, ProbeResult
 from lamppost_fluxer.sources.minecraft import BedrockProbe

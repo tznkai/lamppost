@@ -22,8 +22,10 @@ user-facing description, the purge status file format and the "Exit 3" recovery 
   `roles.py`.
 - `src/fluxer_panel/`: the deprecated entry point, `__init__.py` and `__main__.py` only. `tests/test_repo_hygiene.py`
   enforces that it holds nothing else.
+- `src/lamppost/`: the chat-neutral core. `logs.py` (JSON logging and redaction) and `store/fsutil.py` (atomic file
+  writes).
 - `src/lamppost_fluxer/`: `__main__.py` (`run|purge` entry point), `config.py`, `db.py` (single SQLite connection),
-  `migrations/` (numbered SQL, see Database), `purge.py`, `admin.py`, `bot.py`, `logs.py`, `fsutil.py`. Sessions:
+  `migrations/` (numbered SQL, see Database), `purge.py`, `admin.py`, `bot.py`. Sessions:
   `scope.py` (the scope a press or a row belongs to: home, or one local/both subscription; `resolve_scope` reads the
   mode again inside the caller's transaction), `scope_cleanup.py` (ends a scope and deletes its mirrors and rows, for a
   mode change away from local/both and for unsubscribe), `sessions.py` (the session, presence and RSVP store), `rsvp.py`

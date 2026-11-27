@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from fluxer_client.ids import is_snowflake
 from fluxer_client.rest import FluxerREST
 from lamppost_fluxer.config import Config
-from lamppost_fluxer.logs import log_event
+from lamppost.logs import log_event
 
 log = logging.getLogger(__name__)
 

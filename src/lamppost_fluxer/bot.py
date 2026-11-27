@@ -16,7 +16,7 @@ from lamppost_fluxer.card_commands import CardContext
 from lamppost_fluxer.config import Config
 from lamppost_fluxer.dm_router import DmRouter
 from lamppost_fluxer.games import BotIdentity
-from lamppost_fluxer.logs import log_event
+from lamppost.logs import log_event
 from lamppost_fluxer.presses import Presses
 
 log = logging.getLogger(__name__)

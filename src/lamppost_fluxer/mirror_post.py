@@ -18,7 +18,7 @@ from lamppost_fluxer.cards import Card
 from lamppost_fluxer.config import Config
 from lamppost_fluxer.db import Database
 from lamppost_fluxer.games_guard import GamesChannelRefused
-from lamppost_fluxer.logs import log_event
+from lamppost.logs import log_event
 from lamppost_fluxer.subscriptions import Subscription
 
 log = logging.getLogger(__name__)

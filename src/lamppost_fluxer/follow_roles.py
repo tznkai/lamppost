@@ -27,7 +27,7 @@ from lamppost_fluxer.cards import Card, FollowRole
 from lamppost_fluxer.config import Config
 from lamppost_fluxer.db import Database
 from lamppost_fluxer.games import BotIdentity
-from lamppost_fluxer.logs import log_event
+from lamppost.logs import log_event
 
 log = logging.getLogger(__name__)
 

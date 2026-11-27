@@ -16,8 +16,8 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from lamppost_fluxer.fsutil import fsync_dir, next_free_path, quarantine_target
-from lamppost_fluxer.logs import log_event
+from lamppost.store.fsutil import fsync_dir, next_free_path, quarantine_target
+from lamppost.logs import log_event
 
 log = logging.getLogger(__name__)
 _MIGRATION = re.compile(r"(\d{4})_[a-z0-9_]+\.sql")

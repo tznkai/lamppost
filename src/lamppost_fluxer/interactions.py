@@ -30,7 +30,7 @@ from lamppost_fluxer.dm_backoff import DmBackoff
 from lamppost_fluxer.follow_roles import Toggle
 from lamppost_fluxer.games import BotIdentity, GamesGuild
 from lamppost_fluxer.games_guard import GamesChannelRefused
-from lamppost_fluxer.logs import log_event
+from lamppost.logs import log_event
 from lamppost_fluxer.mirror_post import MirrorPost
 from lamppost_fluxer.pacer import ChannelPacer
 from lamppost_fluxer.presses import PLAY_NOW_EMOJI, WAKE_EMOJI, Action, Press, Surface

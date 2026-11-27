@@ -30,7 +30,7 @@ from lamppost_fluxer.dm_backoff import DmBackoff
 from lamppost_fluxer.dm_router import NonAdminLimiter
 from lamppost_fluxer.games import BotIdentity, GamesGuild
 from lamppost_fluxer.interactions import Interactions
-from lamppost_fluxer.logs import FIELDS_ATTR
+from lamppost.logs import FIELDS_ATTR
 from lamppost_fluxer.pacer import ChannelPacer
 from lamppost_fluxer.presses import SESSION_EMOJI, Action, Press, Presses, Surface
 from lamppost_fluxer.seeding import Seeder
