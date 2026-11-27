@@ -57,7 +57,7 @@ Migrations: core migrations live in `src/lamppost/store/migrations/`. From core 
   (every REST call on a poll message and a ballot DM, with debounced edits), `poll_flow.py` (🗳️ starts a poll, 📅 and 🔁
   on a closed poll, ballot replies, runoffs), `poll_close.py` (the one close path), `poll_commands.py` (`!poll`) and
   `poll_jobs.py` (the due closes and the halfway reminders). Cards: `card_fields.py`
-  (field validators), `card_commands.py` (`!card` subcommands), `domain/resolver.py` (status from manager and probe results; the core decides the kind), `status_text.py` (the status line and next-action wording),
+  (the Fluxer field checks; the chat-neutral validators are `domain/card_fields.py`), `card_commands.py` (`!card` subcommands), `domain/resolver.py` (status from manager and probe results; the core decides the kind), `status_text.py` (the status line and next-action wording),
   `render.py` (embed, outside text and the summary board's payload), `text.py` (user-facing strings), `poller.py` (the
   single card poller, which also keeps the board and each card's subscription copies). The summary board's single-row
   store is `domain/board.py`. Card subscriptions (copies of a card in other text channels) are stored by `domain/subscriptions.py`.
