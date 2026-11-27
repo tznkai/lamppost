@@ -184,7 +184,7 @@ channel ID.
 
 - `<t:...:R>` and the full `<t:...:f>` form render as local times on web and mobile, in message content and in
   embed fields. R renders as relative time.
-- Decision: `resolver.USE_TIMESTAMP_MARKUP = True`. The plain-text branch is kept and tested.
+- Decision: `status_text.USE_TIMESTAMP_MARKUP = True`. The plain-text branch is kept and tested.
 
 ### Channel links
 
