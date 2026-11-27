@@ -19,7 +19,6 @@ import aiohttp
 
 from fluxer_client.rest import FluxerHTTPError, FluxerREST
 from lamppost.domain import cards, subscriptions
-from lamppost.jobs.server_tick import Evaluation
 from lamppost.logs import log_event
 from lamppost.ports import ActorRef, Delivery, Notice, PlaceRef, RoleRef, ShowOutcome, SurfaceRef
 from lamppost.store.db import Database
@@ -68,7 +67,8 @@ class FluxerChat:
         self._clock = clock
         self._kick = kick
         # Each card's surfaces posted in the current publish. Filled under the card's lock, and flushed by `after_publish`
-        # once the lock is released, so seeding never holds it.
+        # once the lock is released, so seeding never holds it. A publish cancelled before its `after_publish` leaves its
+        # jobs here; the next `after_publish` for that card seeds them with its own.
         self._to_seed: dict[int, list[_Seed]] = {}
         self._names_checked: dict[int, float] = {}
         self._deleted: OrderedDict[tuple[str, str], None] = OrderedDict()
@@ -85,10 +85,6 @@ class FluxerChat:
     def due(self) -> float | None:
         """When the board's debounced re-post is due, or None. `Poller` shortens its wait to reach it."""
         return self.repost_due
-
-    @property
-    def pending_seeds(self) -> dict[int, list[_Seed]]:
-        return self._to_seed
 
     @property
     def deleted(self) -> OrderedDict[tuple[str, str], None]:
@@ -123,10 +119,6 @@ class FluxerChat:
             return
         for channel_id, message_id, kind, guild_id in jobs:
             await self.seed_surface(fresh, channel_id, message_id, kind, guild_id)
-
-    def drop_seeds(self, card_id: int) -> None:
-        """Forgets the seed jobs of a publish that was cancelled, so a later publish seeds nothing stale."""
-        self._to_seed.pop(card_id, None)
 
     async def update(self, surface: SurfaceRef, view: Any) -> ShowOutcome:
         if isinstance(view, Board):
@@ -166,21 +158,6 @@ class FluxerChat:
 
     async def announce(self, place: PlaceRef, notice: Notice) -> Delivery:
         raise NotImplementedError("announce is not used by the server tick yet")
-
-    async def render_evaluation(self, evaluation: Evaluation
-                                ) -> tuple[dict[str, Any] | None, dict[str, Any] | None, dict[int, dict[str, Any]]]:
-        """The embeds one evaluation would send: the home card, the far rendering of it, and each scope's embed. Used
-        where a caller wants the rendering itself; the publish renders the same views under the lock."""
-        if evaluation.card_view is None:
-            return None, None, {}
-        embed = await self._render_for(evaluation.card_view, scope=None, jump=True)
-        far = await self._render_for(evaluation.card_view, scope=None, jump=False)
-        scope_embeds: dict[int, dict[str, Any]] = {}
-        for sub_id, view in evaluation.scopes.items():
-            sub = await self._db.run(lambda c, sub_id=sub_id: subscriptions.get_by_id(c, sub_id))
-            if sub is not None:
-                scope_embeds[sub_id] = await self._render_for(view, scope=sub, jump=True)
-        return embed, far, scope_embeds
 
     async def seed_surface(self, card: cards.Card, channel_id: str, message_id: str, kind: str,
                            guild_id: str | None, message: dict[str, Any] | None = None) -> None:

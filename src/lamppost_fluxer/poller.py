@@ -16,7 +16,6 @@ import asyncio
 import logging
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from fluxer_client.events import MessageDelete
@@ -26,7 +25,7 @@ from lamppost.domain.locks import CardLocks
 from lamppost.domain.policy import Admins
 from lamppost.domain.resolver import CardStatus
 from lamppost.jobs.loop import next_wait, run_ticks
-from lamppost.jobs.server_tick import Evaluation, ServerTick, TickSettings
+from lamppost.jobs.server_tick import ServerTick, TickSettings
 from lamppost.logs import log_event
 from lamppost.ports import ActorRef
 from lamppost.store.db import Database
@@ -50,16 +49,6 @@ log = logging.getLogger(__name__)
 def _log_tick_failed(exc: Exception) -> None:
     # nothing watches the poller task: a failed tick is logged by name and the loop goes on
     log_event(log, "poller_tick_failed", level=logging.ERROR, reason=type(exc).__name__)
-
-
-@dataclass(frozen=True)
-class _Evaluated:
-    """One card's evaluation, with the embeds it would send: the home card, its far rendering (no next-session link)
-    and each local or both copy's own embed, by subscription id."""
-    evaluation: Evaluation
-    embed: dict[str, Any] | None
-    far_embed: dict[str, Any] | None
-    scope_embeds: dict[int, dict[str, Any]]
 
 
 class Poller:
@@ -88,11 +77,6 @@ class Poller:
                                   schedule_refresh_seconds=config.schedule_refresh_seconds),
             admins=Admins(frozenset(ActorRef("fluxer", user_id) for user_id in config.admin_user_ids)),
             next_sessions=_core_next_sessions, board_enabled=config.games_channel_id is not None)
-
-    @property
-    def _to_seed(self) -> dict[int, list[Any]]:
-        """Each card's queued reaction seeds: empty between publishes, and a publish that is cancelled leaves none."""
-        return self._chat.pending_seeds
 
     @property
     def _deleted(self) -> Any:
@@ -276,21 +260,6 @@ class Poller:
             await self._poll_jobs.run()
         except Exception as exc:  # noqa: BLE001 - logged; the run loop goes on
             log_event(log, "poll_job_failed", level=logging.ERROR, kind="run", reason=type(exc).__name__)
-
-    async def _evaluate(self, card: cards.Card) -> _Evaluated:
-        """One card's evaluation with its embeds. The tick does not call this; it is the test entry point for a card's
-        rendering before a publish."""
-        evaluation = await self._server_tick.evaluate(card, self._requested)
-        embed, far_embed, scope_embeds = await self._chat.render_evaluation(evaluation)
-        return _Evaluated(evaluation, embed, far_embed, scope_embeds)
-
-    async def _publish(self, card_id: int, evaluated: _Evaluated) -> None:
-        """Publishes one evaluation under the card's lock. A cancelled publish drops the seed jobs it queued."""
-        try:
-            await self._server_tick.publish(evaluated.evaluation)
-        except asyncio.CancelledError:
-            self._chat.drop_seeds(card_id)
-            raise
 
     async def _delete_old_board(self, channel_id: str, message_id: str) -> bool:
         """Deletes a replaced board message. The chat owns the delete; this name is the tests' entry point."""
