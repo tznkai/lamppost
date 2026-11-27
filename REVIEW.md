@@ -218,8 +218,8 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 
 ## Probe details
 
-- `src/lamppost_fluxer/sources/base.py:93` `def sanitize_detail(` — strips Minecraft colour codes and control characters, collapses whitespace and caps the result, so a detail is printable and short before a card shows it.
-- `src/lamppost_fluxer/sources/base.py:89` `DETAIL_MAX = 48` — the length cap that `sanitize_detail` applies.
+- `src/lamppost_fluxer/sources/base.py:30` `def sanitize_detail(` — strips Minecraft colour codes and control characters, collapses whitespace and caps the result, so a detail is printable and short before a card shows it.
+- `src/lamppost_fluxer/sources/base.py:26` `DETAIL_MAX = 48` — the length cap that `sanitize_detail` applies.
 - `src/lamppost_fluxer/sources/_probe_util.py:30` `len(value) > RAW_MAX` — a string longer than `RAW_MAX` before sanitising is an oversized reply. It becomes `malformed`, and it is not truncated.
 - `src/lamppost_fluxer/sources/minecraft.py:23` `async_status(tries=1)` — the Bedrock probe makes one request, so a silent server costs one request.
 - `src/lamppost_fluxer/sources/minecraft.py:43` `async_status(tries=1)` — the same single request for the Java probe.
@@ -232,8 +232,8 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 - `src/lamppost_fluxer/sources/registry.py:29` `MANAGER_PLUGINS: dict` — the host-manager kinds, each with its factory and the ref it expects. Adding a kind is one line here.
 - `src/lamppost_fluxer/sources/registry.py:32` `PROBES: dict[str, Probe]` — the probe kinds, each mapped to one fixed instance.
 - `src/lamppost_fluxer/sources/registry.py:49` `if manager is not None:` — a factory that returns None (the manager is not configured) registers nothing, so the plugin is unreachable.
-- `src/lamppost_fluxer/sources/base.py:65` `class HostManager(Protocol):` — the host-manager contract. `validate_ref` raises only `CardFieldError`, and `power_state` never raises.
-- `src/lamppost_fluxer/sources/base.py:81` `class Probe(Protocol):` — the probe contract. A probe returns a result or `ProbeFailed` and never raises.
+- `src/lamppost/ports.py:119` `class HostManager(Protocol):` — the host-manager contract. `validate_ref` raises only `CardFieldError`, and `power_state` never raises.
+- `src/lamppost/ports.py:135` `class Probe(Protocol):` — the probe contract. A probe returns a result or `ProbeFailed` and never raises.
 - `src/lamppost_fluxer/sources/_probe_util.py:35` `async def _guard(` — every probe runs under this guard, which maps each failure to a fixed reason.
 - `src/lamppost_fluxer/sources/_probe_util.py:48` `never let a library message escape` — the catch-all. A library's error text is never returned.
 
@@ -271,12 +271,12 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 ## Card commands
 
 - `src/lamppost_fluxer/admin.py:65` `if head == "card":` — the `!card` branch runs only after `authorize` has passed, so card commands share the DM-only, admin-only check.
-- `src/lamppost_fluxer/cards.py:42` `super().__init__(f"{field}: {rule}")` — `CardFieldError` carries a field name and a rule key. The submitted value is never in the message.
+- `src/lamppost/ports.py:64` `super().__init__(f"{field}: {rule}")` — `CardFieldError` carries a field name and a rule key. The submitted value is never in the message.
 - `src/lamppost_fluxer/card_fields.py:66` `def suffix(field: str, value: str) -> str:` — the suffix validator. Suffixes are card text and will come from members later, so they are untrusted: composed to NFC, trimmed of spaces only (a newline is refused, not trimmed), runs of spaces collapsed, then 1 to 20 characters. A refusal names the field and the rule, never the value.
 - `src/lamppost_fluxer/card_fields.py:82` `def _suffix_char(` — the allowlist: Unicode letters, decimal digits and `SUFFIX_MARKS` (space and - + . '). Everything else is refused, parentheses, backticks, markdown, `@`, `<`, `#`, controls, format characters, bidi controls and emoji included, and so are the Hangul filler letters (`_BLANK_LETTERS`), which render blank.
 - `src/lamppost/store/migrations/0007_card_slots.sql:19` `suffix NOT GLOB` — the schema's second layer for suffixes, on all three slot tables: length 1-20, trimmed, no double space, and no ASCII control or punctuation other than - + . '.
 - `src/lamppost_fluxer/card_commands.py:246` `raise CardFieldError(field_name, "no_slot")` — a suffix is refused on an empty slot. The store's `set_suffix` writes only to a slot that still has a value, so a clear that lands first leaves no suffix behind.
-- `src/lamppost_fluxer/cards.py:403` `table = SLOT_KIND_TABLES[kind]` — the suffix write's table name comes from a fixed map, never from input. An unknown kind raises before any SQL.
+- `src/lamppost_fluxer/cards.py:396` `table = SLOT_KIND_TABLES[kind]` — the suffix write's table name comes from a fixed map, never from input. An unknown kind raises before any SQL.
 - `src/lamppost_fluxer/card_fields.py:39` `RENAMED_FIELDS = {"text_channel1": "text_channel"}` — the old field name is refused with a reply naming the new one. It is never read as an alias.
 - `src/lamppost_fluxer/card_commands.py:356` `exc.status in (403, 404)` — a 403 or a 404 from `get_guild` means the bot is not in that community. Both get the same "unverified" reply.
 - `src/lamppost_fluxer/card_commands.py:369` `if channel.get("type") != channel_type:` — the channel must be the type its slot takes: a voice channel for the voice slot, a text channel for a text slot.

@@ -13,6 +13,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
+from lamppost.ports import CardFieldError as CardFieldError
+
 SHOW_ITEMS = ("map", "version", "game_mode")      # canonical order
 CARD_STATES = ("draft", "live", "archived")
 
@@ -33,15 +35,6 @@ SLOT_NUMBERS = (1, 2, 3)
 
 # Base columns that update_fields may write. Anything else is a programming error.
 UPDATABLE = frozenset({"title", "description", "how_to_join", "first_time", "sort_order", "show_details"})
-
-
-class CardFieldError(ValueError):
-    """A field value is invalid. Carries the field and a rule key; never the value."""
-
-    def __init__(self, field: str, rule: str) -> None:
-        super().__init__(f"{field}: {rule}")
-        self.field = field
-        self.rule = rule
 
 
 @dataclass(frozen=True)
