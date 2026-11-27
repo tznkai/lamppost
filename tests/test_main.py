@@ -497,12 +497,12 @@ def _seed_purge_rows(conn: sqlite3.Connection, now: int) -> None:
     card = conn.execute("INSERT INTO cards (title, created_by, created_at, updated_at) "
                         "VALUES ('Game', '1001', ?, ?)", (now, now)).lastrowid
     expired = conn.execute(
-        "INSERT INTO sessions (card_id, guild_id, channel_id, message_id, starts_at, ends_at, proposer_id, created_at, "
-        "state, closed_at) VALUES (?, '3001', '3002', '3003', ?, ?, '1001', ?, 'ended', ?)",
+        "INSERT INTO sessions (card_id, guild_id, channel_id, starts_at, ends_at, proposer_id, created_at, "
+        "state, closed_at) VALUES (?, '3001', '3002', ?, ?, '1001', ?, 'ended', ?)",
         (card, now - 9 * DAY, now - 8 * DAY, now - 9 * DAY, now - 8 * DAY)).lastrowid
     kept = conn.execute(
-        "INSERT INTO sessions (card_id, guild_id, channel_id, message_id, starts_at, ends_at, proposer_id, created_at) "
-        "VALUES (?, '3001', '3002', '3004', ?, ?, '1001', ?)", (card, now, now + DAY, now)).lastrowid
+        "INSERT INTO sessions (card_id, guild_id, channel_id, starts_at, ends_at, proposer_id, created_at) "
+        "VALUES (?, '3001', '3002', ?, ?, '1001', ?)", (card, now, now + DAY, now)).lastrowid
     for session_id in (expired, kept):
         conn.execute("INSERT INTO rsvps (session_id, user_id, choice, responded_at) VALUES (?, '5000', 'going', ?)",
                      (session_id, now))
@@ -550,8 +550,8 @@ async def test_purge_subcommand_uses_the_configured_session_retention(tmp_path):
             card = conn.execute("INSERT INTO cards (title, created_by, created_at, updated_at) "
                                 "VALUES ('Game', '1001', ?, ?)", (now, now)).lastrowid
             conn.execute(
-                "INSERT INTO sessions (card_id, guild_id, channel_id, message_id, starts_at, ends_at, proposer_id, "
-                "created_at, state, closed_at) VALUES (?, '3001', '3002', '3003', ?, ?, '1001', ?, 'ended', ?)",
+                "INSERT INTO sessions (card_id, guild_id, channel_id, starts_at, ends_at, proposer_id, "
+                "created_at, state, closed_at) VALUES (?, '3001', '3002', ?, ?, '1001', ?, 'ended', ?)",
                 (card, now - 3 * DAY, now - 2 * DAY - 3600, now - 3 * DAY, now - 2 * DAY))
 
         await db.run(seed)
@@ -1048,13 +1048,13 @@ async def test_read_only_db_exits_3_as_unavailable_and_is_untouched(tmp_path):
     assert "Traceback" not in err
 
 
-async def test_schema_versions_core_13_exits_3_and_leaves_file_unchanged(tmp_path, monkeypatch):
+async def test_schema_versions_core_14_exits_3_and_leaves_file_unchanged(tmp_path, monkeypatch):
     from tests.migration_util import open_at
 
     db = tmp_path / "panel.db"
     open_at(db, monkeypatch, core=11).close()
     with contextlib.closing(sqlite3.connect(db)) as conn:
-        conn.execute("UPDATE schema_versions SET version = 13 WHERE component = 'core'")
+        conn.execute("UPDATE schema_versions SET version = 14 WHERE component = 'core'")
         conn.commit()
     before = db.read_bytes()
     mtime = db.stat().st_mtime_ns

@@ -30,6 +30,7 @@ from tests import fluxer_seed
 from tests.dbutil import open_test_db
 from lamppost_fluxer import admin, mirrors, play_now, polls, render, text, wake_requests
 from lamppost.domain import sessions
+from tests.session_util import shown_session
 from lamppost.domain import cards, subscriptions
 from lamppost_fluxer.bot import Bot
 from lamppost_fluxer.chat import FluxerChat
@@ -2034,7 +2035,7 @@ def wired_session_jobs(world: World, poller: Poller) -> SessionJobs:
 
 async def add_upcoming_session(db: Database, card_id: int, *, starts_at: int, ends_at: int) -> int:
     def tx(conn: Any) -> int:
-        return sessions.add(conn, card_id=card_id, guild_id=GUILD, channel_id=SESSION_CHANNEL, message_id="5501",
+        return shown_session(conn, card_id=card_id, guild_id=GUILD, channel_id=SESSION_CHANNEL, message_id="5501",
                             starts_at=starts_at, ends_at=ends_at, proposer_id=AUTHOR, now=0)
 
     return await db.run(tx)
@@ -2309,7 +2310,7 @@ async def subscribe_in(db: Database, card_id: int, channel: str, guild: str) -> 
 
 async def add_session_with_next_line(db: Database, card_id: int, *, going_extra: list[str] = ()) -> int:
     def tx(conn: Any) -> int:
-        session_id = sessions.add(conn, card_id=card_id, guild_id=GUILD, channel_id=SESSION_CHANNEL_NEXT,
+        session_id = shown_session(conn, card_id=card_id, guild_id=GUILD, channel_id=SESSION_CHANNEL_NEXT,
                                   message_id=SESSION_MESSAGE, starts_at=5000, ends_at=8000, proposer_id=AUTHOR, now=0)
         session = sessions.get(conn, session_id)
         assert session is not None
@@ -2501,7 +2502,7 @@ LOCAL_LINK = f"[Open](https://fluxer.invalid/channels/{FAR_GUILD}/{LOCAL_SESSION
 
 async def add_local_session(db: Database, card_id: int, sub_id: int, *, starts_at: int = 6000) -> int:
     def tx(conn: Any) -> int:
-        return sessions.add(conn, card_id=card_id, guild_id=FAR_GUILD, channel_id=LOCAL_SESSION_CHANNEL,
+        return shown_session(conn, card_id=card_id, guild_id=FAR_GUILD, channel_id=LOCAL_SESSION_CHANNEL,
                             message_id=LOCAL_SESSION_MESSAGE, starts_at=starts_at, ends_at=starts_at + 3000,
                             proposer_id=AUTHOR, now=0, scope_sub_id=sub_id)
 

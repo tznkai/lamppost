@@ -27,7 +27,7 @@ WHEN = {"name": "When", "value": f"<t:{STARTS}:F> · <t:{STARTS}:R>", "inline": 
 
 def session(**overrides: Any) -> Session:
     base: dict[str, Any] = {
-        "id": 42, "card_id": 1, "guild_id": GUILD, "channel_id": CHANNEL, "message_id": "5001",
+        "id": 42, "card_id": 1, "guild_id": GUILD, "channel_id": CHANNEL,
         "starts_at": STARTS, "ends_at": STARTS + 3600, "proposer_id": "1002", "location_text": None,
         "seats": None, "recurrence": None, "series_id": 42, "next_posted": False, "state": "upcoming",
         "closed_at": None, "moved": False, "headsup_sent": False, "created_at": 1,

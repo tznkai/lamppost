@@ -22,6 +22,7 @@ from fluxer_client.rest import FluxerREST
 from tests.dbutil import open_test_db
 from lamppost_fluxer import card_fields, render, text
 from lamppost.domain import sessions
+from tests.session_util import shown_session
 from lamppost.domain import cards
 from lamppost.domain.locks import CardLocks
 from lamppost.domain.cards import CardFieldError
@@ -99,7 +100,7 @@ def seed_card(conn: Any, *, slug: str = "mc", title: str = "Lobby") -> int:
 
 def seed_session(conn: Any, card_id: int, *, message: str = MSG, seats: int | None = None, starts: int = STARTS,
                  proposer_cap: bool = True) -> int:
-    return sessions.add(conn, card_id=card_id, guild_id=GUILD, channel_id=CHANNEL, message_id=message,
+    return shown_session(conn, card_id=card_id, guild_id=GUILD, channel_id=CHANNEL, message_id=message,
                         starts_at=starts, ends_at=starts + 3600, proposer_id=PROPOSER, now=1, location_text="Hall B",
                         seats=seats, proposer_cap=proposer_cap)
 

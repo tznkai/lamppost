@@ -15,11 +15,12 @@ import pytest
 
 from tests.dbutil import open_test_db
 from lamppost.domain import sessions
+from tests.session_util import shown_session, session_by_message
 from lamppost.domain import rsvp
 from lamppost.domain import cards, subscriptions
 from lamppost.store.db import Database
 from lamppost.domain.sessions import SessionCapReached
-from lamppost_fluxer import render
+from lamppost_fluxer import bindings, render
 
 NOW = 1_800_000_000
 HOUR = 3600
@@ -47,7 +48,7 @@ async def _add(db: Database, card_id: int, *, proposer: str = "1001", starts_in:
     message_id = str(next(_MESSAGE_IDS))
 
     def insert(c: sqlite3.Connection) -> int:
-        return sessions.add(c, card_id=card_id, guild_id="3001", channel_id="3002", message_id=message_id,
+        return shown_session(c, card_id=card_id, guild_id="3001", channel_id="3002", message_id=message_id,
                             starts_at=NOW + starts_in, ends_at=NOW + starts_in + HOUR, proposer_id=proposer,
                             now=NOW, proposer_cap=proposer_cap, series_id=series_id, **extra)
 
@@ -289,9 +290,10 @@ async def test_upcoming_lists_are_ordered_by_start_then_id(db: Database) -> None
 
 async def test_get_by_message_finds_the_session_by_its_message(db: Database) -> None:
     session_id = await _add(db, await _card(db))
-    message_id = (await _get(db, session_id)).message_id
+    message_id = await db.run(lambda c: bindings.session_message(c, session_id))
+    assert message_id is not None
 
-    found = await db.run(lambda c: sessions.get_by_message(c, message_id))
+    found = await db.run(lambda c: session_by_message(c, message_id))
 
     assert found is not None
     assert found.id == session_id
@@ -633,7 +635,7 @@ async def test_scope_session_view_shows_only_its_own_scope_and_links_into_its_co
     local_message = str(next(_MESSAGE_IDS))
 
     def add_local(c: sqlite3.Connection) -> int:
-        return sessions.add(c, card_id=card, guild_id="3009", channel_id="3011", message_id=local_message,
+        return shown_session(c, card_id=card, guild_id="3009", channel_id="3011", message_id=local_message,
                             starts_at=NOW + 2 * HOUR, ends_at=NOW + 3 * HOUR, proposer_id="1001", now=NOW,
                             scope_sub_id=sub_id)
 

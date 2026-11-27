@@ -146,11 +146,38 @@ def clear_board_message_if(conn: sqlite3.Connection, channel_id: str, message_id
     return cur.rowcount == 1
 
 
+# Session messages ---------------------------------------------------------------------------------------------
+
+def session_message(conn: sqlite3.Connection, session_id: int) -> str | None:
+    """The home message of a session, or None while it has none: between the store and the show, or after a failed show
+    before its row is removed."""
+    row = conn.execute("SELECT message_id FROM fluxer_session_message WHERE session_id = ?", (session_id,)).fetchone()
+    return None if row is None else row[0]
+
+
+def set_session_message(conn: sqlite3.Connection, session_id: int, message_id: str) -> None:
+    """Binds a stored session to the message it was shown in. A session has one home message, set once."""
+    conn.execute("INSERT INTO fluxer_session_message (session_id, message_id) VALUES (?, ?)", (session_id, message_id))
+
+
+def clear_session_message_if(conn: sqlite3.Connection, session_id: int, message_id: str) -> bool:
+    """Forgets a session's message only if it is still this one. Returns whether it was forgotten."""
+    cur = conn.execute("DELETE FROM fluxer_session_message WHERE session_id = ? AND message_id = ?",
+                       (session_id, message_id))
+    return cur.rowcount == 1
+
+
+def session_for_message(conn: sqlite3.Connection, message_id: str) -> int | None:
+    """The session whose home message this is, or None. A mirror is not a home message: see the mirrors module."""
+    row = conn.execute("SELECT session_id FROM fluxer_session_message WHERE message_id = ?", (message_id,)).fetchone()
+    return None if row is None else row[0]
+
+
 # Lookup -------------------------------------------------------------------------------------------------------
 
 def surface_for_message(conn: sqlite3.Connection, message_id: str) -> SurfaceRef | None:
     """What a Fluxer message is, from its id: the board (object id 1), a card (its card id) or a copy (its
-    subscription id). None for any other message. The caller checks the channel and the card's state."""
+    subscription id) or a session (its session id). None for any other message. The caller checks the channel and the card's state."""
     if conn.execute("SELECT 1 FROM fluxer_board_message WHERE message_id = ?", (message_id,)).fetchone():
         return SurfaceRef("board", 1)
     row = conn.execute("SELECT card_id FROM fluxer_card_message WHERE message_id = ?", (message_id,)).fetchone()
@@ -159,6 +186,9 @@ def surface_for_message(conn: sqlite3.Connection, message_id: str) -> SurfaceRef
     row = conn.execute("SELECT sub_id FROM fluxer_copy_message WHERE message_id = ?", (message_id,)).fetchone()
     if row is not None:
         return SurfaceRef("copy", row[0])
+    row = conn.execute("SELECT session_id FROM fluxer_session_message WHERE message_id = ?", (message_id,)).fetchone()
+    if row is not None:
+        return SurfaceRef("session", row[0])
     return None
 
 

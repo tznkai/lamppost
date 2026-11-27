@@ -21,6 +21,7 @@ from fluxer_client.rest import FluxerHTTPError, FluxerREST
 from tests.dbutil import open_test_db
 from lamppost_fluxer import render
 from lamppost.domain import sessions
+from tests.session_util import shown_session
 from lamppost.domain import cards
 from lamppost_fluxer import purge as purge_module
 from lamppost_fluxer.config import Config
@@ -97,19 +98,19 @@ _MESSAGE_IDS = itertools.count(4001)
 def _session(conn: sqlite3.Connection, card_id: int, *, closed_at: int, state: str = "ended") -> int:
     """A closed (ended or cancelled) session. It ran for an hour that ended one second before it closed."""
     cur = conn.execute(
-        "INSERT INTO sessions (card_id, guild_id, channel_id, message_id, starts_at, ends_at, proposer_id, "
-        "created_at, state, closed_at) VALUES (?, '1001', '1002', ?, ?, ?, '1001', ?, ?, ?)",
-        (card_id, str(next(_MESSAGE_IDS)), closed_at - 100, closed_at - 1, NOW, state, closed_at))
+        "INSERT INTO sessions (card_id, guild_id, channel_id, starts_at, ends_at, proposer_id, "
+        "created_at, state, closed_at) VALUES (?, '1001', '1002', ?, ?, '1001', ?, ?, ?)",
+        (card_id, closed_at - 100, closed_at - 1, NOW, state, closed_at))
     return cur.lastrowid
 
 
 def _weekly(conn: sqlite3.Connection, card_id: int, *, closed_at: int, next_posted: int) -> int:
     """A closed occurrence of a weekly series. Its own id is its series id, as `sessions.add` gives it."""
     cur = conn.execute(
-        "INSERT INTO sessions (card_id, guild_id, channel_id, message_id, starts_at, ends_at, proposer_id, "
+        "INSERT INTO sessions (card_id, guild_id, channel_id, starts_at, ends_at, proposer_id, "
         "created_at, state, closed_at, recurrence, next_posted) "
-        "VALUES (?, '1001', '1002', ?, ?, ?, '1001', ?, 'ended', ?, 'weekly', ?)",
-        (card_id, str(next(_MESSAGE_IDS)), closed_at - 100, closed_at - 1, NOW, closed_at, next_posted))
+        "VALUES (?, '1001', '1002', ?, ?, '1001', ?, 'ended', ?, 'weekly', ?)",
+        (card_id, closed_at - 100, closed_at - 1, NOW, closed_at, next_posted))
     session_id = cur.lastrowid
     conn.execute("UPDATE sessions SET series_id = id WHERE id = ?", (session_id,))
     return session_id
@@ -117,9 +118,9 @@ def _weekly(conn: sqlite3.Connection, card_id: int, *, closed_at: int, next_post
 
 def _upcoming(conn: sqlite3.Connection, card_id: int, *, ends_at: int) -> int:
     cur = conn.execute(
-        "INSERT INTO sessions (card_id, guild_id, channel_id, message_id, starts_at, ends_at, proposer_id, "
-        "created_at) VALUES (?, '1001', '1002', ?, ?, ?, '1001', ?)",
-        (card_id, str(next(_MESSAGE_IDS)), ends_at - 3600, ends_at, NOW))
+        "INSERT INTO sessions (card_id, guild_id, channel_id, starts_at, ends_at, proposer_id, "
+        "created_at) VALUES (?, '1001', '1002', ?, ?, '1001', ?)",
+        (card_id, ends_at - 3600, ends_at, NOW))
     return cur.lastrowid
 
 
@@ -463,7 +464,7 @@ async def test_the_scrub_edit_reaches_rest_while_the_row_exists_and_carries_no_l
     def seed(conn: sqlite3.Connection) -> int:
         card = cards.create_card(conn, slug="mc", title="Lobby", author_id=ADMIN, now=1)
         cards.set_state(conn, card, "live", 1)
-        session_id = sessions.add(conn, card_id=card, guild_id=GUILD, channel_id=CHANNEL, message_id=MSG,
+        session_id = shown_session(conn, card_id=card, guild_id=GUILD, channel_id=CHANNEL, message_id=MSG,
                                   starts_at=STARTS, ends_at=STARTS + 3600, proposer_id=PROPOSER, now=1,
                                   location_text=LOCATION)
         assert sessions.end_if(conn, session_id, CUT - 1)
@@ -672,13 +673,13 @@ async def test_an_upcoming_session_is_never_scrubbed(db: Database) -> None:
 async def test_the_retention_comes_from_the_argument(db: Database) -> None:
     def seed(conn: sqlite3.Connection) -> tuple[int, int]:
         card = _card(conn)
-        due = conn.execute("INSERT INTO sessions (card_id, guild_id, channel_id, message_id, starts_at, ends_at, "
+        due = conn.execute("INSERT INTO sessions (card_id, guild_id, channel_id, starts_at, ends_at, "
                            "proposer_id, created_at, state, closed_at) "
-                           "VALUES (?, '1001', '1002', '6101', ?, ?, '1001', ?, 'ended', ?)",
+                           "VALUES (?, '1001', '1002', ?, ?, '1001', ?, 'ended', ?)",
                            (card, NOW - 200, NOW - 100, NOW, NOW - 61)).lastrowid
-        at_cutoff = conn.execute("INSERT INTO sessions (card_id, guild_id, channel_id, message_id, starts_at, ends_at, "
+        at_cutoff = conn.execute("INSERT INTO sessions (card_id, guild_id, channel_id, starts_at, ends_at, "
                                  "proposer_id, created_at, state, closed_at) "
-                                 "VALUES (?, '1001', '1002', '6102', ?, ?, '1001', ?, 'ended', ?)",
+                                 "VALUES (?, '1001', '1002', ?, ?, '1001', ?, 'ended', ?)",
                                  (card, NOW - 200, NOW - 100, NOW, NOW - 60)).lastrowid
         return due, at_cutoff
 

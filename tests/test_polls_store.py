@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from tests.dbutil import open_test_db
-from lamppost_fluxer import polls
+from lamppost_fluxer import bindings, polls
 from lamppost.domain import subscriptions
 from lamppost.store.db import Database
 from lamppost_fluxer.polls import MAX_OPTIONS, TooManyOptions
@@ -476,8 +476,9 @@ async def test_set_session_if_unset_is_true_once_and_only_for_a_winner(db: Datab
     assert await db.run(lambda c: polls.close_if_open(c, winner, now=5, outcome="winner",
                                                      winner_option_id=first))
     session = await db.run(lambda c: c.execute(
-        "INSERT INTO sessions (card_id, guild_id, channel_id, message_id, starts_at, ends_at, proposer_id, created_at) "
-        "VALUES (?, '3001', '3002', '9001', 10, 20, '1001', 1)", (card,)).lastrowid)
+        "INSERT INTO sessions (card_id, guild_id, channel_id, starts_at, ends_at, proposer_id, created_at) "
+        "VALUES (?, '3001', '3002', 10, 20, '1001', 1)", (card,)).lastrowid)
+    await db.run(lambda c: bindings.set_session_message(c, session, "9001"))
 
     assert await db.run(lambda c: polls.set_session_if_unset(c, winner, session)) is True
     assert await db.run(lambda c: polls.set_session_if_unset(c, winner, session)) is False
@@ -500,8 +501,9 @@ async def test_view_counts_the_ballots_and_votes_and_reads_the_session_link(db: 
     await db.run(lambda c: polls.set_ballot_message(c, poll_id, "1002", channel_id="9100", message_id="9101"))
     assert await db.run(lambda c: polls.close_if_open(c, poll_id, now=5, outcome="winner", winner_option_id=first))
     session = await db.run(lambda c: c.execute(
-        "INSERT INTO sessions (card_id, guild_id, channel_id, message_id, starts_at, ends_at, proposer_id, created_at) "
-        "VALUES (?, '3001', '3002', '9001', 10, 20, '1001', 1)", (card,)).lastrowid)
+        "INSERT INTO sessions (card_id, guild_id, channel_id, starts_at, ends_at, proposer_id, created_at) "
+        "VALUES (?, '3001', '3002', 10, 20, '1001', 1)", (card,)).lastrowid)
+    await db.run(lambda c: bindings.set_session_message(c, session, "9001"))
     assert await db.run(lambda c: polls.set_session_if_unset(c, poll_id, session))
 
     view = await db.run(lambda c: polls.view(c, poll_id))

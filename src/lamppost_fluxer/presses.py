@@ -170,7 +170,8 @@ def _find_session(conn, channel_id: str, message_id: str) -> tuple[int, int | No
     """The session whose message this is, in this channel: its home message, or else one of its mirrors. Returns the
     session id and the mirror's subscription (None for the home message). The state is not checked here:
     `Interactions.rsvp_changed` reads it under the card's lock."""
-    session = sessions.get_by_message(conn, message_id)
+    session_id = bindings.session_for_message(conn, message_id)
+    session = None if session_id is None else sessions.get(conn, session_id)
     if session is not None and session.channel_id == channel_id:
         return session.id, None
     mirror = mirrors.get_by_message_id(conn, message_id)

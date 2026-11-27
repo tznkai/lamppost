@@ -14,6 +14,8 @@ import sqlite3
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
+from lamppost_fluxer import bindings
+
 MAX_OPTIONS = 702   # letters a..z, then aa..zz
 
 
@@ -386,9 +388,9 @@ def view(conn: sqlite3.Connection, poll_id: int) -> PollView | None:
         (poll_id,)).fetchone()
     session_link = None
     if poll.session_id is not None:
-        row = conn.execute("SELECT guild_id, channel_id, message_id FROM sessions WHERE id = ?",
-                           (poll.session_id,)).fetchone()
-        session_link = tuple(row) if row is not None else None
+        row = conn.execute("SELECT guild_id, channel_id FROM sessions WHERE id = ?", (poll.session_id,)).fetchone()
+        message_id = None if row is None else bindings.session_message(conn, poll.session_id)
+        session_link = None if row is None or message_id is None else (row[0], row[1], message_id)
     return PollView(poll=poll, card_title=title_row[0], options=tuple(options(conn, poll_id)),
                     votes=tuple(votes(conn, poll_id)), recipients=recipients, answered=answered, reached=reached,
                     session_link=session_link)

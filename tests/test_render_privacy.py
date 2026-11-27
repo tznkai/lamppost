@@ -149,7 +149,7 @@ async def test_every_rendering_with_the_sentinel_data_is_free_of_ids_and_names(d
         "outside_text": render.outside_text(card, asleep, NEXT, next_session=session_line),
         "play_now_message": render.play_now_message(card, role_id=ROLE, playing=3, ended=False, instance_url=URL),
         "session_message": render.session_message(
-            card, Session(id=42, card_id=card.id, guild_id=GUILD, channel_id=GAMES, message_id="5010",
+            card, Session(id=42, card_id=card.id, guild_id=GUILD, channel_id=GAMES,
                           starts_at=1_800_000_000, ends_at=1_800_003_600, proposer_id=REQUESTER,
                           location_text=None, seats=None, recurrence=None, series_id=42, next_posted=False,
                           state="upcoming", closed_at=None, moved=False, headsup_sent=False, created_at=1),

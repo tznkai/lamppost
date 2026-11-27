@@ -21,7 +21,7 @@ from fluxer_client.rest import FluxerREST
 from tests import fluxer_seed
 from tests.dbutil import open_test_db
 from lamppost_fluxer import interaction_settings, rsvp_reactions
-from lamppost.domain import sessions
+from tests.session_util import shown_session
 from lamppost.domain import cards
 from lamppost_fluxer.config import Config
 from lamppost.store.db import Database
@@ -61,7 +61,7 @@ def seed(conn) -> tuple[int, int]:
     assert card == CARD_ID
     cards.set_state(conn, card, "live", 1)
     fluxer_seed.card(conn, card, GAMES, CARD_MSG, HASH)
-    session_id = sessions.add(conn, card_id=card, guild_id=GUILD, channel_id=SESSION_CH, message_id=SESSION_MSG,
+    session_id = shown_session(conn, card_id=card, guild_id=GUILD, channel_id=SESSION_CH, message_id=SESSION_MSG,
                               starts_at=STARTS, ends_at=STARTS + 3600, proposer_id=PROPOSER, now=1)
     return card, session_id
 

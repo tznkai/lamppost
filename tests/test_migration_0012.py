@@ -162,7 +162,7 @@ def test_the_same_v10_file_migrates_through_open_database(tmp_path: Path, monkey
     lamppost.app.open_database(path).close()
 
     with contextlib.closing(sqlite3.connect(path)) as c:
-        assert c.execute("PRAGMA user_version").fetchone() == (12,)
+        assert c.execute("PRAGMA user_version").fetchone() == (13,)
         assert c.execute("SELECT message_id FROM fluxer_card_message").fetchall() == [(rows.card_message_id,)]
         assert c.execute("SELECT message_id FROM fluxer_copy_message").fetchall() == [(rows.copy_message_id,)]
         assert c.execute("SELECT message_id FROM fluxer_board_message").fetchall() == [(rows.board_message_id,)]
@@ -178,11 +178,12 @@ def test_a_fresh_database_opened_without_extra_sets_reaches_the_latest_core(tmp_
 
 
 def test_a_file_at_core_12_opened_without_extra_sets_is_not_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    # no fluxer set was ever applied here, so no fluxer row exists and nothing is pending at 0012
+    # Pinned to 12, so core 13 (which needs the fluxer set) is not pending. Nothing is pending at 0012 here, so the
+    # open is not refused. The file has no fluxer row, because no fluxer set was ever applied.
     path = tmp_path / "panel.db"
     open_at(path, monkeypatch, core=12).close()
 
-    Database.open(path, ()).close()
+    open_at(path, monkeypatch, core=12).close()
 
     with contextlib.closing(sqlite3.connect(path)) as c:
         assert c.execute("PRAGMA user_version").fetchone() == (12,)

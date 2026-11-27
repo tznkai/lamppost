@@ -19,7 +19,7 @@ import pytest
 from fluxer_client.rest import FluxerREST
 from tests.dbutil import open_test_db
 from lamppost_fluxer import mirrors
-from lamppost.domain import sessions
+from tests.session_util import shown_session
 from lamppost.domain import cards, subscriptions
 from lamppost.domain.cards import Card
 from lamppost_fluxer.config import Config
@@ -70,7 +70,7 @@ async def world(tmp_path: Path, aiohttp_server: Any) -> AsyncIterator[SimpleName
                 assert subscriptions.set_mode_if(conn, sub_b, "redirect", "both")
                 sub_l = subscriptions.add(conn, card_id, GUILD, CHANNEL_L)
                 assert subscriptions.set_mode_if(conn, sub_l, "redirect", "local")
-                session_id = sessions.add(conn, card_id=card_id, guild_id=GUILD, channel_id=HOME_CHANNEL,
+                session_id = shown_session(conn, card_id=card_id, guild_id=GUILD, channel_id=HOME_CHANNEL,
                                           message_id="5001", starts_at=1000, ends_at=2000, proposer_id="1101",
                                           now=1)
                 return {"card": card_id, "sub_a": sub_a, "sub_b": sub_b, "sub_l": sub_l, "session": session_id}

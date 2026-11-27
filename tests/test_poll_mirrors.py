@@ -20,7 +20,7 @@ import pytest
 from fluxer_client.rest import FluxerREST
 from tests import fluxer_seed
 from tests.dbutil import open_test_db
-from lamppost_fluxer import mirrors, polls
+from lamppost_fluxer import bindings, mirrors, polls
 from lamppost.domain import sessions
 from lamppost.domain import cards, subscriptions
 from lamppost.domain.locks import CardLocks
@@ -337,8 +337,15 @@ async def test_the_scheduled_dm_links_the_far_voters_session_mirror_and_the_home
     home = [t for t in dm_posts(world, HOME_H1) if "scheduled" in t]
     assert len(far) == 1 and len(home) == 1
     assert session_mirror.message_id in far[0]
-    assert session.message_id not in far[0]
-    assert session.message_id in home[0]
+    assert (await session_home(world, session)) not in far[0]
+    assert (await session_home(world, session)) in home[0]
+
+
+async def session_home(world: World, session: sessions.Session) -> str:
+    """The session's home message id, from its binding."""
+    message_id = await world.db.run(lambda c: bindings.session_message(c, session.id))
+    assert message_id is not None
+    return message_id
 
 
 def await_poll_session(conn: Any, poll_id: int) -> int:
@@ -437,7 +444,7 @@ async def test_a_scheduled_poll_mirror_links_its_own_copys_session_mirror_and_ne
     last = patches[-1]
     assert f"/{OTHER}/{FAR_B}/{session_mirror.message_id}" in last
     home_channel, home_message = await home_ids(world, poll_id)
-    leaves_out(last, session.message_id, home_message, home_channel)
+    leaves_out(last, (await session_home(world, session)), home_message, home_channel)
 
 
 async def test_a_scheduled_poll_mirror_with_no_session_mirror_shows_plain_text_and_no_link(world: World) -> None:
@@ -455,7 +462,7 @@ async def test_a_scheduled_poll_mirror_with_no_session_mirror_shows_plain_text_a
     assert patches, "the poll mirror is edited once its session mirror is gone"
     assert POLL_SESSION_PLAIN in patches[-1]
     assert "/channels/" not in patches[-1]
-    assert session.message_id not in patches[-1]
+    assert (await session_home(world, session)) not in patches[-1]
 
 
 async def test_a_backfill_of_an_open_poll_beside_a_scheduled_session_links_nothing_home(world: World) -> None:
@@ -478,4 +485,4 @@ async def test_a_backfill_of_an_open_poll_beside_a_scheduled_session_links_nothi
     assert text_of_poll, "the back-fill posts the open poll's mirror"
     assert all("/channels/" not in body for body in text_of_poll)
     for body in text_of_poll:
-        leaves_out(body, session.message_id, home_message, home_channel)
+        leaves_out(body, (await session_home(world, session)), home_message, home_channel)

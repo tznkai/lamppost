@@ -23,6 +23,7 @@ from tests import fluxer_seed
 from tests.dbutil import open_test_db
 from lamppost_fluxer import text, rsvp_reactions
 from lamppost.domain import sessions
+from tests.session_util import shown_session
 from lamppost.domain import rsvp
 from lamppost.domain import cards
 from lamppost.domain.locks import CardLocks
@@ -72,7 +73,7 @@ def seed(conn: Any) -> tuple[int, int]:
     card = cards.create_card(conn, slug="mc", title="Lobby", author_id=ADMIN, now=1)
     cards.set_state(conn, card, "live", 1)
     fluxer_seed.card(conn, card, GAMES, CARD_MSG, "a" * 64)
-    session_id = sessions.add(conn, card_id=card, guild_id=GUILD, channel_id=SESSION_CH, message_id=SESSION_MSG,
+    session_id = shown_session(conn, card_id=card, guild_id=GUILD, channel_id=SESSION_CH, message_id=SESSION_MSG,
                               starts_at=STARTS, ends_at=STARTS + 3600, proposer_id=PROPOSER, now=1,
                               location_text="Hall B", seats=1)
     return card, session_id
@@ -148,7 +149,7 @@ async def add_second_session(w: World) -> int:
     def tx(c: Any) -> int:
         first = sessions.get(c, w.session_id)
         assert first is not None
-        return sessions.add(c, card_id=first.card_id, guild_id=GUILD, channel_id=SESSION_CH, message_id=SECOND_MSG,
+        return shown_session(c, card_id=first.card_id, guild_id=GUILD, channel_id=SESSION_CH, message_id=SECOND_MSG,
                             starts_at=STARTS + 3600, ends_at=STARTS + 7200, proposer_id=PROPOSER, now=1, seats=1)
     return await w.db.run(tx)
 
@@ -192,7 +193,7 @@ async def add_voted_session(w: World, maybe: list[str]) -> int:
     def tx(c: Any) -> int:
         first = sessions.get(c, w.session_id)
         assert first is not None
-        return sessions.add(c, card_id=first.card_id, guild_id=GUILD, channel_id=SESSION_CH, message_id=SECOND_MSG,
+        return shown_session(c, card_id=first.card_id, guild_id=GUILD, channel_id=SESSION_CH, message_id=SECOND_MSG,
                             starts_at=STARTS + 3600, ends_at=STARTS + 7200, proposer_id=PROPOSER, now=1, maybe=maybe)
     return await w.db.run(tx)
 

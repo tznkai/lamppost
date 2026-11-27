@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.dbutil import open_test_db
+from tests.migration_util import open_at
 from lamppost.store.db import Database
 
 # Copied from the schema after src/lamppost/store/migrations/0002_cards.sql. Adding a column means updating this on purpose.
@@ -73,8 +73,9 @@ ALLOWED_GROUP_COLUMNS: set[str] = set()
 
 
 @pytest.fixture
-async def db(tmp_path: Path) -> AsyncIterator[Database]:
-    database = open_test_db(tmp_path / "panel.db")
+async def db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Database]:
+    # Pinned to core 12: core 13 drops sessions.message_id, and the session rows and allowlist here still describe 12.
+    database = open_at(tmp_path / "panel.db", monkeypatch, core=12, extra={"fluxer": 1})
     try:
         yield database
     finally:

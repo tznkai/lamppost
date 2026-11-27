@@ -20,6 +20,7 @@ from fluxer_client.rest import FluxerHTTPError, FluxerREST
 from tests.dbutil import open_test_db
 from lamppost_fluxer import render, rsvp_reactions
 from lamppost.domain import sessions
+from tests.session_util import shown_session
 from lamppost.domain import cards
 from lamppost_fluxer.config import Config
 from lamppost_fluxer.dm_backoff import DmBackoff
@@ -69,7 +70,7 @@ async def world(tmp_path: Path, aiohttp_server: Any) -> AsyncIterator[SimpleName
 def add_card_and_session(conn, *, channel: str = CHANNEL, message: str = MSG, location: str | None = "Hall B") -> tuple[int, int]:
     card = cards.create_card(conn, slug="mc", title="Lobby", author_id=ADMIN, now=1)
     cards.set_state(conn, card, "live", 1)
-    session_id = sessions.add(conn, card_id=card, guild_id=GUILD, channel_id=channel, message_id=message,
+    session_id = shown_session(conn, card_id=card, guild_id=GUILD, channel_id=channel, message_id=message,
                               starts_at=STARTS, ends_at=STARTS + 3600, proposer_id=PROPOSER, now=1,
                               location_text=location)
     return card, session_id

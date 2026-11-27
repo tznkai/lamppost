@@ -87,7 +87,8 @@ ROLE_OF_CHANNEL = {PLAY: HOME_ROLE, FAR_L: ROLE_L, FAR_B: ROLE_B}
 SCOPE_EVENT_PREFIXES = ("scope_", "mirror_", "subscription_")
 SCOPE_LOG_FIELDS = ID_KEYS | {"sub_id", "mode", "count", "reason", "card_id", "kind", "mirror_id", "status", "outcome",
                               "session_id", "poll_id", "scope_sub_id", "via_sub_id"}
-OBJECT_ROWS_SQL = ("SELECT 'session', id, scope_sub_id, channel_id, message_id FROM sessions UNION ALL "
+OBJECT_ROWS_SQL = ("SELECT 'session', s.id, s.scope_sub_id, s.channel_id, b.message_id FROM sessions s "
+                   "LEFT JOIN fluxer_session_message b ON b.session_id = s.id UNION ALL "
                    "SELECT 'poll', id, scope_sub_id, channel_id, message_id FROM polls UNION ALL "
                    "SELECT 'play_now', id, scope_sub_id, channel_id, message_id FROM play_now")
 MIRROR_ROWS_SQL = (

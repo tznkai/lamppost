@@ -124,7 +124,7 @@ async def test_v10_subscription_table_keeps_its_snowflake_checks(db: Database) -
 async def test_v10_rsvp_via_message_id_keeps_its_snowflake_check(db: Database) -> None:
     def seed(c: sqlite3.Connection) -> int:
         card_id = cards.create_card(c, slug="mc", title="Lobby", author_id="1001", now=1)
-        return sessions.add(c, card_id=card_id, guild_id="3001", channel_id="3002", message_id="5010", starts_at=100,
+        return sessions.add(c, card_id=card_id, guild_id="3001", channel_id="3002", starts_at=100,
                             ends_at=200, proposer_id="1001", now=1)
     session_id = await db.run(seed)
     for bad in ("", "12a", "1" * 26):

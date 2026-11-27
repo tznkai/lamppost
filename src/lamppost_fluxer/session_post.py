@@ -11,7 +11,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from fluxer_client.rest import FluxerHTTPError, FluxerREST
-from lamppost_fluxer import mirrors, notify, render, text, rsvp_reactions
+from lamppost_fluxer import bindings, mirrors, notify, render, text, rsvp_reactions
 from lamppost.domain import sessions
 from lamppost.domain import cards, subscriptions
 from lamppost.domain.cards import Card
@@ -31,10 +31,12 @@ log = logging.getLogger(__name__)
 def session_link_for(conn: sqlite3.Connection, session: Session, user_id: str) -> tuple[str, str, str] | None:
     """The (guild id, channel id, message id) a session DM to this user links to. A home user, or anyone
     with no far origin, gets the home message. A far user gets the mirror in the subscription they came through, in that
-    subscription's community. None when that mirror or subscription is gone, so the DM carries no link."""
+    subscription's community. None when that mirror or subscription is gone, so the DM carries no link. A session with
+    no home message binding (not yet shown, or its show failed) has no home link either."""
     via = sessions.presence_via(conn, session.id, user_id)
     if via is None:
-        return session.guild_id, session.channel_id, session.message_id
+        message_id = bindings.session_message(conn, session.id)
+        return None if message_id is None else (session.guild_id, session.channel_id, message_id)
     mirror = mirrors.get(conn, "session", session.id, via)
     sub = subscriptions.get_by_id(conn, via)
     if mirror is None or sub is None:
@@ -91,9 +93,12 @@ class SessionPost:
             session, card, counts = loaded
             if session.channel_id == self._config.games_channel_id:
                 raise GamesChannelRefused
+            message_id = await self._db.run(lambda c: bindings.session_message(c, session_id))
+            if message_id is None:
+                return      # stored but not shown yet, or its show failed: there is no message to edit
             payload = self._render(card, session, counts, scrubbed=scrubbed)
             try:
-                await self._rest.edit_message(session.channel_id, session.message_id, embeds=payload["embeds"],
+                await self._rest.edit_message(session.channel_id, message_id, embeds=payload["embeds"],
                                               allowed_mentions=payload["allowed_mentions"])
             except FluxerHTTPError as exc:
                 if exc.status == 404:

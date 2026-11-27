@@ -23,6 +23,7 @@ from fluxer_client.roles import RoleCache
 from fluxer_client.rest import FluxerREST
 from tests import fluxer_seed
 from tests.dbutil import open_test_db
+from tests.session_util import home_message
 from lamppost_fluxer import render, text
 from lamppost.domain import sessions
 from lamppost.domain import cards
@@ -188,7 +189,7 @@ def records_named(captured: pytest.LogCaptureFixture, name: str) -> list[logging
 
 async def session_message_ids(s: Scenario) -> set[str]:
     """Every stored session message id, whatever channel it is in."""
-    return await s.db.run(lambda conn: {row[0] for row in conn.execute("SELECT message_id FROM sessions")})
+    return await s.db.run(lambda conn: {row[0] for row in conn.execute("SELECT message_id FROM fluxer_session_message")})
 
 
 async def stored_in(s: Scenario, channel: str) -> int:
@@ -216,7 +217,8 @@ async def test_a_full_session_scenario_never_touches_the_games_channel_and_logs_
     first = await s.db.run(lambda c: sessions.get(c, 1))   # the first session row, whatever channel it was posted in
     assert first is not None
     first_id = first.id
-    first_path = f"/api/v1/channels/{first.channel_id}/messages/{first.message_id}"
+    first_message = await s.db.run(lambda c: home_message(c, first.id))
+    first_path = f"/api/v1/channels/{first.channel_id}/messages/{first_message}"
     # Positive control: the session message as first posted carries the location, so the absence checks below can fail.
     assert render.escape(SENTINEL_LOC) == SENTINEL_LOC, "the sentinel must survive render.escape"
     first_posts = [r for r in s.state.requests

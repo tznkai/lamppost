@@ -23,8 +23,9 @@ from fluxer_client.roles import RoleCache
 from fluxer_client.rest import FluxerREST, encode_emoji
 from tests import fluxer_seed
 from tests.dbutil import open_test_db
-from lamppost_fluxer import interaction_settings, play_now, text, rsvp_reactions
+from lamppost_fluxer import bindings, interaction_settings, play_now, text, rsvp_reactions
 from lamppost.domain import sessions
+from tests.session_util import shown_session, session_by_message
 from lamppost.domain import cards, subscriptions
 from lamppost.domain.locks import CardLocks
 from lamppost.domain.cards import ChannelLink
@@ -243,7 +244,7 @@ async def add_sessions(world: World, count: int, *, proposer: Callable[[int], st
     def tx(c: Any) -> None:
         for n in range(count):
             start = int(NOW) + (first_day + n) * 86400
-            sessions.add(c, card_id=target, guild_id=GUILD, channel_id=PLAY_NOW, message_id=str(6100 + n),
+            shown_session(c, card_id=target, guild_id=GUILD, channel_id=PLAY_NOW, message_id=str(6100 + n),
                          starts_at=start, ends_at=start + 7200, proposer_id=proposer(n), now=int(NOW))
 
     await world.db.run(tx)
@@ -331,7 +332,7 @@ async def test_a_check_posts_the_session_stores_it_seeds_the_rsvps_and_links_the
     [send] = requests(world, "POST", PLAY_NOW_POSTS)
     assert send.payload["allowed_mentions"] == {"parse": []}
     assert reactions_put_on(world, PLAY_NOW, posted) == list(rsvp_reactions.RSVP_EMOJI)
-    session = await world.db.run(lambda c: sessions.get_by_message(c, posted))
+    session = await world.db.run(lambda c: session_by_message(c, posted))
     assert session is not None
     assert session.proposer_id == PROPOSER and session.card_id == world.card_id
     going = await world.db.run(lambda c: sessions.rsvps_of(c, session.id))
@@ -361,7 +362,7 @@ async def test_a_confirmation_names_only_the_proposers_own_overlapping_session(b
 
     def overlap(c: Any) -> None:
         cards.set_state(c, ark, "live", 1)
-        session_id = sessions.add(c, card_id=ark, guild_id=GUILD, channel_id=PLAY_NOW, message_id="6200",
+        session_id = shown_session(c, card_id=ark, guild_id=GUILD, channel_id=PLAY_NOW, message_id="6200",
                                   starts_at=slots[0] - 1800, ends_at=slots[0] + 1800, proposer_id=PROPOSER,
                                   now=int(NOW))
         session = sessions.get(c, session_id)
@@ -385,7 +386,7 @@ async def test_a_confirmation_has_no_conflict_line_without_an_overlapping_sessio
 
     def later(c: Any) -> None:
         cards.set_state(c, ark, "live", 1)
-        sessions.add(c, card_id=ark, guild_id=GUILD, channel_id=PLAY_NOW, message_id="6200",
+        shown_session(c, card_id=ark, guild_id=GUILD, channel_id=PLAY_NOW, message_id="6200",
                      starts_at=slots[0] + 86400, ends_at=slots[0] + 93600, proposer_id=PROPOSER, now=int(NOW))
 
     await world.db.run(later)
@@ -680,8 +681,9 @@ async def test_a_failed_session_post_tells_the_proposer_and_stores_nothing(build
     assert await world.db.run(lambda c: sessions.upcoming_for_card(c, world.card_id)) == []
 
 
-async def test_a_failed_store_deletes_the_posted_message_and_tells_the_proposer(build: Any,
-                                                                                monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_a_failed_store_posts_nothing_and_tells_the_proposer(build: Any,
+                                                                   monkeypatch: pytest.MonkeyPatch) -> None:
+    # Store first, then show: a refused store means no message is sent at all.
     world = await build()
     confirm = await confirm_slot(world, 1)
 
@@ -691,8 +693,26 @@ async def test_a_failed_store_deletes_the_posted_message_and_tells_the_proposer(
     monkeypatch.setattr(sessions, "add", refuse)
     await world.flow.on_dm_reaction(dm_reaction(PROPOSER, dm_channel_of(world), confirm, rsvp_reactions.GOING_EMOJI))
 
+    assert posted_ids(world) == []
+    assert dm_texts(world)[-1] == text.SESSION_POST_FAILED
+    assert await world.db.run(lambda c: sessions.upcoming_for_card(c, world.card_id)) == []
+
+
+async def test_a_failed_binding_store_deletes_the_posted_message_and_the_stored_row(build: Any,
+                                                                                    monkeypatch: pytest.MonkeyPatch
+                                                                                    ) -> None:
+    world = await build()
+    confirm = await confirm_slot(world, 1)
+
+    def refuse(*args: Any, **kwargs: Any) -> None:
+        raise RuntimeError("SENTINEL")
+
+    monkeypatch.setattr(bindings, "set_session_message", refuse)
+    await world.flow.on_dm_reaction(dm_reaction(PROPOSER, dm_channel_of(world), confirm, rsvp_reactions.GOING_EMOJI))
+
     [posted] = posted_ids(world)
     assert requests(world, "DELETE", f"{PLAY_NOW_POSTS}/{posted}")
+    assert await world.db.run(lambda c: sessions.upcoming_for_card(c, world.card_id)) == []
     assert dm_texts(world)[-1] == text.SESSION_POST_FAILED
 
 
@@ -1001,7 +1021,7 @@ async def test_a_local_copy_check_posts_the_session_in_its_own_channel_and_store
     assert len(requests(world, "POST", FAR_LOCAL_POSTS)) == 1
     assert posted_ids(world) == []
     assert requests(world, "POST", PLAY_NOW_POSTS) == []
-    session = await world.db.run(lambda c: sessions.get_by_message(c, posted))
+    session = await world.db.run(lambda c: session_by_message(c, posted))
     assert session is not None and session.scope_sub_id == sub_id
 
 

@@ -20,6 +20,7 @@ from tests import fluxer_seed
 from tests.dbutil import open_test_db
 from lamppost_fluxer import notify
 from lamppost.domain import sessions
+from tests.session_util import shown_session
 from lamppost.domain import cards
 from lamppost.domain.locks import CardLocks
 from lamppost_fluxer.config import Config
@@ -334,7 +335,7 @@ async def test_a_promotion_dm_is_attempted_during_a_backoff(tmp_path: Path, aioh
         def add(conn):
             card_id = cards.create_card(conn, slug="mc", title=CARD_TITLE, author_id=ADMIN, now=1)
             cards.set_state(conn, card_id, "live", 1)
-            session_id = sessions.add(conn, card_id=card_id, guild_id=GUILD, channel_id="2101", message_id="5101",
+            session_id = shown_session(conn, card_id=card_id, guild_id=GUILD, channel_id="2101", message_id="5101",
                                       starts_at=1_800_000_000, ends_at=1_800_003_600, proposer_id=ADMIN, now=1)
             return cards.get_by_id(conn, card_id), sessions.get(conn, session_id)
 

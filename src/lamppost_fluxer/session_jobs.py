@@ -28,7 +28,7 @@ from zoneinfo import ZoneInfo
 
 from fluxer_client.ids import is_snowflake
 from fluxer_client.rest import FluxerREST
-from lamppost_fluxer import notify, render, scope, text
+from lamppost_fluxer import bindings, notify, render, scope, text
 from lamppost.domain import sessions
 from lamppost.domain import rsvp, session_time
 from lamppost.domain import cards, subscriptions
@@ -127,17 +127,22 @@ def _plan_tx(conn: Any, session_id: int, now: int, zone: ZoneInfo) -> _Plan | No
     return _Plan(session, card, starts, ends, stop=False)
 
 
-def _store_tx(conn: Any, plan: _Plan, message_id: str, now: int) -> int:
-    """Marks the occurrence's successor posted and stores the successor, in one transaction. A refused mark or a failed
-    insert rolls both back, and the caller deletes the message it posted."""
+def _store_tx(conn: Any, plan: _Plan, now: int) -> int:
+    """Marks the occurrence's successor posted and stores the successor, in one transaction, before it is shown. A refused
+    mark or a failed insert rolls both back, and nothing is posted."""
     session = plan.session
     if not sessions.mark_next_posted_if(conn, session.id):
         raise _AlreadyPosted
     return sessions.add(conn, card_id=session.card_id, guild_id=session.guild_id, channel_id=session.channel_id,
-                        message_id=message_id, starts_at=plan.starts, ends_at=plan.ends,
-                        proposer_id=session.proposer_id, now=now, location_text=session.location_text,
-                        seats=session.seats, recurrence="weekly", series_id=session.series_id, proposer_cap=False,
-                        scope_sub_id=session.scope_sub_id)
+                        starts_at=plan.starts, ends_at=plan.ends, proposer_id=session.proposer_id, now=now,
+                        location_text=session.location_text, seats=session.seats, recurrence="weekly",
+                        series_id=session.series_id, proposer_cap=False, scope_sub_id=session.scope_sub_id)
+
+
+def _undo_tx(conn: Any, *, predecessor_id: int, stored_id: int) -> None:
+    """Removes a stored successor whose show failed, and clears the predecessor's mark, so the next tick retries it."""
+    sessions.delete(conn, stored_id)
+    sessions.unmark_next_posted(conn, predecessor_id)
 
 
 def _headsup_tx(conn: Any, session_id: int, now: int) -> _Alert | None:
@@ -240,13 +245,22 @@ class SessionJobs:
         if plan.stop:
             log_event(log, "session_series_stopped", session_id=session_id, card_id=plan.session.card_id)
             return plan
+        try:
+            new_id = await self._db.run(partial(_store_tx, plan=plan, now=now))
+        except Exception as exc:  # noqa: BLE001 - nothing is stored or posted, and the next tick retries it
+            log_event(log, "session_recur_failed", level=logging.WARNING, card_id=plan.session.card_id,
+                      reason=type(exc).__name__)
+            return None
+        undo = partial(_undo_tx, predecessor_id=plan.session.id, stored_id=new_id)
         message_id = await self._post_occurrence(plan, now)
         if message_id is None:
+            await self._db.run(undo)
             return None
         try:
-            new_id = await self._db.run(partial(_store_tx, plan=plan, message_id=message_id, now=now))
-        except Exception as exc:  # noqa: BLE001 - with no row the message would never end: it is deleted, and retried later
+            await self._db.run(lambda c: bindings.set_session_message(c, new_id, message_id))
+        except Exception as exc:  # noqa: BLE001 - with no binding the message would never end: it is deleted, and retried later
             await self._session_post.delete_unstored(plan.session.channel_id, message_id)
+            await self._db.run(undo)
             log_event(log, "session_recur_failed", level=logging.WARNING, card_id=plan.session.card_id,
                       reason=type(exc).__name__)
             return None

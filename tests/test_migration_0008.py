@@ -13,7 +13,6 @@ from typing import Any
 import pytest
 
 import lamppost.store.db as dbmod
-from tests.dbutil import open_test_db
 from tests.migration_util import open_at
 from lamppost.store.db import Database, DatabaseRefused
 
@@ -36,8 +35,9 @@ def _session_insert(**overrides: Any) -> tuple[str, tuple[Any, ...]]:
 
 
 @pytest.fixture
-async def db(tmp_path: Path) -> AsyncIterator[Database]:
-    database = open_test_db(tmp_path / "panel.db")
+async def db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Database]:
+    # Pinned to schema 8, the version these tests describe: sessions still hold message_id here.
+    database = open_at(tmp_path / "panel.db", monkeypatch, core=8)
     try:
         yield database
     finally:

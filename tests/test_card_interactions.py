@@ -21,7 +21,7 @@ from fluxer_client.rest import encode_emoji
 from tests import fluxer_seed
 from tests.dbutil import open_test_db
 from lamppost_fluxer import interaction_settings, polls, text
-from lamppost.domain import sessions
+from tests.session_util import shown_session
 from lamppost.domain import cards
 from lamppost.store.db import Database
 from lamppost_fluxer.games import BotIdentity, GamesGuild
@@ -269,7 +269,7 @@ async def test_a_calendar_tap_reaches_the_handler_while_on_and_nothing_while_off
 async def test_off_and_on_never_touch_a_session_message_or_its_rsvp_reactions(world: World) -> None:
     card = await live_card(world, "mc", CARD_MSG)
     await add_copy(world, card, COPY_CHANNEL, GUILD, COPY_MSG)
-    await world.db.run(lambda c: sessions.add(c, card_id=card.id, guild_id=GUILD, channel_id=COPY_CHANNEL,
+    await world.db.run(lambda c: shown_session(c, card_id=card.id, guild_id=GUILD, channel_id=COPY_CHANNEL,
                                               message_id=SESSION_MSG, starts_at=STARTS, ends_at=STARTS + 7200,
                                               proposer_id=PRESSER, now=1))
     world.state.messages[(COPY_CHANNEL, SESSION_MSG)] = {"embeds": []}

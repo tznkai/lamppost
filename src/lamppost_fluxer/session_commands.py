@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import logging
 import re
+import sqlite3
 import time
 from collections.abc import Callable
 from datetime import datetime
@@ -18,7 +19,7 @@ from zoneinfo import ZoneInfo
 
 from fluxer_client.events import MessageCreate
 from fluxer_client.rest import FluxerREST
-from lamppost_fluxer import admin, card_fields, render, text
+from lamppost_fluxer import admin, bindings, card_fields, render, text
 from lamppost.domain import sessions
 from lamppost.domain import rsvp, session_time
 from lamppost.domain import cards
@@ -159,7 +160,12 @@ class SessionCommands:
         link = _MESSAGE_LINK.fullmatch(ref)
         if link is not None:
             message_id = link.group(3)
-            return await self._db.run(lambda conn: sessions.get_by_message(conn, message_id))
+
+            def by_message(conn: sqlite3.Connection) -> Session | None:
+                session_id = bindings.session_for_message(conn, message_id)
+                return None if session_id is None else sessions.get(conn, session_id)
+
+            return await self._db.run(by_message)
         return None
 
     async def _edit(self, session_id: int, *, mirror_new: bool = False) -> None:

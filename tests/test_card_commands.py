@@ -23,6 +23,7 @@ from tests import fluxer_seed
 from tests.dbutil import open_test_db
 from lamppost_fluxer import admin, polls, render, text
 from lamppost.domain import sessions
+from tests.session_util import shown_session
 from lamppost.domain import cards
 from lamppost_fluxer.card_commands import LIST_CHUNK, CardContext, chunks, help_fields_reply
 from lamppost.domain.cards import ChannelLink
@@ -945,15 +946,15 @@ async def _card_with_sessions(world: World) -> dict[str, int]:
     assert card is not None
 
     def build(conn: Any) -> dict[str, int]:
-        one = sessions.add(conn, card_id=card.id, guild_id=SESSION_GUILD, channel_id=GUILD, message_id=ONE_MSG,
+        one = shown_session(conn, card_id=card.id, guild_id=SESSION_GUILD, channel_id=GUILD, message_id=ONE_MSG,
                            starts_at=SESSION_START, ends_at=SESSION_START + SESSION_LENGTH, proposer_id=PROPOSER_ID,
                            now=1, seats=2, proposer_cap=False)
         _attend(conn, one, 2, [("1001", "going"), (GOING_ID, "going"), (WAITING_ID, "going"), (MAYBE_ID, "maybe")])
-        weekly = sessions.add(conn, card_id=card.id, guild_id=SESSION_GUILD, channel_id=GUILD, message_id=WEEKLY_MSG,
+        weekly = shown_session(conn, card_id=card.id, guild_id=SESSION_GUILD, channel_id=GUILD, message_id=WEEKLY_MSG,
                               starts_at=SESSION_START + WEEK, ends_at=SESSION_START + WEEK + SESSION_LENGTH,
                               proposer_id=PROPOSER_ID, now=1, seats=2, recurrence="weekly", proposer_cap=False)
         _attend(conn, weekly, 2, [(GOING_ID, "going")])
-        ended = sessions.add(conn, card_id=card.id, guild_id=SESSION_GUILD, channel_id=GUILD, message_id=ENDED_MSG,
+        ended = shown_session(conn, card_id=card.id, guild_id=SESSION_GUILD, channel_id=GUILD, message_id=ENDED_MSG,
                              starts_at=SESSION_START - WEEK, ends_at=SESSION_START - WEEK + SESSION_LENGTH,
                              proposer_id=PROPOSER_ID, now=1, proposer_cap=False)
         assert sessions.end_if(conn, ended, 1)
@@ -1216,7 +1217,7 @@ async def test_show_outside_preview_gives_the_session_line_the_placeholder_and_n
     def seed(conn: Any) -> int:
         card = cards.get_by_slug(conn, "mc")
         assert card is not None
-        return sessions.add(conn, card_id=card.id, guild_id="2001", channel_id="3301", message_id="5601",
+        return shown_session(conn, card_id=card.id, guild_id="2001", channel_id="3301", message_id="5601",
                             starts_at=FAR_FUTURE, ends_at=FAR_FUTURE + 3600, proposer_id="1002", now=1,
                             location_text=SESSION_LOCATION)
 

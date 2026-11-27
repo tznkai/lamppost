@@ -512,6 +512,11 @@ Any change that moves referenced code must update `REVIEW.md` in the same change
   message columns); core 0012 then dropped them.
   Only `lamppost_fluxer/bindings.py` reads or writes `fluxer_*` tables. Core tables hold no card, copy or board message
   ids. Sessions, polls, play-now, mirrors, RSVPs and wake DMs still hold theirs until Phases 4 and 5 move them.
+- Session message binding (`lamppost_fluxer` migration 0002, `after-core: 12`, `fluxer_session_message`, keyed by session
+  id): core 13 drops `sessions.message_id` after this copy (`-- needs-extra-sets`, `-- foreign-keys: off`, 12-step
+  rebuild). A session is stored first and shown second: a stored session with no binding is never shown, and a failed
+  show removes its row. Until the show binds it, the session has no jump link, its edit is skipped, and reconcile skips
+  it (`reactors_no_message`), so the next-session line shows the time and count only.
 - Reaction tables (migration 0006): `requests` is rebuilt with statuses `open`, `ready`, `expired` and `cleared`, and a
   partial unique index `requests_open_once` keeps one open row per card and requester. New tables: `wake_request_dm`
   (the admin DMs about a request), `card_follow_role` (`role_id` unique: a role follows one card), `card_play_now_channel`,

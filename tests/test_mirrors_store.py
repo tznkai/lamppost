@@ -13,7 +13,7 @@ import pytest
 
 from tests.dbutil import open_test_db
 from lamppost_fluxer import mirrors, play_now, polls
-from lamppost.domain import sessions
+from tests.session_util import shown_session
 from lamppost.domain import cards, subscriptions
 from lamppost.store.db import Database
 
@@ -47,7 +47,7 @@ async def world(db: Database) -> dict[str, int]:
         card_id = cards.create_card(conn, slug="mc", title="Minecraft", author_id="1001", now=1)
         sub_a = _both_sub(conn, card_id, CHANNEL_A)
         sub_b = _both_sub(conn, card_id, CHANNEL_B)
-        session_id = sessions.add(conn, card_id=card_id, guild_id=GUILD, channel_id=HOME_CHANNEL,
+        session_id = shown_session(conn, card_id=card_id, guild_id=GUILD, channel_id=HOME_CHANNEL,
                                   message_id="5001", starts_at=1000, ends_at=2000, proposer_id="1101", now=1)
         poll_id = polls.create(conn, card_id=card_id, guild_id=GUILD, channel_id=HOME_CHANNEL, message_id="5002",
                                starter_id="1101", kind="approval", parent_poll_id=None, now=1, closes_at=9000,

@@ -17,7 +17,7 @@ from fluxer_client import events
 from fluxer_client.roles import RoleCache
 from fluxer_client.rest import FluxerREST
 from tests.dbutil import open_test_db
-from lamppost_fluxer import mirrors, rsvp_reactions
+from lamppost_fluxer import bindings, mirrors, rsvp_reactions
 from lamppost.domain import sessions
 from lamppost.domain import cards, subscriptions
 from lamppost.domain.locks import CardLocks
@@ -250,9 +250,9 @@ async def mirror_message(world: SimpleNamespace, sub_id: int, session_id: int) -
 
 
 async def home_message(world: SimpleNamespace, session_id: int) -> str:
-    session = await world.db.run(lambda c: sessions.get(c, session_id))
-    assert session is not None and session.message_id is not None
-    return session.message_id
+    message_id = await world.db.run(lambda c: bindings.session_message(c, session_id))
+    assert message_id is not None
+    return message_id
 
 
 async def going(world: SimpleNamespace, session_id: int) -> list[str]:

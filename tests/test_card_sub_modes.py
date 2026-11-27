@@ -19,8 +19,9 @@ from fluxer_client import events
 from fluxer_client.roles import RoleCache
 from tests import fluxer_seed
 from tests.dbutil import open_test_db
-from lamppost_fluxer import card_commands, mirrors, play_now, polls, text, rsvp_reactions
+from lamppost_fluxer import bindings, card_commands, mirrors, play_now, polls, text, rsvp_reactions
 from lamppost.domain import sessions
+from tests.session_util import shown_session
 from lamppost.domain import cards, subscriptions
 from lamppost.store.db import Database
 from lamppost_fluxer.dm_backoff import DmBackoff
@@ -197,10 +198,10 @@ async def seed_scope(world: World, card_id: int, sub_id: int) -> dict[str, int]:
     """Rows the scope owns: an upcoming session with one attendee going, an open poll, a live play-now post, and one
     mirror of a home session. Each is set up through the Phase 1 stores."""
     def seed(conn: Any) -> dict[str, int]:
-        home = sessions.add(conn, card_id=card_id, guild_id=GAMES, channel_id=GAMES_CH, message_id=HOME_MSG,
+        home = shown_session(conn, card_id=card_id, guild_id=GAMES, channel_id=GAMES_CH, message_id=HOME_MSG,
                             starts_at=STARTS, ends_at=STARTS + 3600, proposer_id=ADMIN, now=NOW,
                             location_text="Hall A")
-        scope_session = sessions.add(conn, card_id=card_id, guild_id=FAR, channel_id=FAR_COPY,
+        scope_session = shown_session(conn, card_id=card_id, guild_id=FAR, channel_id=FAR_COPY,
                                      message_id=SCOPE_SESSION_MSG, starts_at=STARTS, ends_at=STARTS + 3600,
                                      proposer_id=ADMIN, now=NOW, location_text="Hall B", scope_sub_id=sub_id)
         for session_id in (home, scope_session):
@@ -522,7 +523,7 @@ async def seed_home(world: World, card_id: int) -> tuple[int, int]:
     """An upcoming home session and an open home poll: the objects a both copy's back-fill mirrors. The poll's one
     recipient must get no ballot from the back-fill. Returns (session id, poll id)."""
     def seed(conn: Any) -> tuple[int, int]:
-        session_id = sessions.add(conn, card_id=card_id, guild_id=GAMES, channel_id=GAMES_CH, message_id=HOME_MSG,
+        session_id = shown_session(conn, card_id=card_id, guild_id=GAMES, channel_id=GAMES_CH, message_id=HOME_MSG,
                                   starts_at=STARTS, ends_at=STARTS + 3600, proposer_id=ADMIN, now=NOW,
                                   location_text="Hall A")
         poll_id = polls.create(conn, card_id=card_id, guild_id=GAMES, channel_id=GAMES_CH, message_id=HOME_POLL_MSG,
@@ -850,7 +851,8 @@ async def test_a_far_vote_and_a_far_rsvp_through_a_both_copy_survive_its_move_to
     session_id = published.session_id
     poll = await world.db.run(lambda c: polls.get(c, poll_id))
     session = await world.db.run(lambda c: sessions.get(c, session_id))
-    assert poll is not None and session is not None and session.message_id is not None
+    assert poll is not None and session is not None
+    assert await world.db.run(lambda c: bindings.session_message(c, session_id)) is not None
     poll_mirror = await world.db.run(lambda c: mirrors.get(c, "poll", poll_id, sub.id))
     session_mirror = await world.db.run(lambda c: mirrors.get(c, "session", session_id, sub.id))
     assert poll_mirror is not None and session_mirror is not None
@@ -866,7 +868,7 @@ async def test_a_far_vote_and_a_far_rsvp_through_a_both_copy_survive_its_move_to
         user_id=FAR_VOTER, channel_id=FAR_COPY, message_id=session_mirror.message_id, guild_id=FAR,
         emoji=events.Emoji(name=rsvp_reactions.GOING_EMOJI, id=None), member_role_ids=None))
     assert await world.db.run(lambda c: sessions.presence_via(c, session_id, FAR_VOTER)) == sub.id
-    home_before = embed_text(world, HOME_PLAY, session.message_id)
+    home_before = embed_text(world, HOME_PLAY, (await world.db.run(lambda c: bindings.session_message(c, session_id))))
 
     # The copy goes from both to local through the real command.
     world.clear_requests()
@@ -893,7 +895,7 @@ async def test_a_far_vote_and_a_far_rsvp_through_a_both_copy_survive_its_move_to
     assert await world.db.run(lambda c: sessions.presence_via(c, session_id, FAR_VOTER)) == sub.id
     counts = await world.db.run(lambda c: sessions.counts_of(c, session_id))
     assert counts.going == 2
-    assert embed_text(world, HOME_PLAY, session.message_id) == home_before
+    assert embed_text(world, HOME_PLAY, (await world.db.run(lambda c: bindings.session_message(c, session_id)))) == home_before
     # (d) a startup reconcile keeps the far RSVP, whose origin mirror is gone
     await flows.interactions.reconcile_sessions()
     rows = await world.db.run(lambda c: sessions.rsvps_of(c, session_id))

@@ -20,6 +20,7 @@ from tests import fluxer_seed
 from tests.dbutil import open_test_db
 from lamppost_fluxer import mirrors, play_now, polls, text
 from lamppost.domain import sessions
+from tests.session_util import shown_session
 from lamppost.domain import cards, subscriptions
 from lamppost.store.db import Database
 from lamppost_fluxer.dm_backoff import DmBackoff
@@ -142,10 +143,10 @@ def seed(conn: Any, state: FakeFluxerState) -> dict[str, int]:
     fluxer_seed.copy(conn, card_id, LOCAL_CH, LOCAL_COPY_MSG, "d" * 64)
     fluxer_seed.copy(conn, card_id, BOTH_CH, BOTH_COPY_MSG, "e" * 64)
 
-    home_session = sessions.add(conn, card_id=card_id, guild_id=GUILD, channel_id=HOME_CH,
+    home_session = shown_session(conn, card_id=card_id, guild_id=GUILD, channel_id=HOME_CH,
                                 message_id=HOME_SESSION_MSG, starts_at=STARTS, ends_at=STARTS + 3600,
                                 proposer_id=ADMIN, now=NOW, location_text="Hall A")
-    local_session = sessions.add(conn, card_id=card_id, guild_id=GUILD, channel_id=LOCAL_CH,
+    local_session = shown_session(conn, card_id=card_id, guild_id=GUILD, channel_id=LOCAL_CH,
                                  message_id=LOCAL_SESSION_MSG, starts_at=STARTS, ends_at=STARTS + 3600,
                                  proposer_id=ADMIN, now=NOW, location_text="Hall B", scope_sub_id=local_sub)
     for session_id in (home_session, local_session):
@@ -390,7 +391,7 @@ async def test_archive_closes_and_cancels_the_objects_of_a_redirect_subscription
         """A redirect copy is not a scope, but a poll and a session can still carry its scope_sub_id: the archive must
         close and cancel them too."""
         redirect_sub = subscriptions.add(conn, card.id, GUILD, REDIRECT_CH)
-        session_id = sessions.add(conn, card_id=card.id, guild_id=GUILD, channel_id=REDIRECT_CH,
+        session_id = shown_session(conn, card_id=card.id, guild_id=GUILD, channel_id=REDIRECT_CH,
                                   message_id=REDIRECT_SESSION_MSG, starts_at=STARTS, ends_at=STARTS + 3600,
                                   proposer_id=ADMIN, now=NOW, location_text="Hall C", scope_sub_id=redirect_sub)
         poll_id = polls.create(conn, card_id=card.id, guild_id=GUILD, channel_id=REDIRECT_CH,

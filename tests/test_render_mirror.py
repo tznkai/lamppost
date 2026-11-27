@@ -39,7 +39,7 @@ def card() -> Any:
 
 
 def session() -> Session:
-    return Session(id=42, card_id=1, guild_id=GAMES_GUILD, channel_id=HOME_CHANNEL, message_id=HOME_MESSAGE,
+    return Session(id=42, card_id=1, guild_id=GAMES_GUILD, channel_id=HOME_CHANNEL,
                    starts_at=STARTS, ends_at=STARTS + 3600, proposer_id="1002", location_text=None, seats=None,
                    recurrence=None, series_id=42, next_posted=False, state="upcoming", closed_at=None, moved=False,
                    headsup_sent=False, created_at=1)

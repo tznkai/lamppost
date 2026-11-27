@@ -22,8 +22,9 @@ import pytest
 from fluxer_client.roles import RoleCache
 from fluxer_client.rest import FluxerREST
 from tests.dbutil import open_test_db
-from lamppost_fluxer import text
+from lamppost_fluxer import bindings, text
 from lamppost.domain import sessions
+from tests.session_util import home_message, session_by_message, shown_session
 from lamppost.domain import cards, subscriptions
 from lamppost.domain.locks import CardLocks
 from lamppost.domain.cards import ManagerRef
@@ -143,7 +144,7 @@ async def add_session(world: World, *, starts: int = S, ends: int | None = None,
     end = starts + HOUR if ends is None else ends
 
     def tx(conn: Any) -> int:
-        return sessions.add(conn, card_id=world.card_id, guild_id=GUILD, channel_id=SESSION_CH, message_id=message,
+        return shown_session(conn, card_id=world.card_id, guild_id=GUILD, channel_id=SESSION_CH, message_id=message,
                             starts_at=starts, ends_at=end, proposer_id=proposer, now=1, location_text=location,
                             seats=seats, recurrence=recurrence, proposer_cap=proposer_cap)
 
@@ -157,7 +158,7 @@ async def row(world: World, session_id: int) -> Session:
 
 
 async def row_by_message(world: World, message_id: str) -> Session:
-    found = await world.db.run(lambda c: sessions.get_by_message(c, message_id))
+    found = await world.db.run(lambda c: session_by_message(c, message_id))
     assert found is not None
     return found
 
@@ -237,7 +238,8 @@ async def test_a_session_ends_at_its_end_time_and_its_message_says_ended(world: 
     assert ended.state == "ended"
     assert ended.closed_at == S + HOUR
     [patch] = patches(world)
-    assert patch.path == f"/api/v1/channels/{SESSION_CH}/messages/{ended.message_id}"
+    message = await world.db.run(lambda c: home_message(c, ended.id))
+    assert patch.path == f"/api/v1/channels/{SESSION_CH}/messages/{message}"
     assert field_value(patch.payload, text.SESSION_FIELD_STATUS) == text.SESSION_ENDED
 
 
@@ -285,7 +287,7 @@ async def test_an_ended_session_whose_message_is_gone_stays_ended_and_cancels_no
     await set_rsvps(world, sid, [(GOING, "going")])
     gone = []
     world.post.set_on_gone(lambda session_id: _record_gone(gone, session_id))   # the cancel hook, as in production
-    message = (await row(world, sid)).message_id
+    message = await world.db.run(lambda c: home_message(c, sid))
     world.state.overrides[f"PATCH /api/v1/channels/{SESSION_CH}/messages/{message}"] = Override(404, SERVER_ERROR)
     world.clock.now = S + HOUR
     await world.jobs.run()
@@ -337,7 +339,7 @@ async def test_a_weekly_local_session_posts_its_next_occurrence_in_the_same_scop
         sub_id = subscriptions.add(conn, world.card_id, GUILD, LOCAL_CH)
         assert subscriptions.set_mode_if(conn, sub_id, "redirect", "local")
         subscriptions.set_local_channel(conn, sub_id, LOCAL_CH)
-        session_id = sessions.add(conn, card_id=world.card_id, guild_id=GUILD, channel_id=LOCAL_CH, message_id="7900",
+        session_id = shown_session(conn, card_id=world.card_id, guild_id=GUILD, channel_id=LOCAL_CH, message_id="7900",
                                   starts_at=S, ends_at=S + HOUR, proposer_id=PROPOSER, now=1, recurrence="weekly",
                                   scope_sub_id=sub_id)
         return sub_id, session_id
@@ -424,8 +426,9 @@ async def test_concurrent_runs_post_each_occurrence_once(world: World) -> None:
     assert (await row(world, sid)).next_posted
 
 
-async def test_a_failed_store_deletes_the_posted_message_and_the_next_run_posts_once(
+async def test_a_failed_store_posts_nothing_and_the_next_run_posts_once(
         world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Store first, then show: a refused store stops before any send, so the mark and the row roll back untouched.
     sid = await add_session(world, recurrence="weekly")
     original_add = sessions.add
     failures: list[int] = []
@@ -439,10 +442,35 @@ async def test_a_failed_store_deletes_the_posted_message_and_the_next_run_posts_
     monkeypatch.setattr(sessions, "add", fail_once)
     world.clock.now = S + DAY
     await world.jobs.run()
-    assert len(posts(world)) == 1
-    assert [r.path for r in deletes(world)] == [f"{SESSION_POSTS}/{_posted_id(world)}"]
-    assert not (await row(world, sid)).next_posted          # the mark rolled back with the failed store
+    assert posts(world) == []
+    assert deletes(world) == []
+    assert not (await row(world, sid)).next_posted          # the mark was never kept
     assert await world.db.run(sessions.all_upcoming) == []  # no row for the failed occurrence
+
+    await world.jobs.run()
+    assert len(posts(world)) == 1
+    assert (await row(world, sid)).next_posted
+
+
+async def test_a_failed_binding_store_deletes_the_posted_occurrence_and_the_next_run_posts_once(
+        world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    sid = await add_session(world, recurrence="weekly")
+    original_bind = bindings.set_session_message
+    failures: list[int] = []
+
+    def fail_once(conn: Any, session_id: int, message_id: str) -> None:
+        if not failures:
+            failures.append(1)
+            raise RuntimeError("bind failed")
+        original_bind(conn, session_id, message_id)
+
+    monkeypatch.setattr(bindings, "set_session_message", fail_once)
+    world.clock.now = S + DAY
+    await world.jobs.run()
+    first = _posted_id(world)
+    assert [r.path for r in deletes(world)] == [f"{SESSION_POSTS}/{first}"]
+    assert not (await row(world, sid)).next_posted          # the mark and the row are undone
+    assert await world.db.run(sessions.all_upcoming) == []
 
     await world.jobs.run()
     assert len(posts(world)) == 2

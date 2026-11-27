@@ -700,8 +700,9 @@ class Interactions:
         emoji = _EMOJI_FOR[choice]
         mirror_rows = await self._db.run(lambda c: mirrors.for_object(c, "session", session.id))
         try:
-            home = (session.message_id != message_id
-                    and user_id in await self._reactor_ids(session.channel_id, session.message_id, emoji))
+            home_message = await self._db.run(lambda c: bindings.session_message(c, session.id))
+            home = (home_message is not None and home_message != message_id
+                    and user_id in await self._reactor_ids(session.channel_id, home_message, emoji))
         except _ReactorsUnreadable as exc:
             log_event(log, "rsvp_recheck_failed", level=logging.WARNING, session_id=session.id, **exc.fields)
             return None
@@ -796,8 +797,12 @@ class Interactions:
 
     async def _read_reactions(self, listed: Session) -> dict[rsvp.Choice, set[str]]:
         """The reactors on each RSVP reaction of the session's home message. Raises _ReactorsUnreadable if any list is not
-        read in full, so the caller can leave every row alone."""
-        return await self._read_message_reactions(listed.channel_id, listed.message_id)
+        read in full, so the caller can leave every row alone. A session with no home message binding has nothing to read
+        (it was stored but not shown), so it is skipped rather than read as empty."""
+        message_id = await self._db.run(lambda c: bindings.session_message(c, listed.id))
+        if message_id is None:
+            raise _ReactorsUnreadable({"reason": "reactors_no_message"})
+        return await self._read_message_reactions(listed.channel_id, message_id)
 
     async def _read_message_reactions(self, channel_id: str, message_id: str) -> dict[rsvp.Choice, set[str]]:
         readings: dict[rsvp.Choice, set[str]] = {}

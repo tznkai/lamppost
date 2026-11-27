@@ -45,7 +45,6 @@ class Session:
     card_id: int
     guild_id: str
     channel_id: str
-    message_id: str
     starts_at: int
     ends_at: int
     proposer_id: str
@@ -62,14 +61,14 @@ class Session:
     scope_sub_id: int | None = None   # None is the home card; otherwise the subscription the session belongs to
 
 
-_COLUMNS = ("id, card_id, guild_id, channel_id, message_id, starts_at, ends_at, proposer_id, location_text, seats, "
+_COLUMNS = ("id, card_id, guild_id, channel_id, starts_at, ends_at, proposer_id, location_text, seats, "
             "recurrence, series_id, next_posted, state, closed_at, moved, headsup_sent, created_at, scope_sub_id")
 
 
 def _load(row: tuple) -> Session:
-    (session_id, card_id, guild_id, channel_id, message_id, starts_at, ends_at, proposer_id, location_text, seats,
+    (session_id, card_id, guild_id, channel_id, starts_at, ends_at, proposer_id, location_text, seats,
      recurrence, series_id, next_posted, state, closed_at, moved, headsup_sent, created_at, scope_sub_id) = row
-    return Session(session_id, card_id, guild_id, channel_id, message_id, starts_at, ends_at, proposer_id,
+    return Session(session_id, card_id, guild_id, channel_id, starts_at, ends_at, proposer_id,
                    location_text, seats, recurrence, series_id, bool(next_posted), state, closed_at, bool(moved),
                    bool(headsup_sent), created_at, scope_sub_id)
 
@@ -102,7 +101,7 @@ def check_caps(conn: sqlite3.Connection, card_id: int, proposer_id: str | None, 
         raise SessionCapReached("proposer")
 
 
-def add(conn: sqlite3.Connection, *, card_id: int, guild_id: str, channel_id: str, message_id: str,
+def add(conn: sqlite3.Connection, *, card_id: int, guild_id: str, channel_id: str,
         starts_at: int, ends_at: int, proposer_id: str, now: int, location_text: str | None = None,
         seats: int | None = None, recurrence: str | None = None, series_id: int | None = None,
         proposer_cap: bool = True, maybe: Sequence[str] = (), scope_sub_id: int | None = None) -> int:
@@ -112,10 +111,10 @@ def add(conn: sqlite3.Connection, *, card_id: int, guild_id: str, channel_id: st
     states are recomputed in the same transaction. With `maybe` empty, no statement beyond the insert runs."""
     check_caps(conn, card_id, proposer_id if proposer_cap else None, scope_sub_id=scope_sub_id)
     cur = conn.execute(
-        "INSERT INTO sessions (card_id, guild_id, channel_id, message_id, starts_at, ends_at, proposer_id, "
+        "INSERT INTO sessions (card_id, guild_id, channel_id, starts_at, ends_at, proposer_id, "
         "location_text, seats, recurrence, series_id, created_at, scope_sub_id) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (card_id, guild_id, channel_id, message_id, starts_at, ends_at, proposer_id, location_text, seats,
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (card_id, guild_id, channel_id, starts_at, ends_at, proposer_id, location_text, seats,
          recurrence, series_id, now, scope_sub_id))
     session_id = cur.lastrowid
     conn.execute("UPDATE sessions SET series_id = ? WHERE id = ?",
@@ -141,7 +140,7 @@ def provisional(*, card_id: int, guild_id: str, channel_id: str, starts_at: int,
                 now: int, location_text: str | None = None, seats: int | None = None) -> Session:
     """The session that a first post renders before it is stored: no id yet, and every field set explicitly. Nothing
     reads it from the database. The store assigns the real id in `add`."""
-    return Session(id=0, card_id=card_id, guild_id=guild_id, channel_id=channel_id, message_id="0",
+    return Session(id=0, card_id=card_id, guild_id=guild_id, channel_id=channel_id,
                    starts_at=starts_at, ends_at=ends_at, proposer_id=proposer_id, location_text=location_text,
                    seats=seats, recurrence=None, series_id=0, next_posted=False, state="upcoming", closed_at=None,
                    moved=False, headsup_sent=False, created_at=now)
@@ -149,11 +148,6 @@ def provisional(*, card_id: int, guild_id: str, channel_id: str, starts_at: int,
 
 def get(conn: sqlite3.Connection, session_id: int) -> Session | None:
     rows = _rows(conn, f"SELECT {_COLUMNS} FROM sessions WHERE id = ?", (session_id,))
-    return rows[0] if rows else None
-
-
-def get_by_message(conn: sqlite3.Connection, message_id: str) -> Session | None:
-    rows = _rows(conn, f"SELECT {_COLUMNS} FROM sessions WHERE message_id = ?", (message_id,))
     return rows[0] if rows else None
 
 
@@ -305,6 +299,16 @@ def mark_next_posted_if(conn: sqlite3.Connection, session_id: int) -> bool:
     cur = conn.execute("UPDATE sessions SET next_posted = 1 WHERE id = ? AND next_posted = 0 "
                        "AND recurrence = 'weekly'", (session_id,))
     return cur.rowcount == 1
+
+
+def unmark_next_posted(conn: sqlite3.Connection, session_id: int) -> None:
+    """Undoes `mark_next_posted_if` when the successor it marked could not be shown, so the next tick retries it."""
+    conn.execute("UPDATE sessions SET next_posted = 0 WHERE id = ?", (session_id,))
+
+
+def delete(conn: sqlite3.Connection, session_id: int) -> None:
+    """Removes a session that was stored but could not be shown. Its RSVP rows and its message binding go with it."""
+    conn.execute("DELETE FROM sessions WHERE id = ?", (session_id,))
 
 
 def mark_headsup_if(conn: sqlite3.Connection, session_id: int) -> bool:

@@ -23,6 +23,7 @@ from tests import fluxer_seed
 from tests.dbutil import open_test_db
 from lamppost_fluxer import poll_members, polls, render, text
 from lamppost.domain import sessions
+from tests.session_util import shown_session
 from lamppost.domain import cards, subscriptions
 from lamppost.domain.locks import CardLocks
 from lamppost_fluxer.config import Config
@@ -274,7 +275,8 @@ def reaction_removals(state: FakeFluxerState, message: str = POLL_MSG) -> list[t
 async def sessions_all(world: World) -> list[tuple[int, str, int, str]]:
     def read(conn: Any) -> list[tuple[int, str, int, str]]:
         return [tuple(row) for row in conn.execute(
-            "SELECT id, proposer_id, starts_at, message_id FROM sessions ORDER BY id").fetchall()]
+            "SELECT s.id, s.proposer_id, s.starts_at, b.message_id FROM sessions s "
+            "JOIN fluxer_session_message b ON b.session_id = s.id ORDER BY s.id").fetchall()]
 
     return await world.db.run(read)
 
@@ -374,7 +376,7 @@ async def test_a_starter_at_the_session_cap_gets_the_cap_text_and_no_session(wor
 
     def fill(conn: Any) -> None:
         for index in range(3):   # MAX_PER_PROPOSER
-            sessions.add(conn, card_id=world.card_id, guild_id=GUILD, channel_id=PLAY, message_id=f"98{index:02d}",
+            shown_session(conn, card_id=world.card_id, guild_id=GUILD, channel_id=PLAY, message_id=f"98{index:02d}",
                          starts_at=ONE + index * DAY, ends_at=ONE + index * DAY + 3600, proposer_id=STARTER, now=NOW)
 
     await world.db.run(fill)
@@ -649,7 +651,7 @@ async def fill_sessions(world: World, proposers: tuple[str, ...]) -> None:
     """One upcoming session per proposer, each at its own time, so the card and proposer counts are as given."""
     def fill(conn: Any) -> None:
         for index, proposer in enumerate(proposers):
-            sessions.add(conn, card_id=world.card_id, guild_id=GUILD, channel_id=PLAY, message_id=f"98{index:02d}",
+            shown_session(conn, card_id=world.card_id, guild_id=GUILD, channel_id=PLAY, message_id=f"98{index:02d}",
                          starts_at=ONE + index * DAY, ends_at=ONE + index * DAY + 3600, proposer_id=proposer, now=NOW)
 
     await world.db.run(fill)

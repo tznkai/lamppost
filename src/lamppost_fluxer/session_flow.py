@@ -353,29 +353,39 @@ class SessionFlow:
                 effective_location=sessions.effective_location(provisional, fresh),
                 effective_seats=sessions.effective_seats(provisional, fresh),
                 instance_url=self._config.instance_url, provisional=True)
-            try:
-                sent = await self._session_post.send_session(channel_id, payload)
-            except Exception as exc:  # noqa: BLE001 - a failed post is told to the proposer; the cause is logged by type
-                log_event(log, "session_post_failed", level=logging.WARNING, card_id=card_id,
-                          reason=type(exc).__name__)
-                return Published(reply=text.SESSION_POST_FAILED)
-            message_id = sent.get("id") if isinstance(sent, dict) else None
-            if not is_snowflake(message_id):
-                log_event(log, "session_post_failed", level=logging.WARNING, card_id=card_id,
-                          reason="bad_message_id")
-                return Published(reply=text.SESSION_POST_FAILED)
+            # Store first, then show: a stored row with no binding is never shown, and a failed show removes it.
             try:
                 session_id = await self._db.run(lambda c: sessions.add(
-                    c, card_id=card_id, guild_id=guild_id, channel_id=channel_id, message_id=message_id,
+                    c, card_id=card_id, guild_id=guild_id, channel_id=channel_id,
                     starts_at=slot, ends_at=slot + length, proposer_id=proposer_id, now=int(now), maybe=maybe,
                     scope_sub_id=scope_sub_id))
-            except Exception as exc:  # noqa: BLE001 - with no row the message would never end: it is deleted
-                await self._session_post.delete_unstored(channel_id, message_id)
+            except Exception as exc:  # noqa: BLE001 - nothing is stored and nothing is posted
                 log_event(log, "session_store_failed", level=logging.WARNING, card_id=card_id,
                           reason=type(exc).__name__)
                 if isinstance(exc, sessions.SessionCapReached):
                     return Published(reply=text.SESSION_CAP[exc.kind].format(card=render.escape(fresh.title)),
                                      cap=exc.kind)
+                return Published(reply=text.SESSION_POST_FAILED)
+            try:
+                sent = await self._session_post.send_session(channel_id, payload)
+            except Exception as exc:  # noqa: BLE001 - a failed post is told to the proposer; the cause is logged by type
+                await self._db.run(lambda c: sessions.delete(c, session_id))
+                log_event(log, "session_post_failed", level=logging.WARNING, card_id=card_id,
+                          reason=type(exc).__name__)
+                return Published(reply=text.SESSION_POST_FAILED)
+            message_id = sent.get("id") if isinstance(sent, dict) else None
+            if not is_snowflake(message_id):
+                await self._db.run(lambda c: sessions.delete(c, session_id))
+                log_event(log, "session_post_failed", level=logging.WARNING, card_id=card_id,
+                          reason="bad_message_id")
+                return Published(reply=text.SESSION_POST_FAILED)
+            try:
+                await self._db.run(lambda c: bindings.set_session_message(c, session_id, message_id))
+            except Exception as exc:  # noqa: BLE001 - with no binding the message would never end: it is deleted
+                await self._session_post.delete_unstored(channel_id, message_id)
+                await self._db.run(lambda c: sessions.delete(c, session_id))
+                log_event(log, "session_store_failed", level=logging.WARNING, card_id=card_id,
+                          reason=type(exc).__name__)
                 return Published(reply=text.SESSION_POST_FAILED)
         # After the lock: the three RSVP seeds, the footer edit, the proposer's jump link, and a poller kick.
         try:

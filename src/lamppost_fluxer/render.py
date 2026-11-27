@@ -21,7 +21,7 @@ from lamppost.domain import sessions
 from lamppost.domain.cards import Address, Card, ChannelLink
 from lamppost.domain.resolver import CardStatus, StatusKind
 from lamppost.views import NextSession as CoreNextSession
-from lamppost_fluxer import mirrors, poll_count, poll_letters, text
+from lamppost_fluxer import bindings, mirrors, poll_count, poll_letters, text
 from lamppost_fluxer.status_text import status_label
 
 if TYPE_CHECKING:  # type-only imports
@@ -184,11 +184,14 @@ def next_session_for_render(conn: sqlite3.Connection, view: CoreNextSession, sco
 
 
 def _session_link(conn: sqlite3.Connection, session_id: int, scope: Subscription | None) -> tuple[str, str, str] | None:
+    """The jump for a session shown in `scope`. A stored session with no message binding (between its store and its
+    show) has no link, and its line still shows the time and the count."""
     session = sessions.get(conn, session_id)
     if session is None:
         return None
     if scope is None or session.scope_sub_id == scope.id:
-        return session.guild_id, session.channel_id, session.message_id
+        message_id = bindings.session_message(conn, session.id)
+        return None if message_id is None else (session.guild_id, session.channel_id, message_id)
     mirror = mirrors.get(conn, "session", session.id, scope.id)
     return None if mirror is None else (scope.guild_id, mirror.channel_id, mirror.message_id)
 

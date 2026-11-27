@@ -22,7 +22,7 @@ from fluxer_client.roles import RoleCache
 from fluxer_client.rest import FluxerREST
 from tests import fluxer_seed
 from tests.dbutil import open_test_db
-from lamppost_fluxer import play_now, polls, text
+from lamppost_fluxer import bindings, play_now, polls, text
 from lamppost.domain import sessions
 from lamppost.domain import cards, subscriptions
 from lamppost.domain.locks import CardLocks
@@ -321,7 +321,8 @@ async def test_home_objects_never_reach_a_local_channel_and_local_objects_never_
         [row.channel_id for row in polls.list_for_scope(c, s.local_id)],
         [row.channel_id for row in play_now.list_for_scope(c, s.local_id)]))
     assert all(channel == FAR_LOCAL for rows in local_rows for channel in rows)
-    local_message_ids = {LOCAL_MSG, local_sessions[0].message_id, local_poll.message_id, local_play.message_id}
+    local_session_message = await s.db.run(lambda c: bindings.session_message(c, local_sessions[0].id))
+    local_message_ids = {LOCAL_MSG, local_session_message, local_poll.message_id, local_play.message_id}
     for request in s.state.requests[local_mark:]:
         if request.path.startswith((PLAY_MESSAGES, GAMES_PATH)):
             assert not any(f"/messages/{mid}" in request.path for mid in local_message_ids), request.path

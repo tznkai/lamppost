@@ -901,7 +901,7 @@ def test_fluxer_0001_runs_on_a_file_left_exactly_at_core_11(tmp_path: Path, monk
     lamppost.app.open_database(path).close()
 
     with contextlib.closing(sqlite3.connect(path)) as c:
-        assert c.execute("PRAGMA user_version").fetchone() == (12,)
+        assert c.execute("PRAGMA user_version").fetchone() == (13,)
         assert c.execute("SELECT card_id, channel_id, message_id, rendered_hash FROM fluxer_card_message"
                          ).fetchall() == [(rows.card_id, GAMES_CHANNEL, rows.card_message_id, HASH)]
         assert c.execute("SELECT sub_id, message_id, content_hash FROM fluxer_copy_message").fetchall() == [
@@ -911,7 +911,7 @@ def test_fluxer_0001_runs_on_a_file_left_exactly_at_core_11(tmp_path: Path, monk
         assert c.execute("SELECT channel_id FROM card_subscription WHERE id = ?", (rows.sub_id,)).fetchone() == (
             COPY_CHANNEL,)
         assert dict(c.execute("SELECT component, version FROM schema_versions").fetchall()) == {
-            "core": 12, "fluxer": 1}
+            "core": 13, "fluxer": 2}
 
 
 def test_tagged_extra_pending_exactly_at_its_core_version_runs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,

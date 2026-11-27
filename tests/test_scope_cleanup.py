@@ -21,6 +21,7 @@ from fluxer_client.roles import RoleCache
 from tests.dbutil import open_test_db
 from lamppost_fluxer import mirrors, play_now, polls, scope_cleanup
 from lamppost.domain import sessions
+from tests.session_util import shown_session
 from lamppost.domain import cards, subscriptions
 from lamppost_fluxer.card_commands import CardContext
 from lamppost.domain.locks import CardLocks
@@ -149,10 +150,10 @@ def seed(conn: Any) -> dict[str, int]:
     sub_id = subscriptions.add(conn, card_id, FAR_GUILD, FAR_CH)
     assert subscriptions.set_mode_if(conn, sub_id, "redirect", "local")
 
-    home_session = sessions.add(conn, card_id=card_id, guild_id=HOME_GUILD, channel_id=HOME_CH,
+    home_session = shown_session(conn, card_id=card_id, guild_id=HOME_GUILD, channel_id=HOME_CH,
                                 message_id=HOME_SESSION_MSG, starts_at=STARTS, ends_at=STARTS + 3600,
                                 proposer_id=PROPOSER, now=NOW, location_text="Hall A")
-    scope_session = sessions.add(conn, card_id=card_id, guild_id=FAR_GUILD, channel_id=FAR_CH,
+    scope_session = shown_session(conn, card_id=card_id, guild_id=FAR_GUILD, channel_id=FAR_CH,
                                  message_id=SCOPE_SESSION_MSG, starts_at=STARTS, ends_at=STARTS + 3600,
                                  proposer_id=PROPOSER, now=NOW, location_text=LOCATION, scope_sub_id=sub_id)
     for session_id in (home_session, scope_session):
@@ -341,7 +342,7 @@ def _session_jobs(world: World, tick: _Tick) -> SessionJobs:
 
 def _add_ended_weekly(conn: Any, world: World) -> int:
     """A scope's weekly occurrence that has ended: the scope's end cancels only upcoming rows, so its series stays."""
-    session_id = sessions.add(conn, card_id=world.card_id, guild_id=FAR_GUILD, channel_id=FAR_CH,
+    session_id = shown_session(conn, card_id=world.card_id, guild_id=FAR_GUILD, channel_id=FAR_CH,
                               message_id=WEEKLY_MSG, starts_at=STARTS, ends_at=STARTS + 3600, proposer_id=PROPOSER,
                               now=NOW, recurrence="weekly", scope_sub_id=world.sub_id)
     assert sessions.end_if(conn, session_id, STARTS + 3600)
