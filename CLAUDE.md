@@ -1,12 +1,13 @@
 <!-- SPDX-FileCopyrightText: 2026 K. Chen -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 
-# Fluxer Activity Panel
+# LampPost
 
-Last verified: 2026-11-23
+Last verified: 2026-11-26
 
 Standalone project with two packages under `src/`: `fluxer_client` (a panel-agnostic Fluxer REST and
-gateway client) and `lamppost_fluxer` (the activity panel bot built on it). `README.md` has the
+gateway client) and `lamppost_fluxer` (the LampPost bot built on it). `fluxer_panel` is a two-file shim that keeps
+`python -m fluxer_panel` working for existing deployments. `README.md` has the
 user-facing description, the purge status file format and the "Exit 3" recovery steps.
 
 ## Purpose and boundary
@@ -19,6 +20,8 @@ user-facing description, the purge status file format and the "Exit 3" recovery 
 - `src/fluxer_client/`: `ids.py` (snowflake checks), `rest.py` (REST client), `gateway.py`, `events.py`
   (gateway dispatches to frozen dataclasses; unknown or malformed payloads give `None` and log the field name only),
   `roles.py`.
+- `src/fluxer_panel/`: the deprecated entry point, `__init__.py` and `__main__.py` only. `tests/test_repo_hygiene.py`
+  enforces that it holds nothing else.
 - `src/lamppost_fluxer/`: `__main__.py` (`run|purge` entry point), `config.py`, `db.py` (single SQLite connection),
   `migrations/` (numbered SQL, see Database), `purge.py`, `admin.py`, `bot.py`, `logs.py`, `fsutil.py`. Sessions:
   `scope.py` (the scope a press or a row belongs to: home, or one local/both subscription; `resolve_scope` reads the

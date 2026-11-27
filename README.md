@@ -1,14 +1,15 @@
 <!-- SPDX-FileCopyrightText: 2026 K. Chen -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 
-# Fluxer activity panel
+# LampPost
 
+LampPost keeps game-server status cards, sessions and polls in Fluxer.
 
 This project holds two Python packages under `src/`:
 
 - `fluxer_client`: a panel-agnostic Fluxer client with REST, gateway, role cache
   and snowflake id helpers.
-- `lamppost_fluxer`: the activity panel bot built on `fluxer_client`.
+- `lamppost_fluxer`: the LampPost bot built on `fluxer_client`.
 
 Configuration comes from environment variables. See `.env.example` for the names. The code
 never loads `.env`; the operator sources it in the shell.
@@ -21,7 +22,7 @@ Outside of this section of the README, including the rest of this file, this pro
 
 ## Bot setup
 
-The operator does these steps in the Fluxer community the panel serves:
+The operator does these steps in the Fluxer community LampPost serves:
 
 1. Give the bot these permissions. Manage Roles creates follow roles and adds or removes a member's follow role.
    Manage Messages removes a member's reaction after a press. Add Reactions lets the bot seed the buttons.
@@ -615,17 +616,17 @@ Run the three checks:
 
 ## Exit 3: database refused
 
-The panel opens its SQLite database before it connects to Fluxer. If the database
+LampPost opens its SQLite database before it connects to Fluxer. If the database
 cannot be used safely, it exits with code 3 and logs one of these events. Nothing is
 connected and the file is not written to except as described.
 
 - **`db_quarantined` or `db_quarantine_pending`**: the database was corrupt (or failed
-  its integrity check). The panel moved `panel.db` (and any `-wal`, `-shm` or `-journal` files) to
-  `panel.db.corrupt`, or `.corrupt.1` and so on on repeat. The panel refuses every
+  its integrity check). LampPost moved `panel.db` (and any `-wal`, `-shm` or `-journal` files) to
+  `panel.db.corrupt`, or `.corrupt.1` and so on on repeat. LampPost refuses every
   start until the operator acts. Either restore `panel.db` from `panel.db.corrupt` if
   that file is recoverable, from a `panel.db.pre-v<N>` backup, or from an external
   backup; or move the `panel.db.corrupt*` files out of the data directory. Starting
-  with an empty database is always a deliberate operator choice: the panel never
+  with an empty database is always a deliberate operator choice: LampPost never
   creates one on its own while quarantined files are present.
 - **`db_schema_newer`**: the database was written by a newer version of the code (its
   schema version is higher than this build knows). The file is left unchanged. Deploy
@@ -633,7 +634,7 @@ connected and the file is not written to except as described.
   the newer release should be redeployed).
 - **`db_unavailable`**: the database, or the data directory it lives in, cannot be read or
   written by this process, or the database could not be used. The file was not touched.
-  The panel checks that it can write the database before it connects, so this covers:
+  LampPost checks that it can write the database before it connects, so this covers:
   - the data directory is not readable, writable and searchable by this process. The panel
     needs to read it to look for quarantined files, and to write and search it to create
     `panel.db`, `panel.db-wal` and `panel.db-shm`. This includes a missing database in a
@@ -645,19 +646,35 @@ connected and the file is not written to except as described.
   - another connection holding the write lock for longer than 5 seconds. Stop the other
     process, then start again.
   - a `panel.db-journal` file next to `panel.db`. This is a pre-WAL rollback journal left
-    behind by an interrupted transaction, and the panel refuses to read past it. The panel
+    behind by an interrupted transaction, and LampPost refuses to read past it. LampPost
     does not roll it back itself. Open the database once with a read-write SQLite client (for
     example the `sqlite3` shell, where it is installed, running `PRAGMA user_version;`). That
     open rolls the journal back and removes it. Do not delete the journal by hand.
 
-The panel does not prevent a second instance from running against the same database.
-Running two panels against one database is unsupported.
+LampPost does not prevent a second instance from running against the same database.
+Running two LampPost bots against one database is unsupported.
 
 Exit 1 with a `fatal_error` event means something else failed while opening the database,
 such as the data directory could not be created (for example, its parent is a regular file).
 That is not a refusal and does not quarantine anything.
 
 ## Release notes
+
+### v0.6.0
+
+- The project was called Fluxer Activity Panel up to v0.5.0. It is now renamed LampPost. Its distribution and package
+  names are `lamppost` and `lamppost_fluxer`. Behaviour is unchanged, and no configuration change is needed.
+
+#### Upgrading from Fluxer Activity Panel
+
+- The package and distribution names are now `lamppost_fluxer` and `lamppost`. `python -m fluxer_panel` still works
+  and logs `deprecated_entry_point` once. `python -m lamppost_fluxer` is the new entry point, so update any service
+  command to use it.
+- Environment variable names, `DATA_DIR`, `panel.db` and `purge-status.json` are unchanged. The bot still opens the
+  same database and writes the same status file, so the data does not move.
+- The public repository is renamed from `fluxer-activity-panel` to `lamppost`. Update an existing clone with
+  `git remote set-url origin <new-repository-url>`.
+- The gateway identify name is now `lamppost`, which is how the bot describes itself to Fluxer.
 
 ### v0.5.0
 
