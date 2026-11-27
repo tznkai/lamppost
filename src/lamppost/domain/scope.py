@@ -47,7 +47,6 @@ def scope_for_sub(conn: sqlite3.Connection, card: Card, sub: Subscription) -> Sc
     return Scope(card_id=card.id, sub=sub, guild_id=sub.guild_id, role=cards.get_subscription_role(conn, sub.id))
 
 
-
 def resolve_scope(conn: sqlite3.Connection, card: Card, *, home_community: bool, sub_id: int | None,
                   games_guild_id: str | None) -> Scope | Elsewhere:
     """A card message, a play-now post or a home copy in the games community is the home scope. A far card, play-now

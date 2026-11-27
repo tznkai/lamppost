@@ -53,6 +53,7 @@ _MANAGER_ONLY = {
     PowerState.UNKNOWN: StatusKind.UNKNOWN,
 }
 
+
 def resolve(
     *,
     has_manager: bool,
