@@ -16,7 +16,7 @@ import pytest
 from fluxer_client.roles import RoleCache
 from lamppost_fluxer import cards, subscriptions, text
 from lamppost_fluxer.cards import FollowRole
-from lamppost_fluxer.db import Database
+from lamppost.store.db import Database
 from lamppost_fluxer.games import BotIdentity, GamesGuild
 from lamppost_fluxer.pacer import ChannelPacer
 from lamppost_fluxer.presses import FOLLOW_EMOJI

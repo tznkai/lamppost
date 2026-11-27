@@ -12,8 +12,8 @@ from typing import Any
 
 import pytest
 
-import lamppost_fluxer.db as dbmod
-from lamppost_fluxer.db import Database, DatabaseRefused
+import lamppost.store.db as dbmod
+from lamppost.store.db import Database, DatabaseRefused
 
 SESSION_COLUMNS = {"id", "card_id", "guild_id", "channel_id", "message_id", "starts_at", "ends_at", "proposer_id",
                    "location_text", "seats", "recurrence", "series_id", "next_posted", "state", "closed_at",

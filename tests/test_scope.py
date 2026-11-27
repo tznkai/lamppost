@@ -15,7 +15,7 @@ from fluxer_client.rest import FluxerREST
 from lamppost_fluxer import cards, scope, subscriptions
 from lamppost_fluxer.cards import ChannelLink
 from lamppost_fluxer.config import Config
-from lamppost_fluxer.db import Database
+from lamppost.store.db import Database
 from lamppost_fluxer.presses import Surface
 from tests.fakes import FakeFluxerState, make_rest_app
 

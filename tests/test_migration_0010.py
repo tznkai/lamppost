@@ -12,9 +12,9 @@ from typing import Any
 
 import pytest
 
-import lamppost_fluxer.db as dbmod
+import lamppost.store.db as dbmod
 from lamppost_fluxer import cards, sessions
-from lamppost_fluxer.db import Database, DatabaseRefused
+from lamppost.store.db import Database, DatabaseRefused
 
 NEW_TABLES = ("subscription_follow_role", "mirror_message")
 HASH = "a" * 64

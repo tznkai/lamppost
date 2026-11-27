@@ -23,7 +23,7 @@ from lamppost_fluxer import card_fields, cards, render, sessions, text
 from lamppost_fluxer.card_commands import CardLocks
 from lamppost_fluxer.cards import CardFieldError
 from lamppost_fluxer.config import Config
-from lamppost_fluxer.db import Database
+from lamppost.store.db import Database
 from lamppost_fluxer.dm_backoff import DmBackoff
 from lamppost_fluxer.dm_router import DmRouter, NonAdminLimiter
 from lamppost.logs import FIELDS_ATTR

@@ -23,7 +23,7 @@ from lamppost_fluxer import board, cards, play_now, render, wake_requests
 from lamppost_fluxer.card_commands import CardLocks
 from lamppost_fluxer.cards import ChannelLink
 from lamppost_fluxer.config import Config
-from lamppost_fluxer.db import Database
+from lamppost.store.db import Database
 from lamppost_fluxer.poller import Poller
 from lamppost_fluxer.polls import Poll, PollOption, PollView, Vote
 from lamppost_fluxer.resolver import CardStatus, StatusKind

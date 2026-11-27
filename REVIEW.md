@@ -129,10 +129,10 @@ Paths are relative to this directory.
 - `src/lamppost_fluxer/__main__.py:187` `gw_task.cancel()` — `run()`'s finally cancels the gateway task first, so the session never closes under a live reconnect.
 - `src/lamppost_fluxer/__main__.py:192` `poller_task.cancel()` — the card poller is cancelled and awaited after the gateway task and before the purge task, so no card write is in flight when the session closes.
 - `src/lamppost_fluxer/__main__.py:199` `purge_task.cancel()` — the purge task is cancelled and awaited on every exit, after the poller.
-- `src/lamppost_fluxer/migrations/0008_sessions.sql:11` `REFERENCES cards(id) ON DELETE RESTRICT` — a card that still has sessions cannot be deleted.
-- `src/lamppost_fluxer/migrations/0008_sessions.sql:23` `state IN ('upcoming', 'ended', 'cancelled')` — the session states the purge reads.
-- `src/lamppost_fluxer/migrations/0008_sessions.sql:29` `CHECK ((state = 'upcoming') = (closed_at IS NULL))` — a session has a close time exactly when it is no longer upcoming, so `closed_at` is the purge's clock.
-- `src/lamppost_fluxer/migrations/0008_sessions.sql:47` `REFERENCES sessions(id) ON DELETE CASCADE` — RSVPs are removed with their session.
+- `src/lamppost/store/migrations/0008_sessions.sql:11` `REFERENCES cards(id) ON DELETE RESTRICT` — a card that still has sessions cannot be deleted.
+- `src/lamppost/store/migrations/0008_sessions.sql:23` `state IN ('upcoming', 'ended', 'cancelled')` — the session states the purge reads.
+- `src/lamppost/store/migrations/0008_sessions.sql:29` `CHECK ((state = 'upcoming') = (closed_at IS NULL))` — a session has a close time exactly when it is no longer upcoming, so `closed_at` is the purge's clock.
+- `src/lamppost/store/migrations/0008_sessions.sql:47` `REFERENCES sessions(id) ON DELETE CASCADE` — RSVPs are removed with their session.
 
 ## Emoji and path encoding
 
@@ -145,22 +145,22 @@ Paths are relative to this directory.
 
 ## DB quarantine and backups
 
-- `src/lamppost_fluxer/db.py:24` `SIDE_FILES = ("-wal", "-shm", "-journal")` — a quarantined database takes its side files with it, including a hot `-journal`.
-- `src/lamppost_fluxer/db.py:60` `_UNAVAILABLE_CODES = frozenset(` — BUSY, READONLY, CANTOPEN and PERM mean this process cannot use the file right now. The panel refuses as `unavailable` and leaves the file alone. Corruption codes are the only ones that quarantine.
-- `src/lamppost_fluxer/db.py:79` `def _check_directory(` — refuses unless the data directory is readable, searchable and writable. This runs before any lookup in the directory.
-- `src/lamppost_fluxer/db.py:93` `def _check_writable(` — pre-checks the existing database file before SQLite creates any side file.
-- `src/lamppost_fluxer/db.py:109` `def _inspect(` — the startup check, through a read-only connection. Any error that is not corruption is refused as `unavailable`.
-- `src/lamppost_fluxer/db.py:117` `?mode=ro", uri=True)` — the inspection connection is opened read-only.
-- `src/lamppost_fluxer/db.py:127` `def _write_probe(` — proves the file can be written and its lock taken. It writes the same `user_version` and always rolls back.
-- `src/lamppost_fluxer/db.py:143` `def _quarantine(` — moves the damaged file and its side files aside under new names. Nothing is overwritten.
-- `src/lamppost_fluxer/db.py:162` `except PermissionError:` — a data directory the process cannot create is `unavailable`. Other `mkdir` errors stay exit 1.
-- `src/lamppost_fluxer/db.py:169` `path.parent.glob(glob.escape(path.name)` — after a quarantine, a missing database with a `.corrupt*` file beside it is refused. The panel never silently replaces it with an empty database.
-- `src/lamppost_fluxer/db.py:171` `log_event(log, "db_quarantine_pending"` — the refusal for the case above.
-- `src/lamppost_fluxer/db.py:182` `raise DatabaseRefused("schema_newer")` — a newer schema is refused, and the file is not touched.
-- `src/lamppost_fluxer/db.py:188` `_primary_code(exc) in _UNAVAILABLE_CODES` — a connection failure with an unavailable code becomes the `unavailable` refusal.
-- `src/lamppost_fluxer/db.py:208` `conn.execute("PRAGMA secure_delete = ON")` — deleted rows are overwritten on disk, so purged data does not survive in free pages. Backup copies are not covered (see the next reference).
-- `src/lamppost_fluxer/db.py:220` `next_free_path(path, f".pre-v{pending[0][0]}")` — the pre-migration backup. A `.pre-v<N>` backup keeps the rows that were purged before it was taken. Rotating those backups is a deployment concern, not a code one.
-- `src/lamppost_fluxer/db.py:226` `# the backup's directory entry must survive` — the backup's directory is fsynced before the migration commits.
+- `src/lamppost/store/db.py:24` `SIDE_FILES = ("-wal", "-shm", "-journal")` — a quarantined database takes its side files with it, including a hot `-journal`.
+- `src/lamppost/store/db.py:60` `_UNAVAILABLE_CODES = frozenset(` — BUSY, READONLY, CANTOPEN and PERM mean this process cannot use the file right now. The panel refuses as `unavailable` and leaves the file alone. Corruption codes are the only ones that quarantine.
+- `src/lamppost/store/db.py:79` `def _check_directory(` — refuses unless the data directory is readable, searchable and writable. This runs before any lookup in the directory.
+- `src/lamppost/store/db.py:93` `def _check_writable(` — pre-checks the existing database file before SQLite creates any side file.
+- `src/lamppost/store/db.py:109` `def _inspect(` — the startup check, through a read-only connection. Any error that is not corruption is refused as `unavailable`.
+- `src/lamppost/store/db.py:117` `?mode=ro", uri=True)` — the inspection connection is opened read-only.
+- `src/lamppost/store/db.py:127` `def _write_probe(` — proves the file can be written and its lock taken. It writes the same `user_version` and always rolls back.
+- `src/lamppost/store/db.py:143` `def _quarantine(` — moves the damaged file and its side files aside under new names. Nothing is overwritten.
+- `src/lamppost/store/db.py:162` `except PermissionError:` — a data directory the process cannot create is `unavailable`. Other `mkdir` errors stay exit 1.
+- `src/lamppost/store/db.py:169` `path.parent.glob(glob.escape(path.name)` — after a quarantine, a missing database with a `.corrupt*` file beside it is refused. The panel never silently replaces it with an empty database.
+- `src/lamppost/store/db.py:171` `log_event(log, "db_quarantine_pending"` — the refusal for the case above.
+- `src/lamppost/store/db.py:182` `raise DatabaseRefused("schema_newer")` — a newer schema is refused, and the file is not touched.
+- `src/lamppost/store/db.py:188` `_primary_code(exc) in _UNAVAILABLE_CODES` — a connection failure with an unavailable code becomes the `unavailable` refusal.
+- `src/lamppost/store/db.py:208` `conn.execute("PRAGMA secure_delete = ON")` — deleted rows are overwritten on disk, so purged data does not survive in free pages. Backup copies are not covered (see the next reference).
+- `src/lamppost/store/db.py:220` `next_free_path(path, f".pre-v{pending[0][0]}")` — the pre-migration backup. A `.pre-v<N>` backup keeps the rows that were purged before it was taken. Rotating those backups is a deployment concern, not a code one.
+- `src/lamppost/store/db.py:226` `# the backup's directory entry must survive` — the backup's directory is fsynced before the migration commits.
 
 ## Live-tool redaction
 
@@ -274,7 +274,7 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 - `src/lamppost_fluxer/cards.py:42` `super().__init__(f"{field}: {rule}")` — `CardFieldError` carries a field name and a rule key. The submitted value is never in the message.
 - `src/lamppost_fluxer/card_fields.py:66` `def suffix(field: str, value: str) -> str:` — the suffix validator. Suffixes are card text and will come from members later, so they are untrusted: composed to NFC, trimmed of spaces only (a newline is refused, not trimmed), runs of spaces collapsed, then 1 to 20 characters. A refusal names the field and the rule, never the value.
 - `src/lamppost_fluxer/card_fields.py:82` `def _suffix_char(` — the allowlist: Unicode letters, decimal digits and `SUFFIX_MARKS` (space and - + . '). Everything else is refused, parentheses, backticks, markdown, `@`, `<`, `#`, controls, format characters, bidi controls and emoji included, and so are the Hangul filler letters (`_BLANK_LETTERS`), which render blank.
-- `src/lamppost_fluxer/migrations/0007_card_slots.sql:19` `suffix NOT GLOB` — the schema's second layer for suffixes, on all three slot tables: length 1-20, trimmed, no double space, and no ASCII control or punctuation other than - + . '.
+- `src/lamppost/store/migrations/0007_card_slots.sql:19` `suffix NOT GLOB` — the schema's second layer for suffixes, on all three slot tables: length 1-20, trimmed, no double space, and no ASCII control or punctuation other than - + . '.
 - `src/lamppost_fluxer/card_commands.py:246` `raise CardFieldError(field_name, "no_slot")` — a suffix is refused on an empty slot. The store's `set_suffix` writes only to a slot that still has a value, so a clear that lands first leaves no suffix behind.
 - `src/lamppost_fluxer/cards.py:403` `table = SLOT_KIND_TABLES[kind]` — the suffix write's table name comes from a fixed map, never from input. An unknown kind raises before any SQL.
 - `src/lamppost_fluxer/card_fields.py:39` `RENAMED_FIELDS = {"text_channel1": "text_channel"}` — the old field name is refused with a reply naming the new one. It is never read as an alias.

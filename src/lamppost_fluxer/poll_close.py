@@ -18,7 +18,7 @@ from typing import Any
 
 from lamppost_fluxer import poll_count, polls
 from lamppost_fluxer.card_commands import CardLocks
-from lamppost_fluxer.db import Database
+from lamppost.store.db import Database
 from lamppost.logs import log_event
 from lamppost_fluxer.poll_post import PollPost
 

@@ -15,7 +15,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from lamppost_fluxer import sessions
-from lamppost_fluxer.db import Database
+from lamppost.store.db import Database
 from lamppost.store.fsutil import atomic_write
 from lamppost.logs import log_event
 from lamppost_fluxer.sessions import Session

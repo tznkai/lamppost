@@ -14,7 +14,7 @@ import pytest
 
 from lamppost_fluxer import cards, render, wake_requests
 from lamppost_fluxer.card_commands import LIST_CHUNK
-from lamppost_fluxer.db import Database
+from lamppost.store.db import Database
 from lamppost.logs import FIELDS_ATTR
 from lamppost_fluxer.request_commands import _age
 from lamppost_fluxer.wake import WakeRequests

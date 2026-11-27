@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from lamppost_fluxer import polls, subscriptions
-from lamppost_fluxer.db import Database
+from lamppost.store.db import Database
 from lamppost_fluxer.polls import MAX_OPTIONS, TooManyOptions
 
 

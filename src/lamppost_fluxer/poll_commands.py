@@ -21,7 +21,7 @@ from fluxer_client.rest import FluxerREST
 from lamppost_fluxer import admin, cards, poll_count, polls, render, text
 from lamppost_fluxer.card_commands import CardLocks, chunks
 from lamppost_fluxer.config import Config
-from lamppost_fluxer.db import Database
+from lamppost.store.db import Database
 from lamppost.logs import log_event
 from lamppost_fluxer.poll_close import PollCloser
 from lamppost_fluxer.poll_flow import RUNOFF_CLOSE_MARGIN, PollFlow

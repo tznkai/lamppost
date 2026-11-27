@@ -22,7 +22,7 @@ from functools import partial
 from fluxer_client.rest import FluxerREST
 from lamppost_fluxer import notify, polls, render, text
 from lamppost_fluxer.config import Config
-from lamppost_fluxer.db import Database
+from lamppost.store.db import Database
 from lamppost_fluxer.dm_backoff import DmBackoff
 from lamppost.logs import log_event
 from lamppost_fluxer.poll_close import PollCloser

@@ -10,9 +10,9 @@ from pathlib import Path
 
 import pytest
 
-from lamppost_fluxer.db import Database
+from lamppost.store.db import Database
 
-# Copied from the schema after src/lamppost_fluxer/migrations/0002_cards.sql. Adding a column means updating this on purpose.
+# Copied from the schema after src/lamppost/store/migrations/0002_cards.sql. Adding a column means updating this on purpose.
 ALLOWED_COLUMNS: dict[str, set[str]] = {
     "cards": {"id", "title", "description", "channel_id", "message_id", "created_by", "approved_by",
               "created_at", "updated_at", "slug", "how_to_join", "first_time", "sort_order",

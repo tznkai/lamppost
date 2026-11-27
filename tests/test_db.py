@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 K. Chen
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Integration tests for lamppost_fluxer.db against real SQLite files under tmp_path."""
+"""Integration tests for lamppost.store.db against real SQLite files under tmp_path."""
 
 from __future__ import annotations
 
@@ -16,8 +16,8 @@ from pathlib import Path
 
 import pytest
 
-import lamppost_fluxer.db as dbmod
-from lamppost_fluxer.db import Database, DatabaseRefused
+import lamppost.store.db as dbmod
+from lamppost.store.db import Database, DatabaseRefused
 
 EXPECTED_TABLES = {
     "cards", "card_location", "card_seats", "card_voice", "card_text_channel", "card_address", "card_manager",
@@ -42,10 +42,11 @@ def _tables(conn: sqlite3.Connection) -> set[str]:
 # Packaging ------------------------------------------------------------------------------------------
 
 def test_migration_is_a_package_resource() -> None:
-    folder = importlib.resources.files("lamppost_fluxer") / "migrations"
+    folder = importlib.resources.files("lamppost.store") / "migrations"
     assert "0001_init.sql" in {entry.name for entry in folder.iterdir()}
     assert "CREATE TABLE cards" in (folder / "0001_init.sql").read_text("utf-8")
     assert [version for version, _ in dbmod.load_migrations()] == list(range(1, len(dbmod.load_migrations()) + 1))
+    assert [version for version, _ in dbmod.load_migrations("lamppost.store")] == list(range(1, 11))
 
 
 def test_migrations_leave_transactions_and_version_to_the_runner() -> None:

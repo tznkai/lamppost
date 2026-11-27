@@ -19,7 +19,7 @@ from fluxer_client.roles import RoleCache
 from lamppost_fluxer import cards, follow_roles, subscriptions
 from lamppost_fluxer.cards import Card, FollowRole
 from lamppost_fluxer.config import Config
-from lamppost_fluxer.db import Database
+from lamppost.store.db import Database
 from lamppost_fluxer.follow_roles import (
     EnsureResult,
     Ensured,

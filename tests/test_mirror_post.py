@@ -20,7 +20,7 @@ from fluxer_client.rest import FluxerREST
 from lamppost_fluxer import cards, mirrors, sessions, subscriptions
 from lamppost_fluxer.cards import Card
 from lamppost_fluxer.config import Config
-from lamppost_fluxer.db import Database
+from lamppost.store.db import Database
 from lamppost_fluxer.games_guard import GamesChannelRefused
 from lamppost.logs import FIELDS_ATTR
 from lamppost_fluxer.mirror_post import MirrorPost

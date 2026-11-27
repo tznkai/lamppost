@@ -22,7 +22,7 @@ from fluxer_client.roles import RoleCache
 from lamppost_fluxer import cards, rsvp, sessions, text
 from lamppost_fluxer.card_commands import CardLocks
 from lamppost_fluxer.config import Config
-from lamppost_fluxer.db import Database
+from lamppost.store.db import Database
 from lamppost_fluxer.games import BotIdentity, GamesGuild
 from lamppost_fluxer.interactions import MAX_REACTOR_PAGES, Interactions
 from lamppost.logs import FIELDS_ATTR

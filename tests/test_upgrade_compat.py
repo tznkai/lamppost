@@ -18,9 +18,9 @@ from pathlib import Path
 
 import pytest
 
-import lamppost_fluxer.db as dbmod
+import lamppost.store.db as dbmod
 from lamppost_fluxer.config import Config
-from lamppost_fluxer.db import LATEST_VERSION
+from lamppost.store.db import LATEST_VERSION
 from tests.fakes import FakeFluxerState, expect, hold, make_gateway_app, make_rest_app, send
 from tests.test_main import (
     BOUND,

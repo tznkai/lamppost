@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 
 from lamppost_fluxer import cards, rsvp, sessions, subscriptions
-from lamppost_fluxer.db import Database
+from lamppost.store.db import Database
 from lamppost_fluxer.sessions import SessionCapReached
 
 NOW = 1_800_000_000

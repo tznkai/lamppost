@@ -31,7 +31,7 @@ from lamppost_fluxer import cards
 from lamppost_fluxer import text as panel_text
 from lamppost_fluxer.__main__ import IDENTIFY_PROPERTIES, purge_once, run
 from lamppost_fluxer.config import Config
-from lamppost_fluxer.db import LATEST_VERSION, Database
+from lamppost.store.db import LATEST_VERSION, Database
 from lamppost_fluxer.games import BotIdentity, GamesGuild
 from lamppost_fluxer.pacer import ChannelPacer
 from lamppost_fluxer.session_post import SessionPost

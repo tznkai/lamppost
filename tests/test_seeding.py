@@ -17,7 +17,7 @@ from fluxer_client.rest import FluxerREST
 from lamppost_fluxer import cards, interaction_settings
 from lamppost_fluxer.cards import ChannelLink, FollowRole
 from lamppost_fluxer.config import Config
-from lamppost_fluxer.db import Database
+from lamppost.store.db import Database
 from lamppost.logs import FIELDS_ATTR
 from lamppost_fluxer.presses import FOLLOW_EMOJI, PLAY_NOW_EMOJI, POLL_EMOJI, SESSION_EMOJI, WAKE_EMOJI
 from lamppost_fluxer.seeding import Seeder, follow_for, has_play_now_target, has_session_channel, wanted_emoji

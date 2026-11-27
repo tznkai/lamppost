@@ -23,7 +23,7 @@ from lamppost_fluxer import admin, cards, polls, render, sessions, text
 from lamppost_fluxer.card_commands import LIST_CHUNK, CardContext, chunks, help_fields_reply
 from lamppost_fluxer.cards import ChannelLink
 from lamppost_fluxer.config import Config
-from lamppost_fluxer.db import Database
+from lamppost.store.db import Database
 from lamppost_fluxer.dm_backoff import DmBackoff
 from lamppost_fluxer.games import BotIdentity
 from lamppost.logs import FIELDS_ATTR, setup_logging

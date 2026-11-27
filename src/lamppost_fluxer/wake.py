@@ -19,7 +19,7 @@ from lamppost_fluxer import cards, notify, render, text, wake_requests
 from lamppost_fluxer.card_commands import CardLocks
 from lamppost_fluxer.cards import Card
 from lamppost_fluxer.config import Config
-from lamppost_fluxer.db import Database
+from lamppost.store.db import Database
 from lamppost_fluxer.dm_backoff import DmBackoff
 from lamppost.logs import log_event
 from lamppost_fluxer.resolver import CardStatus, StatusKind, status_label

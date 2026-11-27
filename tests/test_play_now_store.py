@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from lamppost_fluxer import cards, play_now, subscriptions
-from lamppost_fluxer.db import Database
+from lamppost.store.db import Database
 from lamppost_fluxer.play_now import PlayNow
 
 GUILD = "1001"

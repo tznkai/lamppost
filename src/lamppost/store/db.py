@@ -34,11 +34,11 @@ class DatabaseRefused(Exception):
         self.reason = reason
 
 
-def load_migrations() -> list[tuple[int, str]]:
-    """[(version, sql)] sorted; versions must be 1..N with no gaps (raises RuntimeError otherwise)."""
-    folder = importlib.resources.files("lamppost_fluxer") / "migrations"
+def load_migrations(package: str = "lamppost.store", folder: str = "migrations") -> list[tuple[int, str]]:
+    """[(version, sql)] sorted, read from `folder` inside `package`; versions must be 1..N with no gaps (raises
+    RuntimeError otherwise)."""
     found = []
-    for entry in folder.iterdir():
+    for entry in importlib.resources.files(package).joinpath(folder).iterdir():
         m = _MIGRATION.fullmatch(entry.name)
         if m:
             found.append((int(m.group(1)), entry.read_text("utf-8")))

@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from lamppost_fluxer import cards, wake_requests
-from lamppost_fluxer.db import Database
+from lamppost.store.db import Database
 from lamppost_fluxer.wake_requests import AdminDm
 
 ALICE = "1101"

@@ -19,7 +19,7 @@ from lamppost_fluxer import cards, notify, render, wake_requests
 from lamppost_fluxer.card_commands import CardLocks
 from lamppost_fluxer.cards import ManagerRef
 from lamppost_fluxer.config import Config
-from lamppost_fluxer.db import Database
+from lamppost.store.db import Database
 from lamppost.logs import FIELDS_ATTR
 from lamppost_fluxer.resolver import CardStatus, StatusKind
 from lamppost_fluxer.sources import pterodactyl

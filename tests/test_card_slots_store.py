@@ -11,10 +11,10 @@ from pathlib import Path
 
 import pytest
 
-import lamppost_fluxer.db as dbmod
+import lamppost.store.db as dbmod
 from lamppost_fluxer import cards
 from lamppost_fluxer.cards import Address, ChannelLink
-from lamppost_fluxer.db import Database
+from lamppost.store.db import Database
 
 NOW = 1_800_000_000
 

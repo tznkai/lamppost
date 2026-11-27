@@ -29,7 +29,7 @@ from lamppost_fluxer import cards, play_now
 from lamppost_fluxer.bot import Bot
 from lamppost_fluxer.card_commands import CardLocks
 from lamppost_fluxer.config import Config
-from lamppost_fluxer.db import Database
+from lamppost.store.db import Database
 from lamppost_fluxer.games import BotIdentity, GamesGuild
 from lamppost_fluxer.interactions import Interactions
 from lamppost.logs import setup_logging

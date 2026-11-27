@@ -25,7 +25,7 @@ from fluxer_client.rest import FluxerHTTPError, FluxerREST
 from lamppost_fluxer import board, cards, notify, render, sessions, subscriptions, text, wake_requests
 from lamppost_fluxer.card_commands import TEXT_CHANNEL_TYPE, VOICE_CHANNEL_TYPE, CardLocks, channel_name
 from lamppost_fluxer.config import Config
-from lamppost_fluxer.db import Database
+from lamppost.store.db import Database
 from lamppost_fluxer.games import GamesGuild
 from lamppost.logs import log_event
 from lamppost_fluxer.resolver import CardStatus, next_action_text, resolve

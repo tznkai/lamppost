@@ -23,7 +23,7 @@ from fluxer_client.rest import FluxerREST
 from lamppost_fluxer import cards, poll_letters, polls, text
 from lamppost_fluxer.card_commands import CardLocks
 from lamppost_fluxer.config import Config
-from lamppost_fluxer.db import Database
+from lamppost.store.db import Database
 from lamppost_fluxer.dm_backoff import DmBackoff
 from lamppost_fluxer.games import BotIdentity, GamesGuild
 from lamppost.logs import FIELDS_ATTR

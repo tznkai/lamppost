@@ -17,7 +17,7 @@ from fluxer_client.rest import FluxerHTTPError, FluxerREST
 from lamppost_fluxer import interaction_settings
 from lamppost_fluxer.cards import Card
 from lamppost_fluxer.config import Config
-from lamppost_fluxer.db import Database
+from lamppost.store.db import Database
 from lamppost.logs import log_event
 from lamppost_fluxer.pacer import ChannelPacer
 from lamppost_fluxer.presses import FOLLOW_EMOJI, PLAY_NOW_EMOJI, POLL_EMOJI, SESSION_EMOJI, WAKE_EMOJI

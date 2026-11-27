@@ -15,8 +15,8 @@ from pathlib import Path
 
 import pytest
 
-import lamppost_fluxer.db as dbmod
-from lamppost_fluxer.db import Database
+import lamppost.store.db as dbmod
+from lamppost.store.db import Database
 
 V10 = 10
 HASH = "a" * 64

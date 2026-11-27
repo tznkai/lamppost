@@ -19,7 +19,7 @@ import pytest
 from fluxer_client.rest import FluxerHTTPError, FluxerREST
 from lamppost_fluxer import cards, render, rsvp, sessions
 from lamppost_fluxer.config import Config
-from lamppost_fluxer.db import Database
+from lamppost.store.db import Database
 from lamppost_fluxer.dm_backoff import DmBackoff
 from lamppost_fluxer.interactions import GamesChannelRefused
 from lamppost.logs import FIELDS_ATTR

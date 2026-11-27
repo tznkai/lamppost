@@ -16,7 +16,7 @@ from fluxer_client.rest import FluxerHTTPError, FluxerREST
 from lamppost_fluxer import mirrors, render, scope, subscriptions
 from lamppost_fluxer.cards import Card
 from lamppost_fluxer.config import Config
-from lamppost_fluxer.db import Database
+from lamppost.store.db import Database
 from lamppost_fluxer.games_guard import GamesChannelRefused
 from lamppost.logs import log_event
 from lamppost_fluxer.subscriptions import Subscription

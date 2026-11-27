@@ -14,7 +14,7 @@ import pytest
 
 from lamppost_fluxer import cards, text
 from lamppost_fluxer.cards import ChannelLink
-from lamppost_fluxer.db import Database
+from lamppost.store.db import Database
 from lamppost_fluxer.games import GamesGuild
 from lamppost_fluxer.pacer import ChannelPacer
 from lamppost_fluxer.presses import PLAY_NOW_EMOJI

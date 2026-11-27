@@ -18,7 +18,7 @@ import pytest
 from fluxer_client import events
 from fluxer_client.roles import RoleCache
 from lamppost_fluxer import card_commands, cards, mirrors, play_now, polls, rsvp, sessions, subscriptions, text
-from lamppost_fluxer.db import Database
+from lamppost.store.db import Database
 from lamppost_fluxer.dm_backoff import DmBackoff
 from lamppost_fluxer.dm_router import NonAdminLimiter
 from lamppost_fluxer.games import BotIdentity, GamesGuild

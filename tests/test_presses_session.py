@@ -20,7 +20,7 @@ from fluxer_client import events
 from fluxer_client.rest import FluxerREST
 from lamppost_fluxer import cards, interaction_settings, rsvp, sessions
 from lamppost_fluxer.config import Config
-from lamppost_fluxer.db import Database
+from lamppost.store.db import Database
 from lamppost_fluxer.games import BotIdentity, GamesGuild
 from lamppost.logs import FIELDS_ATTR
 from lamppost_fluxer.pacer import ChannelPacer

@@ -22,7 +22,7 @@ from lamppost_fluxer.cards import (
     ProbeRef,
     SubscriptionMissing,
 )
-from lamppost_fluxer.db import Database
+from lamppost.store.db import Database
 
 NOW = 1_800_000_000
 HASH = "a" * 64

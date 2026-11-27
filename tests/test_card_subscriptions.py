@@ -18,7 +18,7 @@ import pytest
 from lamppost_fluxer import board, cards, render, subscriptions, text
 from lamppost_fluxer.games import GamesGuild
 from lamppost_fluxer.card_commands import SUBCOMMANDS
-from lamppost_fluxer.db import Database
+from lamppost.store.db import Database
 from lamppost_fluxer.poller import Poller
 from tests.fakes import FakeFluxerState, Override, Recorded, make_rest_app, settle, wait_until
 from tests.test_card_commands import World, build
