@@ -23,7 +23,7 @@ from lamppost.domain.cards import ManagerRef
 from lamppost_fluxer.config import Config
 from lamppost.store.db import Database
 from lamppost.logs import FIELDS_ATTR
-from lamppost_fluxer.resolver import CardStatus, StatusKind
+from lamppost.domain.resolver import CardStatus, StatusKind
 from lamppost_sources import pterodactyl
 from lamppost_sources.registry import Sources
 from lamppost_fluxer.wake import WakeRequests

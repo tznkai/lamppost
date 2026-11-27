@@ -33,7 +33,7 @@ from lamppost_fluxer.games import BotIdentity, GamesGuild
 from lamppost_fluxer.interactions import GamesChannelRefused, Interactions, _scope_role_in
 from lamppost_fluxer.pacer import ChannelPacer
 from lamppost_fluxer.presses import PLAY_NOW_EMOJI, WAKE_EMOJI, Action, Press, Presses, Surface
-from lamppost_fluxer.resolver import CardStatus, StatusKind
+from lamppost.domain.resolver import CardStatus, StatusKind
 from lamppost_fluxer.seeding import Seeder
 from tests.fakes import FakeFluxerState, Override, Recorded, make_rest_app
 

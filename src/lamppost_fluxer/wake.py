@@ -23,7 +23,8 @@ from lamppost_fluxer.config import Config
 from lamppost.store.db import Database
 from lamppost_fluxer.dm_backoff import DmBackoff
 from lamppost.logs import log_event
-from lamppost_fluxer.resolver import CardStatus, StatusKind, status_label
+from lamppost.domain.resolver import CardStatus, StatusKind
+from lamppost_fluxer.status_text import status_label
 from lamppost_sources import pterodactyl
 from lamppost_sources.registry import Sources
 from lamppost_fluxer.wake_requests import AdminDm

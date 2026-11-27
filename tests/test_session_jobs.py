@@ -34,7 +34,7 @@ from lamppost_fluxer.games import BotIdentity, GamesGuild
 from lamppost_fluxer.interactions import Interactions
 from lamppost.logs import FIELDS_ATTR
 from lamppost_fluxer.pacer import ChannelPacer
-from lamppost_fluxer.resolver import CardStatus, StatusKind
+from lamppost.domain.resolver import CardStatus, StatusKind
 from lamppost_fluxer.seeding import Seeder
 from lamppost_fluxer.session_flow import SessionFlow
 from lamppost_fluxer.session_jobs import SessionJobs

@@ -11,7 +11,8 @@ import pytest
 
 from lamppost_fluxer import render, text
 from lamppost.domain.cards import Card
-from lamppost_fluxer.resolver import CardStatus, StatusKind, status_label
+from lamppost.domain.resolver import CardStatus, StatusKind
+from lamppost_fluxer.status_text import status_label
 from lamppost_sources.base import PlayerCounts
 from tests.fakes import instance_url_of_length
 

@@ -17,11 +17,12 @@ from typing import get_type_hints
 
 import pytest
 
-from lamppost_fluxer import render, resolver, text
+from lamppost_fluxer import render, status_text, text
 from lamppost_fluxer.config import INSTANCE_URL_MAX
 from lamppost.domain.cards import Address, Card, ChannelLink, Location, ManagerRef, ProbeRef
 from lamppost_fluxer.render import CHANNEL_LINK_RE, ZWJ, channel_link
-from lamppost_fluxer.resolver import CardStatus, StatusKind, next_action_text, resolve
+from lamppost.domain.resolver import CardStatus, StatusKind, resolve
+from lamppost_fluxer.status_text import next_action_text
 from lamppost_sources.base import PlayerCounts, PowerAction, ProbeDetails, ProbeResult
 from lamppost_sources.minecraft import JavaProbe
 from lamppost_sources.pterodactyl import parse_schedules, select_next
@@ -557,7 +558,7 @@ def test_card_without_probe_never_mentions_players() -> None:
 
 # The next-action text comes from next_action_text and renders unchanged.
 def test_next_action_text_renders_unescaped_alongside_a_card(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(resolver, "USE_TIMESTAMP_MARKUP", False)  # the plain-text branch
+    monkeypatch.setattr(status_text, "USE_TIMESTAMP_MARKUP", False)  # the plain-text branch
     action = PowerAction(kind="stop", at=NOW + timedelta(hours=5))
     embed = render.render_embed(make_card(), READY_FULL, next_action_text(action, NOW), instance_url=INSTANCE)
     assert fields_of(embed)[text.FIELD_NEXT] == "Goes to sleep in 5 h"

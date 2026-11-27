@@ -25,7 +25,7 @@ from lamppost_fluxer.games import BotIdentity, GamesGuild
 from lamppost_fluxer.interactions import Interactions
 from lamppost_fluxer.pacer import ChannelPacer
 from lamppost_fluxer.presses import Action, Press, Surface, SurfaceKind
-from lamppost_fluxer.resolver import CardStatus, StatusKind
+from lamppost.domain.resolver import CardStatus, StatusKind
 from lamppost_fluxer.seeding import Seeder
 from lamppost_sources import pterodactyl
 from lamppost_sources.registry import Sources

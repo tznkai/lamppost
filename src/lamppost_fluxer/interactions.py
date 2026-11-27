@@ -43,7 +43,7 @@ from lamppost.logs import log_event
 from lamppost_fluxer.mirror_post import MirrorPost
 from lamppost_fluxer.pacer import ChannelPacer
 from lamppost_fluxer.presses import PLAY_NOW_EMOJI, WAKE_EMOJI, Action, Press, Surface
-from lamppost_fluxer.resolver import CardStatus, StatusKind
+from lamppost.domain.resolver import CardStatus, StatusKind
 from lamppost_fluxer.seeding import Seeder
 from lamppost_fluxer.wake import WakeRequests
 

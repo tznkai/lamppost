@@ -14,7 +14,7 @@ from lamppost_fluxer import render, text
 from lamppost.domain.cards import Location
 from lamppost_fluxer.config import INSTANCE_URL_MAX
 from lamppost_fluxer.render import NextSession
-from lamppost_fluxer.resolver import CardStatus, StatusKind
+from lamppost.domain.resolver import CardStatus, StatusKind
 from tests.test_render import INSTANCE, READY_FULL, fields_of, full_card, make_card
 from tests.test_render_slots import WORST_STATUS, _worst_card, instance_url_of_length, instance_url_of_units
 

@@ -55,7 +55,7 @@ from lamppost_fluxer.poll_post import PollPost
 from lamppost.jobs import loop as loop_module
 from lamppost_fluxer.poller import _DELETED_CAP, Poller
 from lamppost_fluxer.presses import WAKE_EMOJI, Presses
-from lamppost_fluxer.resolver import StatusKind
+from lamppost.domain.resolver import StatusKind
 from lamppost_fluxer.seeding import Seeder
 from lamppost_fluxer.session_flow import SessionFlow
 from lamppost_fluxer.session_jobs import SessionJobs

@@ -10,7 +10,7 @@ import pytest
 from lamppost_fluxer import render, text
 from lamppost.domain.cards import Address, ChannelLink, Location
 from lamppost_fluxer.config import INSTANCE_URL_MAX
-from lamppost_fluxer.resolver import CardStatus, StatusKind
+from lamppost.domain.resolver import CardStatus, StatusKind
 from lamppost_sources.base import PlayerCounts, ProbeDetails
 from tests.fakes import instance_url_of_length, instance_url_of_units
 from tests.test_render import fields_of, make_card

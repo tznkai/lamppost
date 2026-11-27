@@ -36,7 +36,7 @@ from lamppost_fluxer.config import Config
 from lamppost.store.db import Database
 from lamppost_fluxer.dm_backoff import DmBackoff
 from lamppost.logs import log_event
-from lamppost_fluxer.resolver import CardStatus, StatusKind
+from lamppost.domain.resolver import CardStatus, StatusKind
 from lamppost_fluxer.session_post import SessionPost
 from lamppost_fluxer.sessions import Session, SessionCapReached
 
