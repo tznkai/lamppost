@@ -178,8 +178,9 @@ def _migration_plan(current: dict[str, int], extra_sets: Sequence[MigrationSet]
             version_sql += _record_sql(CORE, version)
         plan.append((CORE, version, f"{sql}\n{version_sql}"))
     final_core = max([core_done] + [v for v, _ in core_pending])
+    if extra_sets and final_core < SCHEMA_VERSIONS_SINCE:
+        raise RuntimeError("an extra set needs schema_versions, which core 11 creates")
     for extra in extra_sets:
-        assert final_core >= SCHEMA_VERSIONS_SINCE, "an extra set needs schema_versions, which core 11 creates"
         done = current.get(extra.component, 0)
         for version, sql in load_migrations(extra.package, extra.folder):
             if version > done:
@@ -295,7 +296,7 @@ class Database:
             finally:
                 dest.close()
             fsync_dir(path.parent)      # the backup's directory entry must survive a crash before the migration commits
-            log_event(log, "db_backup_written", count=first)
+            log_event(log, "db_backup_written", count=first, kind=component)
         for component, version, sql in plan:
             try:
                 self._conn.executescript(f"BEGIN IMMEDIATE;\n{sql}\nCOMMIT;")

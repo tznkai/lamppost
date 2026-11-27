@@ -151,16 +151,19 @@ Paths are relative to this directory.
 - `src/lamppost/store/db.py:110` `def _check_writable(` — pre-checks the existing database file before SQLite creates any side file.
 - `src/lamppost/store/db.py:126` `def _inspect(` — the startup check, through a read-only connection. Any error that is not corruption is refused as `unavailable`.
 - `src/lamppost/store/db.py:135` `?mode=ro", uri=True)` — the inspection connection is opened read-only.
-- `src/lamppost/store/db.py:196` `def _write_probe(` — proves the file can be written and its lock taken. It writes the same `user_version` and always rolls back.
-- `src/lamppost/store/db.py:212` `def _quarantine(` — moves the damaged file and its side files aside under new names. Nothing is overwritten.
-- `src/lamppost/store/db.py:231` `except PermissionError:` — a data directory the process cannot create is `unavailable`. Other `mkdir` errors stay exit 1.
-- `src/lamppost/store/db.py:238` `path.parent.glob(glob.escape(path.name)` — after a quarantine, a missing database with a `.corrupt*` file beside it is refused. The panel never silently replaces it with an empty database.
-- `src/lamppost/store/db.py:240` `log_event(log, "db_quarantine_pending"` — the refusal for the case above.
+- `src/lamppost/store/db.py:197` `def _write_probe(` — proves the file can be written and its lock taken. It writes the same `user_version` and always rolls back.
+- `src/lamppost/store/db.py:213` `def _quarantine(` — moves the damaged file and its side files aside under new names. Nothing is overwritten.
+- `src/lamppost/store/db.py:232` `except PermissionError:` — a data directory the process cannot create is `unavailable`. Other `mkdir` errors stay exit 1.
+- `src/lamppost/store/db.py:239` `path.parent.glob(glob.escape(path.name)` — after a quarantine, a missing database with a `.corrupt*` file beside it is refused. The panel never silently replaces it with an empty database.
+- `src/lamppost/store/db.py:241` `log_event(log, "db_quarantine_pending"` — the refusal for the case above.
 - `src/lamppost/store/db.py:163` `raise DatabaseRefused("schema_newer")` — a newer schema is refused, and the file is not touched.
-- `src/lamppost/store/db.py:255` `_primary_code(exc) in _UNAVAILABLE_CODES` — a connection failure with an unavailable code becomes the `unavailable` refusal.
-- `src/lamppost/store/db.py:275` `conn.execute("PRAGMA secure_delete = ON")` — deleted rows are overwritten on disk, so purged data does not survive in free pages. Backup copies are not covered (see the next reference).
-- `src/lamppost/store/db.py:291` `next_free_path(path, suffix)` — the pre-migration backup. A `.pre-v<N>` backup keeps the rows that were purged before it was taken. Rotating those backups is a deployment concern, not a code one.
-- `src/lamppost/store/db.py:297` `# the backup's directory entry must survive` — the backup's directory is fsynced before the migration commits.
+- `src/lamppost/store/db.py:160` `latest = -1` — a component this build does not know is refused as `schema_newer`, so an unknown component never reaches the migration runner.
+- `src/lamppost/store/db.py:67` `if not _COMPONENT.fullmatch(self.component)` — a migration set's component name must match the identifier pattern, or it is refused. The name is interpolated into SQL, so this check is what keeps that SQL safe.
+- `src/lamppost/store/db.py:192` `# component matches _COMPONENT` — the interpolation in `_record_sql` is safe only because the name was checked by the line above. Any new caller must go through `MigrationSet` or pass the constant `CORE`.
+- `src/lamppost/store/db.py:256` `_primary_code(exc) in _UNAVAILABLE_CODES` — a connection failure with an unavailable code becomes the `unavailable` refusal.
+- `src/lamppost/store/db.py:276` `conn.execute("PRAGMA secure_delete = ON")` — deleted rows are overwritten on disk, so purged data does not survive in free pages. Backup copies are not covered (see the next reference).
+- `src/lamppost/store/db.py:292` `next_free_path(path, suffix)` — the pre-migration backup. A `.pre-v<N>` backup keeps the rows that were purged before it was taken. Rotating those backups is a deployment concern, not a code one.
+- `src/lamppost/store/db.py:298` `# the backup's directory entry must survive` — the backup's directory is fsynced before the migration commits.
 
 ## Live-tool redaction
 
@@ -191,7 +194,7 @@ Paths are relative to this directory.
 ## Published-tree hygiene
 
 - `tests/test_repo_hygiene.py:150` `ALLOWED_IPS = frozenset(` — the only addresses a tracked file may contain are the loopback and unspecified ones.
-- `tests/test_repo_hygiene.py:151` `ALLOWED_HOSTS = frozenset(` — the only named hosts allowed: reserved documentation names, the license host, Fluxer's public docs host and two test placeholders.
+- `tests/test_repo_hygiene.py:151` `ALLOWED_HOSTS = frozenset(` — the only named hosts allowed: reserved documentation names, the license host, Fluxer's public docs host, the two test placeholders `unused` and `override`, and `lamppost.app`. `lamppost.app` is the composition root's module name, which the host scanner reads as a `.app` host, so the entry exempts it; it also exempts a URL to that host.
 - `tests/test_repo_hygiene.py:170` `URL_AUTHORITY = re.compile(` — every network-scheme URL host in a tracked file is checked against the allowlist.
 - `tests/test_repo_hygiene.py:173` `DOTTED_IPV4 = re.compile(` — every dotted IPv4 address, zero-padded or not, is checked against the allowlist.
 - `tests/test_repo_hygiene.py:180` `BARE_NAME = re.compile(` — a bare dotted name is checked only when it ends in a listed TLD, so file names and Python attribute access are ignored.

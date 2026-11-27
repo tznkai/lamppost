@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 
 import lamppost.store.db as dbmod
+from lamppost.logs import FIELDS_ATTR
 from lamppost.store.db import Database, DatabaseRefused, MigrationSet
 
 EXPECTED_TABLES = {
@@ -664,3 +665,22 @@ def test_extra_set_recorded_above_its_latest_is_refused_and_untouched(tmp_path: 
 
     assert info.value.reason == "schema_newer"
     assert (path.read_bytes(), path.stat().st_mtime_ns) == before
+
+
+def test_backup_log_names_the_component_it_backs_up(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                    caplog: pytest.LogCaptureFixture) -> None:
+    from tests.migration_util import open_at
+    from tests.v10_fixture import seed_v10
+
+    core_path = tmp_path / "core.db"
+    seed_v10(core_path, monkeypatch)
+    extra_path = tmp_path / "extra.db"
+    open_at(extra_path, monkeypatch, core=11).close()
+    _stub_testcomp(monkeypatch)
+
+    with caplog.at_level(logging.INFO):
+        Database.open(core_path, (TESTCOMP,)).close()
+        Database.open(extra_path, (TESTCOMP,)).close()
+
+    backups = [getattr(r, FIELDS_ATTR) for r in caplog.records if r.getMessage() == "db_backup_written"]
+    assert backups == [{"count": 11, "kind": "core"}, {"count": 1, "kind": "testcomp"}]
