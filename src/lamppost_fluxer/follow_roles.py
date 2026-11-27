@@ -22,8 +22,8 @@ import aiohttp
 from fluxer_client.ids import is_snowflake
 from fluxer_client.rest import FluxerHTTPError, FluxerREST
 from fluxer_client.roles import RoleCache
-from lamppost_fluxer import cards, subscriptions
-from lamppost_fluxer.cards import Card, FollowRole
+from lamppost.domain import cards, subscriptions
+from lamppost.domain.cards import Card, FollowRole
 from lamppost_fluxer.config import Config
 from lamppost.store.db import Database
 from lamppost_fluxer.games import BotIdentity

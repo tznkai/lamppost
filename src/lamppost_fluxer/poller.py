@@ -22,8 +22,10 @@ import aiohttp
 
 from fluxer_client.events import MessageDelete
 from fluxer_client.rest import FluxerHTTPError, FluxerREST
-from lamppost_fluxer import board, cards, notify, render, sessions, subscriptions, text, wake_requests
-from lamppost_fluxer.card_commands import TEXT_CHANNEL_TYPE, VOICE_CHANNEL_TYPE, CardLocks, channel_name
+from lamppost_fluxer import notify, render, sessions, text, wake_requests
+from lamppost.domain import board, cards, subscriptions
+from lamppost_fluxer.card_commands import TEXT_CHANNEL_TYPE, VOICE_CHANNEL_TYPE, channel_name
+from lamppost.domain.locks import CardLocks
 from lamppost_fluxer.config import Config
 from lamppost.store.db import Database
 from lamppost_fluxer.games import GamesGuild

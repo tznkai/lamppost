@@ -16,7 +16,8 @@ import aiohttp
 import pytest
 
 from tests.dbutil import open_test_db
-from lamppost_fluxer import board, cards, render, subscriptions, text
+from lamppost_fluxer import render, text
+from lamppost.domain import board, cards, subscriptions
 from lamppost_fluxer.games import GamesGuild
 from lamppost_fluxer.card_commands import SUBCOMMANDS
 from lamppost.store.db import Database

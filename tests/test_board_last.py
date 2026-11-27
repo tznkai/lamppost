@@ -16,7 +16,7 @@ import pytest
 from fluxer_client.events import MessageDelete
 from fluxer_client.rest import FluxerHTTPError, FluxerREST
 from tests.dbutil import open_test_db
-from lamppost_fluxer import cards
+from lamppost.domain import cards
 from lamppost.store.db import Database
 from tests.fakes import FakeFluxerState, Override, Recorded, make_rest_app
 from tests.test_board_poller import (

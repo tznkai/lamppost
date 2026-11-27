@@ -13,7 +13,7 @@ from io import StringIO
 import aiohttp
 import pytest
 
-from lamppost_fluxer.cards import CardFieldError
+from lamppost.domain.cards import CardFieldError
 from lamppost_fluxer.config import Config
 from lamppost.logs import setup_logging
 from lamppost_sources import registry

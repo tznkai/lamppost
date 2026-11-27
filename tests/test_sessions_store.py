@@ -14,7 +14,8 @@ from typing import Any
 import pytest
 
 from tests.dbutil import open_test_db
-from lamppost_fluxer import cards, rsvp, sessions, subscriptions
+from lamppost_fluxer import rsvp, sessions
+from lamppost.domain import cards, subscriptions
 from lamppost.store.db import Database
 from lamppost_fluxer.sessions import SessionCapReached
 

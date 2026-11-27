@@ -11,8 +11,8 @@ from pathlib import Path
 import pytest
 
 from tests.dbutil import open_test_db
-from lamppost_fluxer import cards, subscriptions
-from lamppost_fluxer.cards import (
+from lamppost.domain import cards, subscriptions
+from lamppost.domain.cards import (
     Address,
     CardFieldError,
     ChannelLink,

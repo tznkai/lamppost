@@ -4,7 +4,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import dataclasses
 import enum
 import logging
@@ -19,10 +18,20 @@ from fluxer_client.events import MessageCreate
 from fluxer_client.rest import FluxerHTTPError, FluxerREST
 from fluxer_client.roles import RoleCache
 from lamppost_fluxer import (
-    card_fields, cards, follow_roles, interaction_settings, play_now, polls, render, scope_cleanup, sessions,
-    subscriptions, text)
-from lamppost_fluxer.cards import SHOW_ITEMS, CardFieldError, ChannelLink
+    card_fields,
+    follow_roles,
+    interaction_settings,
+    play_now,
+    polls,
+    render,
+    scope_cleanup,
+    sessions,
+    text,
+)
+from lamppost.domain import cards, subscriptions
+from lamppost.domain.cards import SHOW_ITEMS, CardFieldError, ChannelLink
 from lamppost_fluxer.config import Config
+from lamppost.domain.locks import CardLocks
 from lamppost.store.db import Database
 from lamppost_fluxer.games import BotIdentity, GamesGuild
 from lamppost.logs import log_event
@@ -31,8 +40,7 @@ from lamppost_fluxer.seeding import Seeder, follow_for, has_play_now_target, has
 from lamppost_sources.registry import PROBES, Sources, known_manager_kinds, manager_ref_hints
 
 if TYPE_CHECKING:
-    # wake.py imports CardLocks from this module, so the wake requests are named for type checking only.
-    # session_commands imports CardLocks and chunks from this module too, so it is named for type checking only.
+    # session_commands imports chunks from this module, so it is named for type checking only.
     from lamppost_fluxer.interactions import Interactions
     from lamppost_fluxer.mirror_backfill import MirrorBackfill
     from lamppost_fluxer.poll_close import PollCloser
@@ -72,16 +80,6 @@ RESEED_FIELDS = frozenset({"follow_role", "play_now_channel"})
 # Role outcomes after which a card has a working follow role, so its bell is seeded and the reply says following is on.
 _FOLLOWING = frozenset({follow_roles.Ensured.REUSED, follow_roles.Ensured.ADOPTED, follow_roles.Ensured.CREATED})
 _FIELD_NAMES = frozenset(SETTABLE) | {"slug"}
-
-
-class CardLocks:
-    """One asyncio.Lock per card id, shared by the commands and the poller."""
-
-    def __init__(self) -> None:
-        self._locks: dict[int, asyncio.Lock] = {}
-
-    def get(self, card_id: int) -> asyncio.Lock:
-        return self._locks.setdefault(card_id, asyncio.Lock())
 
 
 @dataclass

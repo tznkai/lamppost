@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any
 
 from fluxer_client.ids import require_snowflake
 from lamppost_fluxer import poll_count, poll_letters, text
-from lamppost_fluxer.cards import Address, Card, ChannelLink
+from lamppost.domain.cards import Address, Card, ChannelLink
 from lamppost_fluxer.resolver import CardStatus, StatusKind, status_label
 
 if TYPE_CHECKING:  # type-only: sessions imports render at runtime in a later phase, so these must not be runtime imports

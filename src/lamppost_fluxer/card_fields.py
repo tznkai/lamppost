@@ -14,8 +14,9 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from fluxer_client.ids import is_snowflake
-from lamppost_fluxer import subscriptions, text
-from lamppost_fluxer.cards import SHOW_ITEMS, CardFieldError
+from lamppost_fluxer import text
+from lamppost.domain import subscriptions
+from lamppost.domain.cards import SHOW_ITEMS, CardFieldError
 from lamppost_fluxer.render import CHANNEL_LINK_RE
 from lamppost_sources.registry import Sources, known_manager_kinds
 

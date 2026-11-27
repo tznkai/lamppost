@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 from lamppost_fluxer import card_fields
-from lamppost_fluxer.cards import CardFieldError
+from lamppost.domain.cards import CardFieldError
 from lamppost_sources.pterodactyl import PterodactylManager
 from lamppost_sources.registry import PROBES, Sources
 

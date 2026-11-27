@@ -9,7 +9,7 @@ import json
 from typing import Any
 
 from lamppost_fluxer import render
-from lamppost_fluxer.cards import ChannelLink
+from lamppost.domain.cards import ChannelLink
 from lamppost_fluxer.polls import Poll, PollOption, PollView, Vote
 from lamppost_fluxer.rsvp import Counts
 from lamppost_fluxer.sessions import Session

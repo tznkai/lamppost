@@ -13,13 +13,14 @@ import sqlite3
 from typing import Any
 
 from fluxer_client.rest import FluxerHTTPError, FluxerREST
-from lamppost_fluxer import mirrors, render, scope, subscriptions
-from lamppost_fluxer.cards import Card
+from lamppost_fluxer import mirrors, render, scope
+from lamppost.domain import subscriptions
+from lamppost.domain.cards import Card
 from lamppost_fluxer.config import Config
 from lamppost.store.db import Database
 from lamppost_fluxer.games_guard import GamesChannelRefused
 from lamppost.logs import log_event
-from lamppost_fluxer.subscriptions import Subscription
+from lamppost.domain.subscriptions import Subscription
 
 log = logging.getLogger(__name__)
 

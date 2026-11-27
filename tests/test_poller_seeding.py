@@ -18,7 +18,8 @@ import pytest
 from fluxer_client.rest import FluxerHTTPError
 from fluxer_client.roles import RoleCache
 from tests.dbutil import open_test_db
-from lamppost_fluxer import board, cards, interaction_settings, subscriptions
+from lamppost_fluxer import interaction_settings
+from lamppost.domain import board, cards, subscriptions
 from lamppost.store.db import Database
 from lamppost_fluxer.games import BotIdentity, GamesGuild
 from lamppost.logs import FIELDS_ATTR

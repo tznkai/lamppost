@@ -14,8 +14,8 @@ import pytest
 import lamppost.store.db as dbmod
 from tests.dbutil import open_test_db
 from tests.migration_util import open_at
-from lamppost_fluxer import cards
-from lamppost_fluxer.cards import Address, ChannelLink
+from lamppost.domain import cards
+from lamppost.domain.cards import Address, ChannelLink
 from lamppost.store.db import Database
 
 NOW = 1_800_000_000

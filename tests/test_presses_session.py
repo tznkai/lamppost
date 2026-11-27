@@ -19,7 +19,8 @@ import pytest
 from fluxer_client import events
 from fluxer_client.rest import FluxerREST
 from tests.dbutil import open_test_db
-from lamppost_fluxer import cards, interaction_settings, rsvp, sessions
+from lamppost_fluxer import interaction_settings, rsvp, sessions
+from lamppost.domain import cards
 from lamppost_fluxer.config import Config
 from lamppost.store.db import Database
 from lamppost_fluxer.games import BotIdentity, GamesGuild

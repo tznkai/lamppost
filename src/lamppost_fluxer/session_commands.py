@@ -18,9 +18,11 @@ from zoneinfo import ZoneInfo
 
 from fluxer_client.events import MessageCreate
 from fluxer_client.rest import FluxerREST
-from lamppost_fluxer import admin, card_fields, cards, render, rsvp, session_time, sessions, text
-from lamppost_fluxer.card_commands import CardLocks, chunks
-from lamppost_fluxer.cards import Card, CardFieldError
+from lamppost_fluxer import admin, card_fields, render, rsvp, session_time, sessions, text
+from lamppost.domain import cards
+from lamppost_fluxer.card_commands import chunks
+from lamppost.domain.locks import CardLocks
+from lamppost.domain.cards import Card, CardFieldError
 from lamppost_fluxer.config import Config
 from lamppost.store.db import Database
 from lamppost.logs import log_event

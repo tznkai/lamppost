@@ -24,7 +24,8 @@ from fluxer_client.gateway import Gateway
 from fluxer_client.rest import FluxerREST, encode_emoji
 from fluxer_client.roles import RoleCache
 from tests.dbutil import open_test_db
-from lamppost_fluxer import cards, text
+from lamppost_fluxer import text
+from lamppost.domain import cards
 from lamppost_fluxer.bot import Bot
 from lamppost_fluxer.card_commands import CardContext
 from lamppost_fluxer.config import Config

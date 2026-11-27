@@ -28,9 +28,10 @@ from zoneinfo import ZoneInfo
 
 from fluxer_client.ids import is_snowflake
 from fluxer_client.rest import FluxerREST
-from lamppost_fluxer import cards, notify, render, rsvp, scope, session_time, sessions, subscriptions, text
-from lamppost_fluxer.card_commands import CardLocks
-from lamppost_fluxer.cards import Card
+from lamppost_fluxer import notify, render, rsvp, scope, session_time, sessions, text
+from lamppost.domain import cards, subscriptions
+from lamppost.domain.locks import CardLocks
+from lamppost.domain.cards import Card
 from lamppost_fluxer.config import Config
 from lamppost.store.db import Database
 from lamppost_fluxer.dm_backoff import DmBackoff

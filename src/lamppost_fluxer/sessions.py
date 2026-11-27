@@ -17,8 +17,8 @@ from typing import TYPE_CHECKING
 from lamppost_fluxer import mirrors, render, rsvp
 
 if TYPE_CHECKING:
-    from lamppost_fluxer.cards import Card
-    from lamppost_fluxer.subscriptions import Subscription
+    from lamppost.domain.cards import Card
+    from lamppost.domain.subscriptions import Subscription
 
 MAX_PER_PROPOSER = 3   # upcoming sessions per proposer per card
 MAX_PER_CARD = 10      # upcoming sessions per card

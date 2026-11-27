@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from tests.dbutil import open_test_db
-from lamppost_fluxer import board
+from lamppost.domain import board
 from lamppost.store.db import Database
 
 CHANNEL = "3001"

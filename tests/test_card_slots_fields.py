@@ -8,7 +8,7 @@ from __future__ import annotations
 import pytest
 
 from lamppost_fluxer import card_fields, text
-from lamppost_fluxer.cards import CardFieldError
+from lamppost.domain.cards import CardFieldError
 
 SENTINEL = "SENTINEL"
 

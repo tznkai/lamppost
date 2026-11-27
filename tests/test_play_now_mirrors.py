@@ -19,8 +19,9 @@ from fluxer_client import events
 from fluxer_client.rest import FluxerREST
 from fluxer_client.roles import RoleCache
 from tests.dbutil import open_test_db
-from lamppost_fluxer import cards, mirrors, play_now, render, subscriptions, text
-from lamppost_fluxer.card_commands import CardLocks
+from lamppost_fluxer import mirrors, play_now, render, text
+from lamppost.domain import cards, subscriptions
+from lamppost.domain.locks import CardLocks
 from lamppost_fluxer.config import Config
 from lamppost_fluxer.games import BotIdentity, GamesGuild
 from lamppost_fluxer.interactions import Interactions

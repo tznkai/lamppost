@@ -11,8 +11,9 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from fluxer_client.rest import FluxerHTTPError, FluxerREST
-from lamppost_fluxer import cards, mirrors, notify, render, rsvp, sessions, subscriptions, text
-from lamppost_fluxer.cards import Card
+from lamppost_fluxer import mirrors, notify, render, rsvp, sessions, text
+from lamppost.domain import cards, subscriptions
+from lamppost.domain.cards import Card
 from lamppost_fluxer.config import Config
 from lamppost.store.db import Database
 from lamppost_fluxer.dm_backoff import DmBackoff

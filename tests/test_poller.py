@@ -29,19 +29,18 @@ from fluxer_client.roles import RoleCache
 from tests.dbutil import open_test_db
 from lamppost_fluxer import (
     admin,
-    board,
-    cards,
     mirrors,
     play_now,
     polls,
     render,
     sessions,
-    subscriptions,
     text,
     wake_requests,
 )
+from lamppost.domain import board, cards, subscriptions
 from lamppost_fluxer.bot import Bot
-from lamppost_fluxer.card_commands import CardContext, CardLocks
+from lamppost_fluxer.card_commands import CardContext
+from lamppost.domain.locks import CardLocks
 from lamppost_fluxer.config import Config
 from lamppost.store.db import Database
 from lamppost_fluxer.dm_backoff import DmBackoff

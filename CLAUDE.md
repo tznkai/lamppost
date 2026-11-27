@@ -39,6 +39,8 @@ Migrations: core migrations live in `src/lamppost/store/migrations/`. From core 
   enums, the game-source port), `app.py` (the composition root: the migration-set registry and `open_database`),
   `store/db.py` (single SQLite connection), `store/fsutil.py` (atomic file writes), `store/migrations/` (numbered SQL,
   see Database) and `jobs/loop.py` (the due-time job loop).
+  `domain/` holds the chat-neutral card code: `cards.py` (card store and dataclasses), `subscriptions.py` (copies of a
+  card), `board.py` (the summary board's row), `locks.py` (`CardLocks`, one lock per card).
 - `src/lamppost_sources/`: game inputs. `base.py` (result types re-exported from `lamppost.ports`, plus the probe
   helpers), `registry.py` (the kind-to-plugin map), `pterodactyl.py`, `minecraft.py`, `a2s.py`, `_probe_util.py`.
 - `src/lamppost_fluxer/`: `__main__.py` (`run|purge` entry point), `config.py`, `purge.py`, `admin.py`, `bot.py`. Sessions:
@@ -54,11 +56,11 @@ Migrations: core migrations live in `src/lamppost/store/migrations/`. From core 
   counts), `poll_members.py` (the follow-role holders from the member list, and the recipient cap), `poll_post.py`
   (every REST call on a poll message and a ballot DM, with debounced edits), `poll_flow.py` (🗳️ starts a poll, 📅 and 🔁
   on a closed poll, ballot replies, runoffs), `poll_close.py` (the one close path), `poll_commands.py` (`!poll`) and
-  `poll_jobs.py` (the due closes and the halfway reminders). Cards: `cards.py` (store and dataclasses), `card_fields.py`
+  `poll_jobs.py` (the due closes and the halfway reminders). Cards: `card_fields.py`
   (field validators), `card_commands.py` (`!card` subcommands), `resolver.py` (status from manager and probe results),
   `render.py` (embed, outside text and the summary board's payload), `text.py` (user-facing strings), `poller.py` (the
   single card poller, which also keeps the board and each card's subscription copies). The summary board's single-row
-  store is `board.py`. Card subscriptions (copies of a card in other text channels) are stored by `subscriptions.py`.
+  store is `domain/board.py`. Card subscriptions (copies of a card in other text channels) are stored by `domain/subscriptions.py`.
   The mirrors of home sessions, polls and play-now posts in a `both` copy are stored by `mirrors.py`. `mirror_post.py`
   makes every REST call on a mirror, `mirror_backfill.py` posts a both copy's mirrors when it enters both, and
   `games_guard.py` holds the `GamesChannelRefused` check that session, poll and mirror posts share. Reactions:

@@ -8,7 +8,7 @@ from __future__ import annotations
 import pytest
 
 from lamppost_fluxer import render, text
-from lamppost_fluxer.cards import Address, ChannelLink, Location
+from lamppost.domain.cards import Address, ChannelLink, Location
 from lamppost_fluxer.config import INSTANCE_URL_MAX
 from lamppost_fluxer.resolver import CardStatus, StatusKind
 from lamppost_sources.base import PlayerCounts, ProbeDetails

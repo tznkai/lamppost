@@ -20,7 +20,8 @@ import pytest
 from fluxer_client import events
 from fluxer_client.rest import FluxerREST, encode_emoji
 from tests.dbutil import open_test_db
-from lamppost_fluxer import board, cards, interaction_settings, play_now, polls, subscriptions, text
+from lamppost_fluxer import interaction_settings, play_now, polls, text
+from lamppost.domain import board, cards, subscriptions
 from lamppost_fluxer.config import Config
 from lamppost.store.db import Database
 from lamppost_fluxer.games import BotIdentity, GamesGuild

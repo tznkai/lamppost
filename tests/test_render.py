@@ -19,7 +19,7 @@ import pytest
 
 from lamppost_fluxer import render, resolver, text
 from lamppost_fluxer.config import INSTANCE_URL_MAX
-from lamppost_fluxer.cards import Address, Card, ChannelLink, Location, ManagerRef, ProbeRef
+from lamppost.domain.cards import Address, Card, ChannelLink, Location, ManagerRef, ProbeRef
 from lamppost_fluxer.render import CHANNEL_LINK_RE, ZWJ, channel_link
 from lamppost_fluxer.resolver import CardStatus, StatusKind, next_action_text, resolve
 from lamppost_sources.base import PlayerCounts, PowerAction, ProbeDetails, ProbeResult

@@ -18,7 +18,8 @@ import pytest
 
 from fluxer_client.rest import FluxerHTTPError, FluxerREST
 from tests.dbutil import open_test_db
-from lamppost_fluxer import cards, render, rsvp, sessions
+from lamppost_fluxer import render, rsvp, sessions
+from lamppost.domain import cards
 from lamppost_fluxer.config import Config
 from lamppost_fluxer.dm_backoff import DmBackoff
 from lamppost_fluxer.interactions import GamesChannelRefused

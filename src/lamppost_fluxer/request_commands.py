@@ -9,7 +9,8 @@ import logging
 from typing import Any
 
 from fluxer_client.events import MessageCreate
-from lamppost_fluxer import cards, text
+from lamppost_fluxer import text
+from lamppost.domain import cards
 from lamppost_fluxer.card_commands import CardContext, chunks
 from lamppost.logs import log_event
 from lamppost_fluxer.wake import WakeRequests, people

@@ -11,7 +11,8 @@ from pathlib import Path
 import pytest
 
 from tests.dbutil import open_test_db
-from lamppost_fluxer import cards, interaction_settings
+from lamppost_fluxer import interaction_settings
+from lamppost.domain import cards
 from lamppost.store.db import Database
 
 CHANNEL = "2001"

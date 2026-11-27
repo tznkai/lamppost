@@ -11,7 +11,7 @@ import dataclasses
 import pytest
 
 from lamppost_fluxer import render, text
-from lamppost_fluxer.cards import Location
+from lamppost.domain.cards import Location
 from lamppost_fluxer.config import INSTANCE_URL_MAX
 from lamppost_fluxer.render import NextSession
 from lamppost_fluxer.resolver import CardStatus, StatusKind

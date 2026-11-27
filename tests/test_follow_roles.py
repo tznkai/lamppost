@@ -17,8 +17,9 @@ import pytest
 from fluxer_client.rest import FluxerREST
 from fluxer_client.roles import RoleCache
 from tests.dbutil import open_test_db
-from lamppost_fluxer import cards, follow_roles, subscriptions
-from lamppost_fluxer.cards import Card, FollowRole
+from lamppost_fluxer import follow_roles
+from lamppost.domain import cards, subscriptions
+from lamppost.domain.cards import Card, FollowRole
 from lamppost_fluxer.config import Config
 from lamppost.store.db import Database
 from lamppost_fluxer.follow_roles import (

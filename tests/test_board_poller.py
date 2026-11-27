@@ -19,8 +19,9 @@ import pytest
 from fluxer_client.events import MessageDelete
 from fluxer_client.rest import FluxerHTTPError, FluxerREST
 from tests.dbutil import open_test_db
-from lamppost_fluxer import board, cards, text
-from lamppost_fluxer.card_commands import CardLocks
+from lamppost_fluxer import text
+from lamppost.domain import board, cards
+from lamppost.domain.locks import CardLocks
 from lamppost_fluxer.config import Config
 from lamppost.store.db import Database
 from lamppost_fluxer.poller import Poller

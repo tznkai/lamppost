@@ -11,7 +11,8 @@ from pathlib import Path
 import pytest
 
 from tests.dbutil import open_test_db
-from lamppost_fluxer import cards, wake_requests
+from lamppost_fluxer import wake_requests
+from lamppost.domain import cards
 from lamppost.store.db import Database
 from lamppost_fluxer.wake_requests import AdminDm
 

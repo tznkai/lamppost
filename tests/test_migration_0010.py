@@ -15,7 +15,8 @@ import pytest
 import lamppost.store.db as dbmod
 from tests.dbutil import open_test_db
 from tests.migration_util import open_at
-from lamppost_fluxer import cards, sessions
+from lamppost_fluxer import sessions
+from lamppost.domain import cards
 from lamppost.store.db import Database, DatabaseRefused
 
 NEW_TABLES = ("subscription_follow_role", "mirror_message")

@@ -28,7 +28,7 @@ from aiohttp import web
 from tests.dbutil import open_test_db
 import lamppost_fluxer.__main__ as panel_main
 from fluxer_client.gateway import FatalGatewayError
-from lamppost_fluxer import cards
+from lamppost.domain import cards
 from lamppost_fluxer import text as panel_text
 from lamppost_fluxer.__main__ import IDENTIFY_PROPERTIES, purge_once, run
 from lamppost_fluxer.config import Config

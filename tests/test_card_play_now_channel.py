@@ -13,8 +13,9 @@ import aiohttp
 import pytest
 
 from tests.dbutil import open_test_db
-from lamppost_fluxer import cards, text
-from lamppost_fluxer.cards import ChannelLink
+from lamppost_fluxer import text
+from lamppost.domain import cards
+from lamppost.domain.cards import ChannelLink
 from lamppost.store.db import Database
 from lamppost_fluxer.games import GamesGuild
 from lamppost_fluxer.pacer import ChannelPacer

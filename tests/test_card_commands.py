@@ -20,9 +20,10 @@ import pytest
 from fluxer_client.events import MessageCreate
 from fluxer_client.rest import FluxerREST
 from tests.dbutil import open_test_db
-from lamppost_fluxer import admin, cards, polls, render, sessions, text
+from lamppost_fluxer import admin, polls, render, sessions, text
+from lamppost.domain import cards
 from lamppost_fluxer.card_commands import LIST_CHUNK, CardContext, chunks, help_fields_reply
-from lamppost_fluxer.cards import ChannelLink
+from lamppost.domain.cards import ChannelLink
 from lamppost_fluxer.config import Config
 from lamppost.store.db import Database
 from lamppost_fluxer.dm_backoff import DmBackoff

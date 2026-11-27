@@ -18,7 +18,8 @@ import aiohttp
 from _live import Live, LiveRefused, Redactor, Results, endpoint_secrets, live, load_env, main, out, wait_for_enter
 from fluxer_client.ids import is_snowflake
 from fluxer_client.rest import FluxerHTTPError, FluxerREST
-from lamppost_fluxer import cards, render
+from lamppost_fluxer import render
+from lamppost.domain import cards
 from lamppost_fluxer.resolver import CardStatus, StatusKind
 from lamppost_sources.base import PlayerCounts
 

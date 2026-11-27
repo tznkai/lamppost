@@ -14,7 +14,7 @@ import pytest
 
 from tests.dbutil import open_test_db
 from lamppost_fluxer import card_commands, text
-from lamppost_fluxer.cards import Address, ChannelLink
+from lamppost.domain.cards import Address, ChannelLink
 from lamppost.store.db import Database
 from tests.fakes import FakeFluxerState, Override, make_rest_app
 from tests.test_card_commands import NOT_VOICE, SENTINEL, World, build, make_mc, seed_text, seed_voice

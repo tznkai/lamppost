@@ -18,7 +18,8 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from fluxer_client.rest import FluxerHTTPError, FluxerREST
-from lamppost_fluxer import mirrors, notify, poll_count, polls, render, subscriptions
+from lamppost_fluxer import mirrors, notify, poll_count, polls, render
+from lamppost.domain import subscriptions
 from lamppost_fluxer.config import Config
 from lamppost.store.db import Database
 from lamppost_fluxer.dm_backoff import DmBackoff

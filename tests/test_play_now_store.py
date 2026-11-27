@@ -11,7 +11,8 @@ from pathlib import Path
 import pytest
 
 from tests.dbutil import open_test_db
-from lamppost_fluxer import cards, play_now, subscriptions
+from lamppost_fluxer import play_now
+from lamppost.domain import cards, subscriptions
 from lamppost.store.db import Database
 from lamppost_fluxer.play_now import PlayNow
 

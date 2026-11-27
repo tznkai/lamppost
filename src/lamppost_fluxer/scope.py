@@ -16,12 +16,12 @@ from dataclasses import dataclass
 
 from fluxer_client.ids import is_snowflake
 from fluxer_client.rest import FluxerREST
-from lamppost_fluxer import cards, subscriptions
-from lamppost_fluxer.cards import Card, FollowRole
+from lamppost.domain import cards, subscriptions
+from lamppost.domain.cards import Card, FollowRole
 from lamppost_fluxer.config import Config
 from lamppost.logs import log_event
 from lamppost_fluxer.presses import Surface
-from lamppost_fluxer.subscriptions import Subscription
+from lamppost.domain.subscriptions import Subscription
 
 log = logging.getLogger(__name__)
 

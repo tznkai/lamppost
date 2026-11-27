@@ -19,7 +19,8 @@ import pytest
 from fluxer_client import events
 from fluxer_client.rest import encode_emoji
 from tests.dbutil import open_test_db
-from lamppost_fluxer import cards, interaction_settings, polls, sessions, subscriptions, text
+from lamppost_fluxer import interaction_settings, polls, sessions, text
+from lamppost.domain import cards, subscriptions
 from lamppost.store.db import Database
 from lamppost_fluxer.games import BotIdentity, GamesGuild
 from lamppost_fluxer.pacer import ChannelPacer

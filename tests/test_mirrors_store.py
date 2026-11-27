@@ -12,7 +12,8 @@ from pathlib import Path
 import pytest
 
 from tests.dbutil import open_test_db
-from lamppost_fluxer import cards, mirrors, play_now, polls, sessions, subscriptions
+from lamppost_fluxer import mirrors, play_now, polls, sessions
+from lamppost.domain import cards, subscriptions
 from lamppost.store.db import Database
 
 GUILD = "1001"

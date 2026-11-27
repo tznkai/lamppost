@@ -19,8 +19,9 @@ import pytest
 
 from fluxer_client.rest import FluxerREST
 from tests.dbutil import open_test_db
-from lamppost_fluxer import cards, mirrors, polls, sessions, subscriptions
-from lamppost_fluxer.card_commands import CardLocks
+from lamppost_fluxer import mirrors, polls, sessions
+from lamppost.domain import cards, subscriptions
+from lamppost.domain.locks import CardLocks
 from lamppost_fluxer.config import Config
 from lamppost.store.db import Database
 from lamppost_fluxer.dm_backoff import DmBackoff

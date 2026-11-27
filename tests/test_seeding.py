@@ -15,14 +15,15 @@ import pytest
 
 from fluxer_client.rest import FluxerREST
 from tests.dbutil import open_test_db
-from lamppost_fluxer import cards, interaction_settings
-from lamppost_fluxer.cards import ChannelLink, FollowRole
+from lamppost_fluxer import interaction_settings
+from lamppost.domain import cards
+from lamppost.domain.cards import ChannelLink, FollowRole
 from lamppost_fluxer.config import Config
 from lamppost.store.db import Database
 from lamppost.logs import FIELDS_ATTR
 from lamppost_fluxer.presses import FOLLOW_EMOJI, PLAY_NOW_EMOJI, POLL_EMOJI, SESSION_EMOJI, WAKE_EMOJI
 from lamppost_fluxer.seeding import Seeder, follow_for, has_play_now_target, has_session_channel, wanted_emoji
-from lamppost_fluxer.subscriptions import Subscription
+from lamppost.domain.subscriptions import Subscription
 from tests.fakes import FakeFluxerState, Override, make_rest_app
 
 TOKEN = "SENTINEL-TOKEN-seeding"

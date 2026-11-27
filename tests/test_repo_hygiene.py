@@ -514,13 +514,13 @@ def test_boundary_offenders_reports_planted_violations(tmp_path):
 def test_boundary_offenders_checks_project_imports_against_the_allowed_list(tmp_path):
     pkg = tmp_path / "pkg"
     pkg.mkdir()
-    (pkg / "a.py").write_text("from lamppost_fluxer.cards import X\n", "utf-8")
+    (pkg / "a.py").write_text("from lamppost.domain.cards import X\n", "utf-8")
     (pkg / "b.py").write_text("from lamppost.ports import Y\nimport lamppost.logs\n", "utf-8")
     (pkg / "c.py").write_text("from lamppost_sources.base import Z\nfrom lamppost.store import db\n", "utf-8")
     offenders = boundary_offenders(
         tmp_path, forbidden=("fluxer_client",), allowed_project=("lamppost.ports", "lamppost.logs", "lamppost_sources"),
     )
-    assert offenders == ["pkg/a.py: lamppost_fluxer.cards", "pkg/c.py: lamppost.store"]
+    assert offenders == ["pkg/a.py: lamppost.domain.cards", "pkg/c.py: lamppost.store"]
 
 
 def test_core_never_imports_an_adapter_or_the_client():
