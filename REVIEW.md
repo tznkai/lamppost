@@ -182,20 +182,20 @@ Paths are relative to this directory.
 - `.gitignore:10` `.env` — ignores the real env file, so a local `.env` is not committed by a plain `git add`.
 - `.gitignore:11` `.env.*` — ignores every env file variant.
 - `.gitignore:12` `!.env.example` — the one tracked env file, the blank template.
-- `tests/test_repo_hygiene.py:26` `SECRET_GLOBS = (` — the denylist of key and PEM file names. The hygiene test lists tracked names and never opens them.
-- `tests/test_repo_hygiene.py:30` `def is_secret(` — the check that a tracked name is a secret.
+- `tests/test_repo_hygiene.py:27` `SECRET_GLOBS = (` — the denylist of key and PEM file names. The hygiene test lists tracked names and never opens them.
+- `tests/test_repo_hygiene.py:31` `def is_secret(` — the check that a tracked name is a secret.
 - `tools/live/_live.py:40` `def read_env_file(` — the live tool's own `KEY=VALUE` parser. It does no interpolation. Only the live tool reads a `.env` file.
 - `tools/live/_live.py:61` `**read_env_file(env_file)` — values from the real environment override values from the `.env` file.
 - `src/lamppost_fluxer/config.py:141` `def from_env(` — the panel reads environment variables only. It never opens `.env`; the operator sources the file in their shell.
 
 ## Published-tree hygiene
 
-- `tests/test_repo_hygiene.py:149` `ALLOWED_IPS = frozenset(` — the only addresses a tracked file may contain are the loopback and unspecified ones.
-- `tests/test_repo_hygiene.py:150` `ALLOWED_HOSTS = frozenset(` — the only named hosts allowed: reserved documentation names, the license host, Fluxer's public docs host and two test placeholders.
-- `tests/test_repo_hygiene.py:169` `URL_AUTHORITY = re.compile(` — every network-scheme URL host in a tracked file is checked against the allowlist.
-- `tests/test_repo_hygiene.py:172` `DOTTED_IPV4 = re.compile(` — every dotted IPv4 address, zero-padded or not, is checked against the allowlist.
-- `tests/test_repo_hygiene.py:179` `BARE_NAME = re.compile(` — a bare dotted name is checked only when it ends in a listed TLD, so file names and Python attribute access are ignored.
-- `tests/test_repo_hygiene.py:235` `def network_offenders(` — the scan. Secrets are skipped before any read, and a finding names the file, line and kind, never the value.
+- `tests/test_repo_hygiene.py:150` `ALLOWED_IPS = frozenset(` — the only addresses a tracked file may contain are the loopback and unspecified ones.
+- `tests/test_repo_hygiene.py:151` `ALLOWED_HOSTS = frozenset(` — the only named hosts allowed: reserved documentation names, the license host, Fluxer's public docs host and two test placeholders.
+- `tests/test_repo_hygiene.py:170` `URL_AUTHORITY = re.compile(` — every network-scheme URL host in a tracked file is checked against the allowlist.
+- `tests/test_repo_hygiene.py:173` `DOTTED_IPV4 = re.compile(` — every dotted IPv4 address, zero-padded or not, is checked against the allowlist.
+- `tests/test_repo_hygiene.py:180` `BARE_NAME = re.compile(` — a bare dotted name is checked only when it ends in a listed TLD, so file names and Python attribute access are ignored.
+- `tests/test_repo_hygiene.py:236` `def network_offenders(` — the scan. Secrets are skipped before any read, and a finding names the file, line and kind, never the value.
 
 ## Pterodactyl read-only access
 
@@ -236,6 +236,9 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 - `src/lamppost/ports.py:135` `class Probe(Protocol):` — the probe contract. A probe returns a result or `ProbeFailed` and never raises.
 - `src/lamppost_sources/_probe_util.py:35` `async def _guard(` — every probe runs under this guard, which maps each failure to a fixed reason.
 - `src/lamppost_sources/_probe_util.py:48` `never let a library message escape` — the catch-all. A library's error text is never returned.
+- `tests/test_repo_hygiene.py:472` `def boundary_offenders(` — the import scan for the core and the sources, including imports under `if TYPE_CHECKING:`. It reports the path and module only.
+- `tests/test_repo_hygiene.py:526` `def test_core_never_imports_an_adapter_or_the_client(` — the core imports no adapter, client, Pillow or aiohttp.
+- `tests/test_repo_hygiene.py:532` `def test_sources_import_only_the_ports_logs_and_their_own_package(` — the sources import from the project only `lamppost.ports`, `lamppost.logs` and their own package.
 
 ## Card rendering
 
@@ -312,9 +315,9 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 
 ## Private denylist
 
-- `tests/test_repo_hygiene.py:497` `return Path(common).parent / DENYLIST_RELATIVE` — the denylist lives in the main checkout's `docs/private/`, found through the git common directory, so a worktree reads the same file. The path is computed and the file is not opened here.
-- `tests/test_repo_hygiene.py:525` `offenders.append(f"{path.relative_to(root)}:{number}")` — a finding is the path and the line only. The denylisted literal is never printed. Secret files are skipped before any read.
-- `tests/test_repo_hygiene.py:580` `pytest.skip("private denylist absent")` — where the denylist is absent, as in the published split repository, the test skips.
+- `tests/test_repo_hygiene.py:580` `return Path(common).parent / DENYLIST_RELATIVE` — the denylist lives in the main checkout's `docs/private/`, found through the git common directory, so a worktree reads the same file. The path is computed and the file is not opened here.
+- `tests/test_repo_hygiene.py:608` `offenders.append(f"{path.relative_to(root)}:{number}")` — a finding is the path and the line only. The denylisted literal is never printed. Secret files are skipped before any read.
+- `tests/test_repo_hygiene.py:663` `pytest.skip("private denylist absent")` — where the denylist is absent, as in the published split repository, the test skips.
 
 ## Session time parser
 

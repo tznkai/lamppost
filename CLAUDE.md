@@ -12,8 +12,20 @@ user-facing description, the purge status file format and the "Exit 3" recovery 
 
 ## Purpose and boundary
 
-- `fluxer_client` never imports `lamppost_fluxer`. `lamppost_fluxer` imports only `fluxer_client`'s public modules.
-- No code here imports the source bot package (`tests/test_repo_hygiene.py` enforces both).
+- `lamppost` (the core, `src/lamppost/`) is chat-neutral. It holds the domain ports, logging, the store and the job
+  loop. It imports no adapter: not `lamppost_fluxer`, `lamppost_sources`, `lamppost_web`, `lamppost_draw`,
+  `fluxer_panel`, `fluxer_client`, PIL, aiohttp, yarl, mcstatus or a2s.
+- `lamppost_sources` (`src/lamppost_sources/`) holds the game inputs: host managers and probes. It imports from the
+  project only `lamppost.ports`, `lamppost.logs` and its own package. It never imports `lamppost_fluxer` or
+  `fluxer_client`.
+- `fluxer_client` never imports `lamppost_fluxer`. `lamppost_fluxer` (the Fluxer adapter) may import the core and
+  `fluxer_client`'s public modules.
+- No code here imports the source bot package. `tests/test_repo_hygiene.py` enforces all of these with
+  `boundary_offenders`, which also scans imports under `if TYPE_CHECKING:`.
+
+Migrations: core migrations live in `src/lamppost/store/migrations/`. From core 11 on, versions are kept in the
+`schema_versions` table, with `PRAGMA user_version` mirrored for core. Other components' versions live only in
+`schema_versions`, and their migration sets are registered in `src/lamppost/app.py`.
 
 ## Layout
 
@@ -22,8 +34,12 @@ user-facing description, the purge status file format and the "Exit 3" recovery 
   `roles.py`.
 - `src/fluxer_panel/`: the deprecated entry point, `__init__.py` and `__main__.py` only. `tests/test_repo_hygiene.py`
   enforces that it holds nothing else.
-- `src/lamppost/`: the chat-neutral core. `logs.py` (JSON logging and redaction), `store/db.py` (single SQLite
-  connection), `store/fsutil.py` (atomic file writes) and `store/migrations/` (numbered SQL, see Database).
+- `src/lamppost/`: the chat-neutral core. `logs.py` (JSON logging and redaction), `ports.py` (identity refs, outcome
+  enums, the game-source port), `app.py` (the composition root: the migration-set registry and `open_database`),
+  `store/db.py` (single SQLite connection), `store/fsutil.py` (atomic file writes), `store/migrations/` (numbered SQL,
+  see Database) and `jobs/loop.py` (the due-time job loop).
+- `src/lamppost_sources/`: game inputs. `base.py` (result types re-exported from `lamppost.ports`, plus the probe
+  helpers), `registry.py` (the kind-to-plugin map), `pterodactyl.py`, `minecraft.py`, `a2s.py`, `_probe_util.py`.
 - `src/lamppost_fluxer/`: `__main__.py` (`run|purge` entry point), `config.py`, `purge.py`, `admin.py`, `bot.py`. Sessions:
   `scope.py` (the scope a press or a row belongs to: home, or one local/both subscription; `resolve_scope` reads the
   mode again inside the caller's transaction), `scope_cleanup.py` (ends a scope and deletes its mirrors and rows, for a
@@ -54,9 +70,6 @@ user-facing description, the purge status file format and the "Exit 3" recovery 
   or expiry), `wake_requests.py` (the request store), `request_commands.py` (`!request list|clear`). `play_now.py` is
   the play-now store: one row per press, live until its expiry, then expired. The play-now send itself is
   `interactions.send_play_now`.
-- `src/lamppost_sources/`: `base.py` (result types and the `HostManager`/`Probe` protocols), `registry.py`
-  (the kind-to-plugin map), `pterodactyl.py` (host manager), `minecraft.py` (Bedrock and Java probes), `a2s.py`
-  (A2S probe), `_probe_util.py` (the shared guard and limits).
 - `tests/`: pytest suite. `tests/fakes.py` holds the fake REST and gateway servers. `tests/fake_ptero.py` and `tests/fake_probes.py` hold the Panel and probe fakes. `tests/test_review_refs.py`
   and `tests/test_repo_hygiene.py` are the structural checks.
 - `tools/live/`: hand-run live scripts and the shared harness `_live.py` (see Live tools).

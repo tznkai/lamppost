@@ -11,6 +11,7 @@ from __future__ import annotations
 import ast
 import builtins
 import fnmatch
+from collections.abc import Iterable
 import ipaddress
 import re
 import shutil
@@ -453,6 +454,88 @@ def test_fluxer_panel_is_only_the_shim():
     project_imports = {m for m in _imported_modules(tree)
                        if m.split(".")[0] in ("lamppost_fluxer", "fluxer_client", "fluxer_panel", "lamppost")}
     assert project_imports == {"lamppost_fluxer.__main__"}, f"shim imports beyond the entry point: {project_imports}"
+
+
+CORE_FORBIDDEN = (
+    "lamppost_fluxer", "lamppost_sources", "lamppost_web", "lamppost_draw", "fluxer_panel", "fluxer_client",
+    "PIL", "aiohttp", "yarl", "mcstatus", "a2s",
+)
+SOURCES_FORBIDDEN = ("lamppost_fluxer", "lamppost_web", "lamppost_draw", "fluxer_panel", "fluxer_client")
+SOURCES_ALLOWED_PROJECT = ("lamppost.ports", "lamppost.logs", "lamppost_sources")
+
+
+def _is_project_module(module: str) -> bool:
+    top = module.split(".")[0]
+    return top == "lamppost" or top.startswith("lamppost_") or top.startswith("fluxer_")
+
+
+def boundary_offenders(root: Path, forbidden: Iterable[str], allowed_project: Iterable[str] | None = None) -> list[str]:
+    """`path: module` for each import under `root` that is, or is inside, a forbidden top-level name. With
+    allowed_project, imports of project packages (lamppost*, fluxer_*) must also be one of those modules or inside one.
+    Imports under `if TYPE_CHECKING:` count, and relative imports stay inside their own package."""
+    forbidden_tops = set(forbidden)
+    allowed = tuple(allowed_project) if allowed_project is not None else None
+    offenders: list[str] = []
+    for path in sorted(root.rglob("*.py")):
+        tree = ast.parse(path.read_text("utf-8"), filename=str(path))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and node.level:
+                continue
+            if isinstance(node, ast.Import):
+                modules = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                modules = [node.module]
+            else:
+                continue
+            for module in modules:
+                if module.split(".")[0] in forbidden_tops:
+                    offenders.append(f"{path.relative_to(root)}: {module}")
+                elif allowed is not None and _is_project_module(module):
+                    if not any(module == a or module.startswith(a + ".") for a in allowed):
+                        offenders.append(f"{path.relative_to(root)}: {module}")
+    return offenders
+
+
+def test_boundary_offenders_reports_planted_violations(tmp_path):
+    pkg = tmp_path / "pkg"
+    pkg.mkdir()
+    (pkg / "a.py").write_text("import aiohttp\n", "utf-8")
+    (pkg / "b.py").write_text(
+        "from typing import TYPE_CHECKING\n"
+        "if TYPE_CHECKING:\n"
+        "    from fluxer_client.rest import X\n",
+        "utf-8",
+    )
+    (pkg / "c.py").write_text("import json\nfrom pathlib import Path\n", "utf-8")
+    offenders = boundary_offenders(tmp_path, forbidden=("aiohttp", "fluxer_client"))
+    assert offenders == ["pkg/a.py: aiohttp", "pkg/b.py: fluxer_client.rest"]
+
+
+def test_boundary_offenders_checks_project_imports_against_the_allowed_list(tmp_path):
+    pkg = tmp_path / "pkg"
+    pkg.mkdir()
+    (pkg / "a.py").write_text("from lamppost_fluxer.cards import X\n", "utf-8")
+    (pkg / "b.py").write_text("from lamppost.ports import Y\nimport lamppost.logs\n", "utf-8")
+    (pkg / "c.py").write_text("from lamppost_sources.base import Z\nfrom lamppost.store import db\n", "utf-8")
+    offenders = boundary_offenders(
+        tmp_path, forbidden=("fluxer_client",), allowed_project=("lamppost.ports", "lamppost.logs", "lamppost_sources"),
+    )
+    assert offenders == ["pkg/a.py: lamppost_fluxer.cards", "pkg/c.py: lamppost.store"]
+
+
+def test_core_never_imports_an_adapter_or_the_client():
+    # Guard against a vacuous pass: the core package must exist before its imports can be checked.
+    assert (PROJECT / "src" / "lamppost" / "__init__.py").is_file(), "lamppost core package is missing"
+    assert boundary_offenders(PROJECT / "src" / "lamppost", forbidden=CORE_FORBIDDEN) == []
+
+
+def test_sources_import_only_the_ports_logs_and_their_own_package():
+    # Guard against a vacuous pass: the sources package must exist before its imports can be checked.
+    assert (PROJECT / "src" / "lamppost_sources" / "__init__.py").is_file(), "lamppost_sources package is missing"
+    offenders = boundary_offenders(
+        PROJECT / "src" / "lamppost_sources", forbidden=SOURCES_FORBIDDEN, allowed_project=SOURCES_ALLOWED_PROJECT,
+    )
+    assert offenders == [], f"lamppost_sources imports beyond its boundary: {offenders}"
 
 
 def test_reuse_lint_passes():
