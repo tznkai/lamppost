@@ -3,7 +3,7 @@
 
 # LampPost
 
-Last verified: 2026-11-26
+Last verified: 2026-11-27
 
 Standalone project. Its packages under `src/` are `lamppost` (the chat-neutral core), `lamppost_sources` (the game
 inputs), `fluxer_client` (a panel-agnostic Fluxer REST and gateway client) and `lamppost_fluxer` (the LampPost bot
@@ -13,8 +13,8 @@ user-facing description, the purge status file format and the "Exit 3" recovery 
 
 ## Purpose and boundary
 
-- `lamppost` (the core, `src/lamppost/`) is chat-neutral. It holds the domain ports, logging, the store and the job
-  loop. It imports no adapter: not `lamppost_fluxer`, `lamppost_sources`, `lamppost_web`, `lamppost_draw`,
+- `lamppost` (the core, `src/lamppost/`) is chat-neutral. It holds the domain ports and their views, the card domain, logging, the store, the job loop and
+  the server tick. It imports no adapter: not `lamppost_fluxer`, `lamppost_sources`, `lamppost_web`, `lamppost_draw`,
   `fluxer_panel`, `fluxer_client`, PIL, aiohttp, yarl, mcstatus or a2s.
 - `lamppost_sources` (`src/lamppost_sources/`) holds the game inputs: host managers and probes. It imports from the
   project only `lamppost.ports`, `lamppost.logs` and its own package. It never imports `lamppost_fluxer` or
@@ -38,14 +38,21 @@ Migrations: core migrations live in `src/lamppost/store/migrations/`. From core 
 - `src/lamppost/`: the chat-neutral core. `logs.py` (JSON logging and redaction), `ports.py` (identity refs, outcome
   enums, the game-source port), `app.py` (the composition root: the migration-set registry and `open_database`),
   `store/db.py` (single SQLite connection), `store/fsutil.py` (atomic file writes), `store/migrations/` (numbered SQL,
-  see Database) and `jobs/loop.py` (the due-time job loop).
+  see Database), `views.py` (the frozen view models `ServerCard`, `Board` and the rest, which carry data and reason keys,
+  never text), `jobs/loop.py` (the due-time job loop) and `jobs/server_tick.py` (`ServerTick`: each live server is
+  evaluated, its home card and copies are built as views, and the chat port is called under the card's lock).
   `domain/` holds the chat-neutral card code: `cards.py` (card store and dataclasses), `subscriptions.py` (copies of a
-  card), `locks.py` (`CardLocks`, one lock per card).
+  card), `locks.py` (`CardLocks`, one lock per card), `card_fields.py` (the chat-neutral field validators),
+  `resolver.py` (status from manager and probe results; the core decides the kind), `scope.py` (the scope a press or a
+  row belongs to: home, or one local/both subscription; `resolve_scope` reads the mode again inside the caller's
+  transaction) and `policy.py` (`Admins`, the admin set).
 - `src/lamppost_sources/`: game inputs. `base.py` (result types re-exported from `lamppost.ports`, plus the probe
   helpers), `registry.py` (the kind-to-plugin map), `pterodactyl.py`, `minecraft.py`, `a2s.py`, `_probe_util.py`.
-- `src/lamppost_fluxer/`: `__main__.py` (`run|purge` entry point), `config.py`, `purge.py`, `admin.py`, `bot.py`. `bindings.py` is the only module that reads or writes the `fluxer_*` tables (where a card, a copy or the board is posted; migration set `fluxer`, `migrations/`). Sessions:
-  `domain/scope.py` (the scope a press or a row belongs to: home, or one local/both subscription; `resolve_scope` reads the
-  mode again inside the caller's transaction), `scope.py` (the Fluxer scope targets and the checked play-now channel), `scope_cleanup.py` (ends a scope and deletes its mirrors and rows, for a
+- `src/lamppost_fluxer/`: `__main__.py` (`run|purge` entry point), `config.py`, `purge.py`, `admin.py`, `bot.py`. `bindings.py` is the only module that reads or writes the `fluxer_*` tables (where a card, a copy or the board is
+  posted; migration set `fluxer`, `migrations/`). `chat.py` (`FluxerChat`, the `ChatAdapter` the core calls: it renders,
+  posts, edits, reposts and seeds the messages it is given, and remembers their ids through `bindings`). Sessions:
+  `scope.py` (the Fluxer scope targets and the checked play-now channel; its `resolve_scope` wraps the core's
+  `domain/scope.py`), `scope_cleanup.py` (ends a scope and deletes its mirrors and rows, for a
   mode change away from local/both and for unsubscribe), `sessions.py` (the session, presence and RSVP store), `rsvp.py`
   (the pure RSVP engine), `session_time.py` (the pure typed-time parser and slots), `session_flow.py` (the 📅 DM flow;
   in-memory drafts), `session_post.py` (every REST call on a session message; the games-channel guard),
@@ -57,10 +64,13 @@ Migrations: core migrations live in `src/lamppost/store/migrations/`. From core 
   (every REST call on a poll message and a ballot DM, with debounced edits), `poll_flow.py` (🗳️ starts a poll, 📅 and 🔁
   on a closed poll, ballot replies, runoffs), `poll_close.py` (the one close path), `poll_commands.py` (`!poll`) and
   `poll_jobs.py` (the due closes and the halfway reminders). Cards: `card_fields.py`
-  (the Fluxer field checks; the chat-neutral validators are `domain/card_fields.py`), `card_commands.py` (`!card` subcommands), `domain/resolver.py` (status from manager and probe results; the core decides the kind), `status_text.py` (the status line and next-action wording),
-  `render.py` (embed, outside text and the summary board's payload), `text.py` (user-facing strings), `poller.py` (the
-  single card poller, which also keeps the board and each card's subscription copies). The summary board's single-row
-  store is `bindings.py` (the board's Fluxer message, in `fluxer_board_message`). Card subscriptions (copies of a card in other text channels) are stored by `domain/subscriptions.py`.
+  (the Fluxer field checks; the chat-neutral validators are `domain/card_fields.py`), `card_commands.py` (`!card`
+  subcommands), `status_text.py` (the status line and next-action wording), `render.py` (embed, outside text and the
+  summary board's payload), `text.py` (user-facing strings), `poller.py` (the facade: `Poller` composes the core's
+  `ServerTick` with `FluxerChat`, keeps its constructor and methods, and keeps the reconcile, the message-delete handler
+  and the job loop). The card ticks, the summary board and each card's copies are decided in the core
+  (`jobs/server_tick.py`, `views.py`) and sent through `chat.py`. The summary board's single-row store is `bindings.py`
+  (the board's Fluxer message, in `fluxer_board_message`). Card subscriptions (copies of a card in other text channels) are stored by `domain/subscriptions.py`.
   The mirrors of home sessions, polls and play-now posts in a `both` copy are stored by `mirrors.py`. `mirror_post.py`
   makes every REST call on a mirror, `mirror_backfill.py` posts a both copy's mirrors when it enters both, and
   `games_guard.py` holds the `GamesChannelRefused` check that session, poll and mirror posts share. Reactions:
@@ -184,7 +194,7 @@ Any change that moves referenced code must update `REVIEW.md` in the same change
   unsubscribe, interactions, help), routed by `admin.handle` after `authorize`. Fields are `SETTABLE` and `CLEARABLE`;
   `README.md` documents syntax and fields. A card is `draft`, `live` or `archived` (`cards.CARD_STATES`); only a live
   card is posted, and only to `GAMES_CHANNEL_ID`. With that unset, a live card's active copies are still posted
-  (`poller._publish`), so `!card publish` replies with one of three texts: `text.CARD_PUBLISHED` (a games channel is
+  (`jobs/server_tick.py`), so `!card publish` replies with one of three texts: `text.CARD_PUBLISHED` (a games channel is
   set), `text.PUBLISHED_COPIES_ONLY` (no games channel, at least one active copy) or `text.PUBLISHED_NO_CHANNEL`
   (no games channel and no active copy, so nothing is posted). Rows without a slug (v1 data) are never read or listed.
   `!card publish` on a card that is already live replies `text.ALREADY_LIVE` and runs the same follow-role step as a
@@ -199,7 +209,7 @@ Any change that moves referenced code must update `REVIEW.md` in the same change
   that each reply fits one message, so a new field or limit needs no hand edit of the help numbers but a new field
   needs a line in `text.HELP_FIELDS`. A manager plugin must give a ref hint for the help.
 - Every send, edit and store for a card (its message, its copies) runs under that card's lock from
-  `card_commands.CardLocks`, which `!card archive` also takes, so a card cannot be posted after it is archived.
+  `lamppost.domain.locks.CardLocks`, which `!card archive` also takes, so a card cannot be posted after it is archived.
   The exception is the reaction seeding after a post, which runs after the lock is released (see Reactions rules).
 - A plugin's `power_state` and `probe` never raise. `validate_ref` raises only `CardFieldError`, and
   `next_power_action` may raise `SourceError`, which the caller hides.
@@ -212,8 +222,9 @@ Any change that moves referenced code must update `REVIEW.md` in the same change
   message stays under Fluxer's 2000-unit limit. `!card show`'s outside preview is fitted to the same limit in units.
 - Adding a plugin is one module plus one line in `lamppost_sources/registry.py`.
 - Card subscriptions (`subscriptions.py`, migration 0005): a copy of the full card message in another text channel. Its
-  payload is the card's own, from `render.card_message`, with `allowed_mentions={"parse": []}`. The poller posts, edits
-  and reposts a copy through the card's `_sync` path, under the card's lock, after the card's own message. A failed post
+  payload is the card's own, from `render.card_message`, with `allowed_mentions={"parse": []}`. The server tick
+  asks for each copy's update under the card's lock, after the card's own message, and `FluxerChat` posts, edits and
+  reposts it through the card's `_sync` path. A failed post
   or edit of the card's own message is logged and the copies still run. A copy is never on the board, and a board link
   never points at one. `subscriptions.MAX_SUBSCRIPTIONS` (20) is checked in `subscriptions.add`, in the insert's
   transaction. A 403 on a copy's post or edit, or a 404 on its post (the channel is gone), pauses it and DMs the admins
@@ -237,7 +248,7 @@ Any change that moves referenced code must update `REVIEW.md` in the same change
   is left. Any other failure on a copy or the card's own message stops the archive while the card stays live, and the
   copies it already deleted are forgotten so the poller posts them again. `!card unsubscribe` removes the row whatever
   the delete outcome, and says so when the copy is left. Copies log ids and exception types only.
-- Summary board (`render.board_message`, `bindings.py`, `poller.py`): one message, always on when `GAMES_CHANNEL_ID` is
+- Summary board (`render.board_message`, `bindings.py`, `jobs/server_tick.py`, `chat.py`): one message, always on when `GAMES_CHANNEL_ID` is
   set. It is posted to that channel when none is stored, and then it stays in the channel it was posted in: a changed
   `GAMES_CHANNEL_ID` never moves it, as with cards. Its payload comes only from `render.board_message`, which escapes
   each title with `escape`, fits it to `LIMITS["board_title"]` and keeps the whole message under `BOARD_CHAR_LIMIT`
@@ -255,7 +266,7 @@ Any change that moves referenced code must update `REVIEW.md` in the same change
   failed delete is retried by each later check. Edits never arm the check. No admin is sent a pin request, and no DM
   goes out on a board post. A failed read of the stored board at the start of a tick is logged. The cards then publish as they would
   with a board stored, and no new board is posted in that tick (a stored board is still edited); the next tick
-  posts it. The poller logs the board's ids and exception types only: never a title, a status or a link.
+  posts it. `chat.py` logs the board's ids and exception types only: never a title, a status or a link.
 
 ## Subscriptions and scopes
 
@@ -276,7 +287,8 @@ Any change that moves referenced code must update `REVIEW.md` in the same change
 - The scope rule: every session, poll and play-now row has a scope. NULL `scope_sub_id` is home; a row with an id
   belongs to that one subscription. No home object posts in a local channel, and a copy's own objects never post home.
   Mirrors exist only for `both`.
-- A scope is resolved by `scope.resolve_scope` from the press's surface, inside the caller's transaction, so a mode
+- A scope is resolved by `scope.resolve_scope` (the adapter's wrapper over the core's `domain/scope.py` function) from
+  the press's surface, inside the caller's transaction, so a mode
   changed since the press wins. A surface outside the games community with no scope of its own (a redirect copy, a far
   card or a far play-now post) resolves to `ELSEWHERE`, which only points back to the card.
 - Caps: a card has 20 subscriptions (`subscriptions.MAX_SUBSCRIPTIONS`, checked in the insert's transaction). Sessions
@@ -411,8 +423,9 @@ Any change that moves referenced code must update `REVIEW.md` in the same change
 - `presses.py` is the only code that knows presses are reactions.
 - Every reaction REST call in `lamppost_fluxer` goes through `ChannelPacer.wait()`, so each channel's reaction calls share
   one budget.
-- Seeding (`seeding.py`; the poller's `_seed_posted` and `_seed_surface`): the poller seeds a card's message or a copy
-  after posting it, never after an edit, and on reconcile it checks each stored card message and copy. It adds only the
+- Seeding (`seeding.py`; `FluxerChat._post` queues each seed, `FluxerChat.after_publish` runs it through
+  `seed_surface`): the adapter seeds a card's message or a copy after posting it, never after an edit, and on reconcile
+  (`Poller.reconcile`) it checks each stored card message and copy. It adds only the
   emoji that are missing and never removes one. Wanted: the wake emoji (U+25B6 U+FE0F) always; the follow emoji (bell,
   U+1F514) when the card has a follow role; the play-now emoji (U+1F64B) when the surface has a play-now target. The calendar (U+1F4C5) is wanted when the
   surface has a session channel: a card or a home copy, and a local or both copy too (its scope has its own channel),
@@ -491,10 +504,11 @@ Any change that moves referenced code must update `REVIEW.md` in the same change
 - Fluxer message bindings (`lamppost_fluxer` migration 0001, `bindings.py`, `after-core: 11`): `fluxer_card_message`
   (card id, channel, message id, rendered hash), `fluxer_copy_message` (subscription id, message id, content hash) and
   `fluxer_board_message` (`id = 1`, channel, message id, content hash). Each message id is unique, and each row cascades
-  with its card, subscription or board. Every write is a compare-and-set that names the message it expects. Until core
-  0012 drops them, the core's message columns (`cards.channel_id`, `cards.message_id`, `card_runtime.rendered_hash`,
-  `card_subscription.message_id` and `content_hash`, and `board`'s message columns) are copied by this migration and
-  never written or read again. Only `bindings.py` reads or writes them.
+  with its card, subscription or board. Every write is a compare-and-set that names the message it expects. This migration copied the
+  core's message columns (`cards.channel_id`, `cards.message_id`, `card_runtime.rendered_hash`,
+  `card_subscription.message_id` and `content_hash`, and `board`'s message columns); core 0012 then dropped them.
+  Only `lamppost_fluxer/bindings.py` reads or writes `fluxer_*` tables. Core tables hold no card, copy or board message
+  ids. Sessions, polls, play-now, mirrors, RSVPs and wake DMs still hold theirs until Phases 4 and 5 move them.
 - Reaction tables (migration 0006): `requests` is rebuilt with statuses `open`, `ready`, `expired` and `cleared`, and a
   partial unique index `requests_open_once` keeps one open row per card and requester. New tables: `wake_request_dm`
   (the admin DMs about a request), `card_follow_role` (`role_id` unique: a role follows one card), `card_play_now_channel`,
@@ -526,6 +540,7 @@ Any change that moves referenced code must update `REVIEW.md` in the same change
   (exactly one object id per row, cascading with the subscription and the object).
 - Migrations: `src/lamppost/store/migrations/NNNN_name.sql`, numbered and contiguous from `0001`. Never edit a migration
   after release; add a new file instead. Do not put `BEGIN`, `COMMIT` or `PRAGMA user_version` in a file: the runner adds them.
+- An adapter migration that must run before a core migration starts with `-- after-core: N`.
 - Migration headers (comment lines before the first statement). `-- after-core: N` (N at least 11) on an extra set's
   migration runs it right after core N, before core N+1; untagged extra migrations run after the last core version.
   A tagged migration still pending once core is past N is refused (`db_migration_order`) and the file is untouched.
