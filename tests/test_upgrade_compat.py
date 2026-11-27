@@ -25,6 +25,7 @@ from tests.fakes import FakeFluxerState, expect, hold, make_gateway_app, make_re
 from tests.test_main import (
     BOUND,
     GAMES_CHANNEL,
+    TOKEN,
     child_env,
     run_panel,
     wait_for_ok_status,
@@ -38,9 +39,6 @@ from tests.v10_fixture import (
     V10Rows,
     seed_v10,
 )
-
-TOKEN = "SENTINEL-TOKEN-7f3a9c"
-
 
 def _seeded_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, V10Rows]:
     data = tmp_path / "data"
