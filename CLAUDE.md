@@ -504,9 +504,11 @@ Any change that moves referenced code must update `REVIEW.md` in the same change
 - Fluxer message bindings (`lamppost_fluxer` migration 0001, `bindings.py`, `after-core: 11`): `fluxer_card_message`
   (card id, channel, message id, rendered hash), `fluxer_copy_message` (subscription id, message id, content hash) and
   `fluxer_board_message` (`id = 1`, channel, message id, content hash). Each message id is unique, and each row cascades
-  with its card, subscription or board. Every write is a compare-and-set that names the message it expects. This migration copied the
-  core's message columns (`cards.channel_id`, `cards.message_id`, `card_runtime.rendered_hash`,
-  `card_subscription.message_id` and `content_hash`, and `board`'s message columns); core 0012 then dropped them.
+  with its card, subscription or board. The hash writes and the `*_if` clears are compare-and-set on the message they
+  name, and a new post replaces whatever was stored. The archive's forgets (`forget_card_message`, `clear_copy_messages`)
+  are unconditional and run under the card lock. This migration copied the core's message columns (`cards.channel_id`,
+  `cards.message_id`, `card_runtime.rendered_hash`, `card_subscription.message_id` and `content_hash`, and `board`'s
+  message columns); core 0012 then dropped them.
   Only `lamppost_fluxer/bindings.py` reads or writes `fluxer_*` tables. Core tables hold no card, copy or board message
   ids. Sessions, polls, play-now, mirrors, RSVPs and wake DMs still hold theirs until Phases 4 and 5 move them.
 - Reaction tables (migration 0006): `requests` is rebuilt with statuses `open`, `ready`, `expired` and `cleared`, and a
