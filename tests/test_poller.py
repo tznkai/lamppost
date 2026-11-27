@@ -2570,7 +2570,7 @@ async def test_a_copy_switched_to_local_after_evaluation_gets_the_shared_payload
     assert result.scope_embeds == {}                # the copy was still a redirect copy at evaluation
 
     await db.run(lambda c: set_local(c, card_id, LOCAL_COPY))
-    await poller._publish(card_id, result.embed, result.far_embed, result.scope_embeds)
+    await poller._publish(card_id, result)
 
     [shared] = copy_posts(world.fluxer, LOCAL_COPY)
     assert shared.payload == render.card_message(result.far_embed)

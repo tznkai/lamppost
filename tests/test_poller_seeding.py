@@ -25,8 +25,10 @@ from lamppost.store.db import Database
 from lamppost_fluxer.games import BotIdentity, GamesGuild
 from lamppost.logs import FIELDS_ATTR
 from lamppost_fluxer.pacer import ChannelPacer
+from lamppost_fluxer.chat import FluxerChat
 from lamppost_fluxer.poller import Poller
 from lamppost_fluxer.presses import FOLLOW_EMOJI, PLAY_NOW_EMOJI, POLL_EMOJI, SESSION_EMOJI, WAKE_EMOJI
+from lamppost.ports import ShowOutcome, SurfaceRef
 from lamppost_fluxer.seeding import Seeder
 from lamppost_sources.registry import Sources
 from tests.fakes import FakeFluxerState, Override, make_rest_app
@@ -320,10 +322,16 @@ async def test_the_card_posted_before_a_failed_copy_pass_is_still_seeded(world: 
     card_id = await live_card(db, "mc")
     caplog.set_level(logging.WARNING)
 
-    async def fail(self: Poller, *args: Any, **kwargs: Any) -> None:
-        raise RuntimeError("SENTINEL")
+    real_update = FluxerChat.update
 
-    monkeypatch.setattr(Poller, "_publish_subscriptions", fail)
+    async def fail(self: FluxerChat, surface: SurfaceRef, view: Any) -> ShowOutcome:
+        # The card's own post goes ahead and queues its seeds; the failure comes right after it, in the publish.
+        outcome = await real_update(self, surface, view)
+        if surface.kind == "server":
+            raise RuntimeError("SENTINEL")
+        return outcome
+
+    monkeypatch.setattr(FluxerChat, "update", fail)
     await make_poller(world, Clock()).tick()
 
     assert puts(world.state, GAMES, await card_message(db, card_id)) == [WAKE_EMOJI, FOLLOW_EMOJI, PLAY_NOW_EMOJI, SESSION_EMOJI, POLL_EMOJI]
@@ -436,20 +444,26 @@ async def test_a_cancelled_publish_drops_its_seed_jobs_and_a_later_publish_seeds
     evaluated = await poller._evaluate(card)
     assert evaluated.embed is not None
 
-    async def cancel(self: Poller, *args: Any, **kwargs: Any) -> None:
-        raise asyncio.CancelledError()
+    real_update = FluxerChat.update
+
+    async def cancel(self: FluxerChat, surface: SurfaceRef, view: Any) -> ShowOutcome:
+        # The card's own post goes ahead and queues its seeds; the cancel comes right after it, in the publish.
+        outcome = await real_update(self, surface, view)
+        if surface.kind == "server":
+            raise asyncio.CancelledError()
+        return outcome
 
     assert evaluated.far_embed is not None
-    monkeypatch.setattr(Poller, "_publish_subscriptions", cancel)
+    monkeypatch.setattr(FluxerChat, "update", cancel)
     with pytest.raises(asyncio.CancelledError):
-        await poller._publish(card_id, evaluated.embed, evaluated.far_embed, {})
+        await poller._publish(card_id, evaluated)
 
     # `_post` ran and queued the card's seed job before the cancel, so the cancel branch must drop it.
     assert card_id not in poller._to_seed
     assert puts(world.state, GAMES, await card_message(db, card_id)) == []
 
     monkeypatch.undo()
-    await poller._publish(card_id, evaluated.embed, evaluated.far_embed, {})
+    await poller._publish(card_id, evaluated)
 
     assert puts(world.state, GAMES, await card_message(db, card_id)) == []
 
