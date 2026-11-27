@@ -618,8 +618,15 @@ async def test_a_delete_is_remembered_for_the_most_recent_deletes_only(
         await poller.on_message_delete(MessageDelete("5001", GAMES, None))
         for index in range(later_deletes):
             await poller.on_message_delete(MessageDelete(str(9000 + index), GAMES, None))
-        await wait_for_card(db, card_id, lambda c: c.message_id is not None)
-        await asyncio.sleep(0.3)     # a repost, if any, follows the store at once
+        if reposts:
+            # Wait for the end state. 5001 is stored and then cleared, so waiting for any stored id could stop
+            # in that window; the repost (also delayed 0.5 s) is recorded only once it has been sent.
+            await wait_until(lambda: len(posts(world.fluxer)) == 2, timeout=2.0)
+            await wait_for_card(db, card_id, lambda c: c.message_id == "5002")
+        else:
+            await wait_for_card(db, card_id, lambda c: c.message_id == "5001")
+            # Longer than the 0.5 s POST delay: a repost, if one were made, would be recorded by now.
+            await asyncio.sleep(0.8)
     finally:
         run_task.cancel()
     with pytest.raises(asyncio.CancelledError):
