@@ -195,7 +195,7 @@ async def test_a_v8_file_is_refused_by_a_v7_build(tmp_path: Path, monkeypatch: p
     monkeypatch.setattr(dbmod, "LATEST_VERSION", 7)
 
     with pytest.raises(DatabaseRefused) as info:
-        Database.open(path)
+        Database.open(path, ())
 
     assert info.value.reason == "schema_newer"
     assert str(info.value) == "database refused: schema_newer"

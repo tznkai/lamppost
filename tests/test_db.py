@@ -31,7 +31,7 @@ EXPECTED_TABLES = {
 
 @pytest.fixture
 async def db(tmp_path: Path) -> AsyncIterator[Database]:
-    database = Database.open(tmp_path / "d" / "panel.db")
+    database = Database.open(tmp_path / "d" / "panel.db", ())
     try:
         yield database
     finally:
@@ -93,7 +93,7 @@ async def test_older_db_is_backed_up_and_migrated_with_data_kept(tmp_path: Path)
     path = tmp_path / "panel.db"
     _make_legacy_v0(path)
 
-    database = Database.open(path)
+    database = Database.open(path, ())
     try:
         backup = path.with_name(path.name + ".pre-v1")
         assert backup.exists()
@@ -108,7 +108,7 @@ async def test_older_db_is_backed_up_and_migrated_with_data_kept(tmp_path: Path)
 
 async def test_second_migration_backs_up_to_pre_next_and_keeps_rows(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     path = tmp_path / "panel.db"
-    first = Database.open(path)
+    first = Database.open(path, ())
     try:
         await first.run(lambda c: c.execute("INSERT INTO families (id, created_at) VALUES (7, 1)"))
     finally:
@@ -120,7 +120,7 @@ async def test_second_migration_backs_up_to_pre_next_and_keeps_rows(tmp_path: Pa
     monkeypatch.setattr(dbmod, "load_migrations", lambda: real + [(n + 1, "CREATE TABLE extra(x TEXT) STRICT;")])
     monkeypatch.setattr(dbmod, "LATEST_VERSION", n + 1)
 
-    database = Database.open(path)
+    database = Database.open(path, ())
     try:
         assert path.with_name(path.name + f".pre-v{n + 1}").exists()
         assert await database.run(lambda c: c.execute("SELECT id FROM families").fetchall()) == [(7,)]
@@ -132,7 +132,7 @@ async def test_second_migration_backs_up_to_pre_next_and_keeps_rows(tmp_path: Pa
 
 async def test_failing_migration_rolls_back_and_keeps_previous_data(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     path = tmp_path / "panel.db"
-    first = Database.open(path)
+    first = Database.open(path, ())
     try:
         await first.run(lambda c: c.execute("INSERT INTO families (id, created_at) VALUES (7, 1)"))
     finally:
@@ -144,7 +144,7 @@ async def test_failing_migration_rolls_back_and_keeps_previous_data(tmp_path: Pa
     monkeypatch.setattr(dbmod, "LATEST_VERSION", n + 1)
 
     with pytest.raises(sqlite3.Error):
-        Database.open(path)
+        Database.open(path, ())
 
     with contextlib.closing(sqlite3.connect(path)) as c:
         assert c.execute("PRAGMA user_version").fetchone()[0] == n
@@ -163,7 +163,7 @@ async def test_garbage_db_is_quarantined_with_side_files(tmp_path: Path, caplog:
 
     with caplog.at_level(logging.ERROR):
         with pytest.raises(DatabaseRefused) as info:
-            Database.open(path)
+            Database.open(path, ())
 
     assert info.value.reason == "quarantined"
     assert not path.exists()
@@ -182,11 +182,11 @@ async def test_second_quarantine_uses_dot_corrupt_1_and_creates_no_db(tmp_path: 
     path = tmp_path / "panel.db"
     path.write_bytes(b"first garbage" * 50)
     with pytest.raises(DatabaseRefused):
-        Database.open(path)
+        Database.open(path, ())
 
     path.write_bytes(b"second garbage" * 50)
     with pytest.raises(DatabaseRefused) as info:
-        Database.open(path)
+        Database.open(path, ())
 
     assert info.value.reason == "quarantined"
     assert path.with_name("panel.db.corrupt.1").exists()
@@ -196,12 +196,12 @@ async def test_second_quarantine_uses_dot_corrupt_1_and_creates_no_db(tmp_path: 
 async def test_integrity_failure_is_quarantined(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                                 caplog: pytest.LogCaptureFixture) -> None:
     path = tmp_path / "panel.db"
-    Database.open(path).close()
+    Database.open(path, ()).close()
     monkeypatch.setattr(dbmod, "_integrity_ok", lambda conn: False)
 
     with caplog.at_level(logging.ERROR):
         with pytest.raises(DatabaseRefused) as info:
-            Database.open(path)
+            Database.open(path, ())
 
     assert info.value.reason == "quarantined"
     assert not path.exists()
@@ -215,11 +215,11 @@ async def test_no_reset_after_quarantine_while_file_is_missing(tmp_path: Path,
     path = tmp_path / "panel.db"
     path.write_bytes(b"garbage" * 100)
     with pytest.raises(DatabaseRefused):
-        Database.open(path)
+        Database.open(path, ())
 
     with caplog.at_level(logging.ERROR):
         with pytest.raises(DatabaseRefused) as info:
-            Database.open(path)
+            Database.open(path, ())
 
     assert info.value.reason == "quarantined"
     assert not path.exists()
@@ -230,12 +230,12 @@ async def test_no_reset_after_quarantine_while_file_is_missing(tmp_path: Path,
 async def test_unreadable_db_is_unavailable_not_quarantined(tmp_path: Path,
                                                             caplog: pytest.LogCaptureFixture) -> None:
     path = tmp_path / "panel.db"
-    Database.open(path).close()
+    Database.open(path, ()).close()
     path.chmod(0o000)
     try:
         with caplog.at_level(logging.ERROR):
             with pytest.raises(DatabaseRefused) as info:
-                Database.open(path)
+                Database.open(path, ())
         assert info.value.reason == "unavailable"
         assert path.exists()
         assert list(tmp_path.glob("panel.db.corrupt*")) == []
@@ -257,7 +257,7 @@ async def test_newer_schema_is_refused_and_untouched(tmp_path: Path, caplog: pyt
 
     with caplog.at_level(logging.ERROR):
         with pytest.raises(DatabaseRefused) as info:
-            Database.open(path)
+            Database.open(path, ())
 
     assert info.value.reason == "schema_newer"
     assert path.read_bytes() == before_bytes
@@ -313,13 +313,13 @@ def _unavailable_codes(caplog: pytest.LogCaptureFixture) -> list[object]:
 @requires_permissions
 async def test_read_only_db_file_is_unavailable_and_untouched(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
     path = tmp_path / "panel.db"
-    Database.open(path).close()
+    Database.open(path, ()).close()
     before = path.read_bytes()
     path.chmod(0o444)
     try:
         with caplog.at_level(logging.ERROR):
             with pytest.raises(DatabaseRefused) as info:
-                Database.open(path)
+                Database.open(path, ())
         assert info.value.reason == "unavailable"
         assert path.read_bytes() == before
         assert list(tmp_path.glob("panel.db.corrupt*")) == []
@@ -333,12 +333,12 @@ async def test_db_in_read_only_directory_is_unavailable_and_untouched(tmp_path: 
     folder = tmp_path / "ro"
     folder.mkdir()
     path = folder / "panel.db"
-    Database.open(path).close()
+    Database.open(path, ()).close()
     before = path.read_bytes()
     folder.chmod(0o555)
     try:
         with pytest.raises(DatabaseRefused) as info:
-            Database.open(path)
+            Database.open(path, ())
         assert info.value.reason == "unavailable"
         assert path.read_bytes() == before
         assert list(folder.glob("panel.db.corrupt*")) == []
@@ -349,11 +349,11 @@ async def test_db_in_read_only_directory_is_unavailable_and_untouched(tmp_path: 
 @requires_permissions
 async def test_refused_open_on_read_only_file_creates_no_side_files(tmp_path: Path) -> None:
     path = tmp_path / "panel.db"
-    Database.open(path).close()
+    Database.open(path, ()).close()
     path.chmod(0o444)
     try:
         with pytest.raises(DatabaseRefused) as info:
-            Database.open(path)
+            Database.open(path, ())
         assert info.value.reason == "unavailable"
         assert sorted(p.name for p in tmp_path.iterdir()) == ["panel.db"]
     finally:
@@ -363,14 +363,14 @@ async def test_refused_open_on_read_only_file_creates_no_side_files(tmp_path: Pa
 @requires_permissions
 async def test_fixing_only_the_db_mode_lets_the_next_start_succeed(tmp_path: Path) -> None:
     path = tmp_path / "panel.db"
-    Database.open(path).close()
+    Database.open(path, ()).close()
     path.chmod(0o444)
     try:
         with pytest.raises(DatabaseRefused):
-            Database.open(path)
+            Database.open(path, ())
     finally:
         path.chmod(0o600)
-    reopened = Database.open(path)
+    reopened = Database.open(path, ())
     try:
         assert await reopened.run(lambda c: c.execute("PRAGMA user_version").fetchone()[0]) == dbmod.LATEST_VERSION
     finally:
@@ -387,7 +387,7 @@ async def test_missing_db_in_read_only_directory_is_unavailable_and_nothing_is_c
     try:
         with caplog.at_level(logging.ERROR):
             with pytest.raises(DatabaseRefused) as info:
-                Database.open(path)
+                Database.open(path, ())
         assert info.value.reason == "unavailable"
         assert list(folder.iterdir()) == []
         assert _unavailable_codes(caplog) == ["SQLITE_READONLY"]
@@ -404,13 +404,13 @@ async def test_data_dir_without_read_or_search_bit_is_unavailable_and_untouched(
     folder.mkdir()
     path = folder / "panel.db"
     if existing:
-        Database.open(path).close()
+        Database.open(path, ()).close()
     before = {p.name: p.read_bytes() for p in folder.iterdir()}
     folder.chmod(mode)
     try:
         with caplog.at_level(logging.ERROR):
             with pytest.raises(DatabaseRefused) as info:
-                Database.open(path)
+                Database.open(path, ())
         assert info.value.reason == "unavailable"
         assert _unavailable_codes(caplog) == ["SQLITE_CANTOPEN"]
     finally:
@@ -427,7 +427,7 @@ async def test_unreadable_data_dir_does_not_hide_a_quarantined_db(tmp_path: Path
     folder.chmod(0o300)
     try:
         with pytest.raises(DatabaseRefused) as info:
-            Database.open(folder / "panel.db")
+            Database.open(folder / "panel.db", ())
         assert info.value.reason == "unavailable"
     finally:
         folder.chmod(0o755)
@@ -443,7 +443,7 @@ async def test_missing_data_dir_under_unwritable_parent_is_unavailable(
     try:
         with caplog.at_level(logging.ERROR):
             with pytest.raises(DatabaseRefused) as info:
-                Database.open(parent / "data" / "panel.db")
+                Database.open(parent / "data" / "panel.db", ())
         assert info.value.reason == "unavailable"
         assert _unavailable_codes(caplog) == ["SQLITE_CANTOPEN"]
     finally:
@@ -456,7 +456,7 @@ async def test_write_lock_held_by_another_connection_is_unavailable(tmp_path: Pa
                                                                     caplog: pytest.LogCaptureFixture,
                                                                     pending: bool) -> None:
     path = tmp_path / "panel.db"
-    Database.open(path).close()
+    Database.open(path, ()).close()
     if pending:
         _add_pending_migration(monkeypatch)
     monkeypatch.setattr(dbmod, "BUSY_TIMEOUT_SECONDS", 0.1)
@@ -465,7 +465,7 @@ async def test_write_lock_held_by_another_connection_is_unavailable(tmp_path: Pa
     try:
         with caplog.at_level(logging.ERROR):
             with pytest.raises(DatabaseRefused) as info:
-                Database.open(path)
+                Database.open(path, ())
     finally:
         holder.execute("ROLLBACK")
         holder.close()
@@ -476,7 +476,7 @@ async def test_write_lock_held_by_another_connection_is_unavailable(tmp_path: Pa
 async def test_migration_lock_failure_maps_to_unavailable(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                                           caplog: pytest.LogCaptureFixture) -> None:
     path = tmp_path / "panel.db"
-    Database.open(path).close()
+    Database.open(path, ()).close()
     _add_pending_migration(monkeypatch)
     monkeypatch.setattr(dbmod, "BUSY_TIMEOUT_SECONDS", 0.1)
     monkeypatch.setattr(dbmod, "_write_probe", lambda conn: None)   # reach the migration's own write lock
@@ -485,7 +485,7 @@ async def test_migration_lock_failure_maps_to_unavailable(tmp_path: Path, monkey
     try:
         with caplog.at_level(logging.ERROR):
             with pytest.raises(DatabaseRefused) as info:
-                Database.open(path)
+                Database.open(path, ())
     finally:
         holder.execute("ROLLBACK")
         holder.close()
@@ -516,7 +516,7 @@ async def test_hot_rollback_journal_is_unavailable_and_not_quarantined(tmp_path:
     writer.close()
 
     with pytest.raises(DatabaseRefused) as info:
-        Database.open(path)
+        Database.open(path, ())
 
     assert info.value.reason == "unavailable"
     assert list(crashed.glob("panel.db.corrupt*")) == []
@@ -558,7 +558,7 @@ async def test_backup_directory_is_fsynced_after_the_backup_is_written(tmp_path:
         real_fsync_dir(directory)
 
     monkeypatch.setattr(dbmod, "fsync_dir", recording_fsync_dir)
-    Database.open(path).close()
+    Database.open(path, ()).close()
 
     assert (tmp_path, True) in seen
 
@@ -648,7 +648,7 @@ def test_component_unknown_to_this_build_is_refused_and_untouched(tmp_path: Path
     before = (path.read_bytes(), path.stat().st_mtime_ns)
 
     with pytest.raises(DatabaseRefused) as info:
-        Database.open(path)
+        Database.open(path, ())
 
     assert info.value.reason == "schema_newer"
     assert (path.read_bytes(), path.stat().st_mtime_ns) == before
@@ -688,6 +688,29 @@ def test_backup_log_names_the_component_it_backs_up(tmp_path: Path, monkeypatch:
 
     backups = [getattr(r, FIELDS_ATTR) for r in caplog.records if r.getMessage() == "db_backup_written"]
     assert backups == [{"count": 11, "kind": "core"}, {"count": 1, "kind": "testcomp"}]
+
+
+# The needs-extra-sets header ------------------------------------------------------------------------
+
+def test_needs_extra_sets_is_read_from_the_header_block_only() -> None:
+    assert dbmod._needs_extra_sets("-- needs-extra-sets\nCREATE TABLE t (a);\n")
+    assert dbmod._needs_extra_sets("-- x\n-- needs-extra-sets  \n\nCREATE TABLE t (a);\n")
+    # a later comment line, after the first statement, is not a header
+    assert not dbmod._needs_extra_sets("CREATE TABLE t (a);\n-- needs-extra-sets\n")
+    assert not dbmod._needs_extra_sets("-- needs-extra-sets now\nCREATE TABLE t (a);\n")
+    assert not dbmod._needs_extra_sets("CREATE TABLE t (a);\n")
+
+
+def test_only_the_core_12_migration_carries_needs_extra_sets() -> None:
+    by_version = dict(dbmod.load_migrations())
+    assert dbmod._needs_extra_sets(by_version[12])
+    assert all(not dbmod._needs_extra_sets(by_version[v]) for v in range(1, 12))
+
+
+def test_open_requires_an_explicit_extra_sets_argument(tmp_path: Path) -> None:
+    with pytest.raises(TypeError):
+        Database.open(tmp_path / "panel.db")          # type: ignore[call-arg]
+    assert list(tmp_path.iterdir()) == []
 
 
 # Ordered extra migrations and foreign-keys-off rebuilds (Task 7) -------------------------------------

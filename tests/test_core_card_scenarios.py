@@ -110,7 +110,7 @@ def test_the_core_scenarios_load_no_fluxer_module() -> None:
 
 
 async def test_a_card_is_drafted_then_published_live_and_then_shown(tmp_path: Path) -> None:
-    db = Database.open(tmp_path / "lamppost.db")
+    db = Database.open(tmp_path / "lamppost.db", ())
     chat = FakeChatAdapter()
     manager = FakeManager()
     card_id = await create(db, "alpha", ref="srv-alpha")
@@ -129,7 +129,7 @@ async def test_a_card_is_drafted_then_published_live_and_then_shown(tmp_path: Pa
 
 
 async def test_a_redirect_copy_switched_to_local_changes_its_view_to_its_own_scope(tmp_path: Path) -> None:
-    db = Database.open(tmp_path / "lamppost.db")
+    db = Database.open(tmp_path / "lamppost.db", ())
     chat = FakeChatAdapter()
     card_id = await create(db, "alpha", ref="srv-alpha")
     await publish_live(db, card_id)
@@ -157,7 +157,7 @@ async def test_a_redirect_copy_switched_to_local_changes_its_view_to_its_own_sco
 
 
 async def test_a_copy_refused_with_forbidden_is_paused_then_resumed_and_updated_again(tmp_path: Path) -> None:
-    db = Database.open(tmp_path / "lamppost.db")
+    db = Database.open(tmp_path / "lamppost.db", ())
     chat = FakeChatAdapter()
     card_id = await create(db, "alpha", ref="srv-alpha")
     await publish_live(db, card_id)
@@ -182,7 +182,7 @@ async def test_a_copy_refused_with_forbidden_is_paused_then_resumed_and_updated_
 
 async def test_the_board_lists_two_cards_in_sort_order_and_shows_a_status_change_on_the_next_tick(
         tmp_path: Path) -> None:
-    db = Database.open(tmp_path / "lamppost.db")
+    db = Database.open(tmp_path / "lamppost.db", ())
     chat = FakeChatAdapter()
     manager = FakeManager()
     beta = await create(db, "beta", ref="srv-beta", sort_order=2)

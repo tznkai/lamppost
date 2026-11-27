@@ -1,6 +1,7 @@
 -- SPDX-FileCopyrightText: 2026 K. Chen
 -- SPDX-License-Identifier: AGPL-3.0-or-later
 -- foreign-keys: off
+-- needs-extra-sets
 -- Schema 12 (core): the card, copy and board message ids leave the core tables. lamppost_fluxer's migration 0001, which
 -- the runner applies before this one, copied them into fluxer_card_message, fluxer_copy_message and fluxer_board_message.
 -- Each table that loses a column is rebuilt with SQLite's 12-step procedure. Foreign keys are off for the whole script,

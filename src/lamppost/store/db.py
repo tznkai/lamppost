@@ -25,6 +25,7 @@ _MIGRATION = re.compile(r"(\d{4})_[a-z0-9_]+\.sql")
 _COMPONENT = re.compile(r"[a-z][a-z0-9_]*")
 _AFTER_CORE = re.compile(r"-- after-core: ([1-9][0-9]*)")
 _FOREIGN_KEYS_OFF = "-- foreign-keys: off"
+_NEEDS_EXTRA_SETS = "-- needs-extra-sets"
 CORE = "core"
 SCHEMA_VERSIONS_SINCE = 11   # the core version that creates schema_versions
 SIDE_FILES = ("-wal", "-shm", "-journal")
@@ -64,6 +65,12 @@ def _after_core(sql: str) -> int | None:
 
 def _foreign_keys_off(sql: str) -> bool:
     return _FOREIGN_KEYS_OFF in _header_lines(sql)
+
+
+def _needs_extra_sets(sql: str) -> bool:
+    """True when a `-- needs-extra-sets` header marks a core migration that reads data an extra set must copy first.
+    The runner refuses to run it on a file that holds data unless the caller passes its extra sets."""
+    return _NEEDS_EXTRA_SETS in _header_lines(sql)
 
 
 def load_migrations(package: str = "lamppost.store", folder: str = "migrations") -> list[tuple[int, str]]:
@@ -204,10 +211,19 @@ def _migration_plan(current: dict[str, int], extra_sets: Sequence[MigrationSet]
     core runs first, so that holds by the time an extra set's row is written.
 
     A tagged extra migration still pending while core is already past N cannot be ordered: that happens only when a
-    build without the extra set upgraded the file. It is refused here, before any backup or write."""
+    build without the extra set upgraded the file. It is refused here, before any backup or write.
+
+    A core migration with a `-- needs-extra-sets` header is refused here too when the file holds data (core_done > 0)
+    and no extra sets are passed: its copy into the extra set's tables would never run. A fresh file holds no data
+    and is not refused."""
     core_all = load_migrations()
     core_done = current.get(CORE, 0)
     core_pending = [(v, sql) for v, sql in core_all if v > core_done]
+    if not extra_sets and core_done > 0:
+        for version, sql in core_pending:
+            if _needs_extra_sets(sql):
+                log_event(log, "db_migration_order", level=logging.ERROR, kind=CORE, code=version)
+                raise DatabaseRefused("unavailable")
     final_core = max([core_done] + [v for v, _ in core_pending])
     if extra_sets and final_core < SCHEMA_VERSIONS_SINCE:
         raise RuntimeError("an extra set needs schema_versions, which core 11 creates")
@@ -278,7 +294,10 @@ class Database:
         self._executor = executor
 
     @classmethod
-    def open(cls, path: Path, extra_sets: Sequence[MigrationSet] = ()) -> Database:
+    def open(cls, path: Path, extra_sets: Sequence[MigrationSet]) -> Database:
+        """Open and migrate `path`. `extra_sets` is required: every caller states the adapter sets it needs, and a
+        caller with none passes `()` on purpose. Core migrations that copy data out for an adapter (`-- needs-extra-sets`)
+        are refused on a file with data unless their set is passed."""
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
         except PermissionError:

@@ -5,11 +5,16 @@
 from __future__ import annotations
 
 import contextlib
+import logging
 import sqlite3
 from pathlib import Path
 
 import pytest
 
+import lamppost.app
+import lamppost.store.db as dbmod
+from lamppost.logs import FIELDS_ATTR
+from lamppost.store.db import Database, DatabaseRefused
 from tests.migration_util import open_at
 from tests.v10_fixture import COPY_CHANNEL, seed_v10
 
@@ -129,3 +134,55 @@ def test_subscription_ids_are_not_reused_when_no_subscription_is_left(tmp_path: 
                            "VALUES (1, '4004', '3009')").lastrowid
         c.commit()
     assert new_id is not None and new_id > 2
+
+
+# Core 12 drops the message ids only after the fluxer set has copied them. An open with no extra sets must never
+# run it over a file that holds data, so the runner refuses it before any backup or write.
+
+def test_a_v10_file_opened_without_extra_sets_is_refused_and_untouched(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                       caplog: pytest.LogCaptureFixture) -> None:
+    path = tmp_path / "panel.db"
+    seed_v10(path, monkeypatch)
+    before = (path.read_bytes(), path.stat().st_mtime_ns, sorted(p.name for p in tmp_path.iterdir()))
+
+    with caplog.at_level(logging.ERROR), pytest.raises(DatabaseRefused) as info:
+        Database.open(path, ())
+
+    assert info.value.reason == "unavailable"
+    orders = [getattr(r, FIELDS_ATTR) for r in caplog.records if r.getMessage() == "db_migration_order"]
+    assert orders == [{"kind": "core", "code": 12}]
+    assert (path.read_bytes(), path.stat().st_mtime_ns, sorted(p.name for p in tmp_path.iterdir())) == before
+    assert list(tmp_path.glob("*.pre-v*")) == []
+
+
+def test_the_same_v10_file_migrates_through_open_database(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = tmp_path / "panel.db"
+    rows = seed_v10(path, monkeypatch)
+
+    lamppost.app.open_database(path).close()
+
+    with contextlib.closing(sqlite3.connect(path)) as c:
+        assert c.execute("PRAGMA user_version").fetchone() == (12,)
+        assert c.execute("SELECT message_id FROM fluxer_card_message").fetchall() == [(rows.card_message_id,)]
+        assert c.execute("SELECT message_id FROM fluxer_copy_message").fetchall() == [(rows.copy_message_id,)]
+        assert c.execute("SELECT message_id FROM fluxer_board_message").fetchall() == [(rows.board_message_id,)]
+
+
+def test_a_fresh_database_opened_without_extra_sets_reaches_the_latest_core(tmp_path: Path) -> None:
+    path = tmp_path / "panel.db"
+
+    Database.open(path, ()).close()
+
+    with contextlib.closing(sqlite3.connect(path)) as c:
+        assert c.execute("PRAGMA user_version").fetchone() == (dbmod.LATEST_VERSION,)
+
+
+def test_a_file_at_core_12_opened_without_extra_sets_is_not_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # no fluxer set was ever applied here, so no fluxer row exists and nothing is pending at 0012
+    path = tmp_path / "panel.db"
+    open_at(path, monkeypatch, core=12).close()
+
+    Database.open(path, ()).close()
+
+    with contextlib.closing(sqlite3.connect(path)) as c:
+        assert c.execute("PRAGMA user_version").fetchone() == (12,)

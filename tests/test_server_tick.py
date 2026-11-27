@@ -116,7 +116,7 @@ def copy_surface(card_id: int, sub_id: int) -> SurfaceRef:
 
 
 async def test_a_live_server_is_updated_once_with_its_ready_view_of_three_of_ten(tmp_path: Path) -> None:
-    db = Database.open(tmp_path / "lamppost.db")
+    db = Database.open(tmp_path / "lamppost.db", ())
     chat = FakeChatAdapter()
     card_id = await live_card(db, "alpha")
 
@@ -133,7 +133,7 @@ async def test_a_live_server_is_updated_once_with_its_ready_view_of_three_of_ten
 
 
 async def test_an_unchanged_second_tick_still_calls_update_and_the_adapter_decides_the_no_op(tmp_path: Path) -> None:
-    db = Database.open(tmp_path / "lamppost.db")
+    db = Database.open(tmp_path / "lamppost.db", ())
     chat = FakeChatAdapter()
     card_id = await live_card(db, "alpha")
     tick = make_tick(db, chat, Clock())
@@ -145,7 +145,7 @@ async def test_an_unchanged_second_tick_still_calls_update_and_the_adapter_decid
 
 
 async def test_a_draft_or_archived_server_gets_no_update(tmp_path: Path) -> None:
-    db = Database.open(tmp_path / "lamppost.db")
+    db = Database.open(tmp_path / "lamppost.db", ())
     chat = FakeChatAdapter()
     draft = await live_card(db, "draft", state="draft")
     archived = await live_card(db, "old", state="archived")
@@ -159,7 +159,7 @@ async def test_a_draft_or_archived_server_gets_no_update(tmp_path: Path) -> None
 
 async def test_an_active_copy_gets_its_own_update_with_its_scope_for_local_and_none_for_redirect(
         tmp_path: Path) -> None:
-    db = Database.open(tmp_path / "lamppost.db")
+    db = Database.open(tmp_path / "lamppost.db", ())
     chat = FakeChatAdapter()
     card_id = await live_card(db, "alpha")
     redirect = await add_copy(db, card_id, "4001")
@@ -179,7 +179,7 @@ async def test_an_active_copy_gets_its_own_update_with_its_scope_for_local_and_n
 
 
 async def test_a_copy_refused_with_forbidden_is_paused_and_each_admin_is_told_once(tmp_path: Path) -> None:
-    db = Database.open(tmp_path / "lamppost.db")
+    db = Database.open(tmp_path / "lamppost.db", ())
     chat = FakeChatAdapter()
     card_id = await live_card(db, "alpha")
     sub = await add_copy(db, card_id, "4001")
@@ -201,7 +201,7 @@ async def test_a_copy_refused_with_forbidden_is_paused_and_each_admin_is_told_on
 
 
 async def test_a_copy_whose_channel_is_gone_is_paused_with_the_channel_gone_notice(tmp_path: Path) -> None:
-    db = Database.open(tmp_path / "lamppost.db")
+    db = Database.open(tmp_path / "lamppost.db", ())
     chat = FakeChatAdapter()
     card_id = await live_card(db, "alpha")
     sub = await add_copy(db, card_id, "4001")
@@ -217,7 +217,7 @@ async def test_a_copy_whose_channel_is_gone_is_paused_with_the_channel_gone_noti
 
 
 async def test_a_probe_failing_past_the_grace_sends_one_probe_alert_per_admin(tmp_path: Path) -> None:
-    db = Database.open(tmp_path / "lamppost.db")
+    db = Database.open(tmp_path / "lamppost.db", ())
     chat = FakeChatAdapter()
     card_id = await live_card(db, "alpha")
     clock = Clock(1000.0)
@@ -238,7 +238,7 @@ async def test_a_probe_failing_past_the_grace_sends_one_probe_alert_per_admin(tm
 
 
 async def test_every_notice_reason_is_a_lowercase_key(tmp_path: Path) -> None:
-    db = Database.open(tmp_path / "lamppost.db")
+    db = Database.open(tmp_path / "lamppost.db", ())
     chat = FakeChatAdapter()
     card_id = await live_card(db, "alpha")
     sub = await add_copy(db, card_id, "4001")
@@ -255,7 +255,7 @@ async def test_every_notice_reason_is_a_lowercase_key(tmp_path: Path) -> None:
 
 
 async def test_a_held_card_lock_holds_back_its_update_until_it_is_released(tmp_path: Path) -> None:
-    db = Database.open(tmp_path / "lamppost.db")
+    db = Database.open(tmp_path / "lamppost.db", ())
     chat = FakeChatAdapter()
     card_id = await live_card(db, "alpha")
     locks = CardLocks()
@@ -275,7 +275,7 @@ async def test_a_held_card_lock_holds_back_its_update_until_it_is_released(tmp_p
 
 
 async def test_the_board_lists_the_live_cards_in_board_order_after_the_card_updates(tmp_path: Path) -> None:
-    db = Database.open(tmp_path / "lamppost.db")
+    db = Database.open(tmp_path / "lamppost.db", ())
     chat = FakeChatAdapter()
     beta = await live_card(db, "beta")
     alpha = await live_card(db, "alpha")
@@ -296,7 +296,7 @@ async def test_the_board_lists_the_live_cards_in_board_order_after_the_card_upda
 
 
 async def test_a_disabled_board_gets_no_board_update_while_the_cards_still_update(tmp_path: Path) -> None:
-    db = Database.open(tmp_path / "lamppost.db")
+    db = Database.open(tmp_path / "lamppost.db", ())
     chat = FakeChatAdapter()
     card_id = await live_card(db, "alpha")
 
@@ -307,7 +307,7 @@ async def test_a_disabled_board_gets_no_board_update_while_the_cards_still_updat
 
 
 async def test_a_board_with_no_live_cards_is_still_updated_with_no_entries(tmp_path: Path) -> None:
-    db = Database.open(tmp_path / "lamppost.db")
+    db = Database.open(tmp_path / "lamppost.db", ())
     chat = FakeChatAdapter()
     await live_card(db, "draft", state="draft")
 

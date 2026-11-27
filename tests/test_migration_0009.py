@@ -129,7 +129,7 @@ async def test_a_v9_file_is_refused_by_a_v8_build_and_left_unchanged(tmp_path: P
     monkeypatch.setattr(dbmod, "LATEST_VERSION", 8)
 
     with pytest.raises(DatabaseRefused) as info:
-        Database.open(path)
+        Database.open(path, ())
 
     assert info.value.reason == "schema_newer"
     assert path.read_bytes() == before_bytes

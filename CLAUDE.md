@@ -549,6 +549,13 @@ Any change that moves referenced code must update `REVIEW.md` in the same change
   `-- foreign-keys: off` runs the migration with foreign keys off, in one transaction that commits only when
   `foreign_key_check` is empty (`db_migration_fk_violation` otherwise). Use it for a 12-step table rebuild of a table
   that other tables reference.
+  `-- needs-extra-sets` marks a core migration that copies data out for an adapter's set (core 12 drops the message
+  ids that `lamppost_fluxer` 0001 copies). On a file with data (core already past 0) that is pending, the runner
+  refuses it (`db_migration_order` with that core version, `unavailable`) before any backup or write, unless the
+  open passes its extra sets. A fresh file is not refused.
+- `Database.open(path, extra_sets)` takes `extra_sets` as a required argument. Every caller states its sets:
+  `lamppost.app.open_database` passes `MIGRATION_SETS`, and a caller that has none passes `()` on purpose.
+  The header check reads only the header block, so a later comment line does not count.
 - `secure_delete = ON` is set, so purged rows do not survive in free pages. `.pre-v<N>` backups are not covered by that
   and keep rows purged before they were taken.
 

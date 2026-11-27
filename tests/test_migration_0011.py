@@ -92,7 +92,7 @@ def test_v10_file_is_refused_by_a_v10_only_build_and_left_untouched(tmp_path: Pa
     monkeypatch.setattr(dbmod, "LATEST_VERSION", 10)
 
     with pytest.raises(DatabaseRefused) as info:
-        dbmod.Database.open(path)
+        dbmod.Database.open(path, ())
 
     assert info.value.reason == "schema_newer"
     assert _bytes_and_mtime(path) == before
@@ -110,7 +110,7 @@ def test_core_version_13_in_schema_versions_is_refused_and_untouched(tmp_path: P
     before = _bytes_and_mtime(path)
 
     with pytest.raises(DatabaseRefused) as info:
-        dbmod.Database.open(path)
+        dbmod.Database.open(path, ())
 
     assert info.value.reason == "schema_newer"
     assert _bytes_and_mtime(path) == before
@@ -126,7 +126,7 @@ def test_unknown_component_row_is_refused_and_untouched(tmp_path: Path, monkeypa
     before = _bytes_and_mtime(path)
 
     with pytest.raises(DatabaseRefused) as info:
-        dbmod.Database.open(path)
+        dbmod.Database.open(path, ())
 
     assert info.value.reason == "schema_newer"
     assert _bytes_and_mtime(path) == before
