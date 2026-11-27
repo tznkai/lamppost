@@ -40,7 +40,7 @@ Migrations: core migrations live in `src/lamppost/store/migrations/`. From core 
   `store/db.py` (single SQLite connection), `store/fsutil.py` (atomic file writes), `store/migrations/` (numbered SQL,
   see Database) and `jobs/loop.py` (the due-time job loop).
   `domain/` holds the chat-neutral card code: `cards.py` (card store and dataclasses), `subscriptions.py` (copies of a
-  card), `board.py` (the summary board's row), `locks.py` (`CardLocks`, one lock per card).
+  card), `locks.py` (`CardLocks`, one lock per card).
 - `src/lamppost_sources/`: game inputs. `base.py` (result types re-exported from `lamppost.ports`, plus the probe
   helpers), `registry.py` (the kind-to-plugin map), `pterodactyl.py`, `minecraft.py`, `a2s.py`, `_probe_util.py`.
 - `src/lamppost_fluxer/`: `__main__.py` (`run|purge` entry point), `config.py`, `purge.py`, `admin.py`, `bot.py`. `bindings.py` is the only module that reads or writes the `fluxer_*` tables (where a card, a copy or the board is posted; migration set `fluxer`, `migrations/`). Sessions:
@@ -60,7 +60,7 @@ Migrations: core migrations live in `src/lamppost/store/migrations/`. From core 
   (the Fluxer field checks; the chat-neutral validators are `domain/card_fields.py`), `card_commands.py` (`!card` subcommands), `domain/resolver.py` (status from manager and probe results; the core decides the kind), `status_text.py` (the status line and next-action wording),
   `render.py` (embed, outside text and the summary board's payload), `text.py` (user-facing strings), `poller.py` (the
   single card poller, which also keeps the board and each card's subscription copies). The summary board's single-row
-  store is `domain/board.py`. Card subscriptions (copies of a card in other text channels) are stored by `domain/subscriptions.py`.
+  store is `bindings.py` (the board's Fluxer message, in `fluxer_board_message`). Card subscriptions (copies of a card in other text channels) are stored by `domain/subscriptions.py`.
   The mirrors of home sessions, polls and play-now posts in a `both` copy are stored by `mirrors.py`. `mirror_post.py`
   makes every REST call on a mirror, `mirror_backfill.py` posts a both copy's mirrors when it enters both, and
   `games_guard.py` holds the `GamesChannelRefused` check that session, poll and mirror posts share. Reactions:
@@ -237,7 +237,7 @@ Any change that moves referenced code must update `REVIEW.md` in the same change
   is left. Any other failure on a copy or the card's own message stops the archive while the card stays live, and the
   copies it already deleted are forgotten so the poller posts them again. `!card unsubscribe` removes the row whatever
   the delete outcome, and says so when the copy is left. Copies log ids and exception types only.
-- Summary board (`render.board_message`, `board.py`, `poller.py`): one message, always on when `GAMES_CHANNEL_ID` is
+- Summary board (`render.board_message`, `bindings.py`, `poller.py`): one message, always on when `GAMES_CHANNEL_ID` is
   set. It is posted to that channel when none is stored, and then it stays in the channel it was posted in: a changed
   `GAMES_CHANNEL_ID` never moves it, as with cards. Its payload comes only from `render.board_message`, which escapes
   each title with `escape`, fits it to `LIMITS["board_title"]` and keeps the whole message under `BOARD_CHAR_LIMIT`
@@ -479,7 +479,7 @@ Any change that moves referenced code must update `REVIEW.md` in the same change
   `EMBED_MAX_FIELDS`; at the worst case `render._fit_budget` shortens first_time, then description, then join.
 - Card tables (migrations 0002, 0003; `card_seats` is from 0001): `cards` gains `slug`, `state` and the base fields;
   one slot table per optional field (`card_voice`, `card_text_channel` keyed by slot 1-3, `card_address` with
-  `public`, `card_location`, `card_seats`, `card_manager`, `card_probe`) and `card_runtime` (rendered hash, probe
+  `public`, `card_location`, `card_seats`, `card_manager`, `card_probe`) and `card_runtime` (probe
   alert state). Slot table names are fixed in `cards.SLOT_TABLES` and `cards.SLOT_KIND_TABLES`, never built from input.
   Hosts are never logged,
   and the outside text shows an address only when it is public (`render.outside_address`, the one helper for all

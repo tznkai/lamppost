@@ -33,8 +33,6 @@ class Subscription:
     card_id: int
     guild_id: str
     channel_id: str
-    message_id: str | None
-    content_hash: str | None
     paused: bool
     mode: Mode
     local_channel_id: str | None
@@ -45,13 +43,12 @@ class Subscription:
         return self.mode in LOCAL_MODES
 
 
-_COLUMNS = "id, card_id, guild_id, channel_id, message_id, content_hash, paused, mode, local_channel_id"
+_COLUMNS = "id, card_id, guild_id, channel_id, paused, mode, local_channel_id"
 
 
 def _load(row: tuple) -> Subscription:
-    sub_id, card_id, guild_id, channel_id, message_id, content_hash, paused, mode, local_channel_id = row
-    return Subscription(sub_id, card_id, guild_id, channel_id, message_id, content_hash, bool(paused), mode,
-                        local_channel_id)
+    sub_id, card_id, guild_id, channel_id, paused, mode, local_channel_id = row
+    return Subscription(sub_id, card_id, guild_id, channel_id, bool(paused), mode, local_channel_id)
 
 
 def get(conn: sqlite3.Connection, card_id: int, channel_id: str) -> Subscription | None:
@@ -62,13 +59,6 @@ def get(conn: sqlite3.Connection, card_id: int, channel_id: str) -> Subscription
 
 def get_by_id(conn: sqlite3.Connection, sub_id: int) -> Subscription | None:
     row = conn.execute(f"SELECT {_COLUMNS} FROM card_subscription WHERE id = ?", (sub_id,)).fetchone()
-    return None if row is None else _load(row)
-
-
-def get_by_message_id(conn: sqlite3.Connection, message_id: str) -> Subscription | None:
-    """The copy that holds this message, for a lookup from a reaction or a message event."""
-    row = conn.execute(f"SELECT {_COLUMNS} FROM card_subscription WHERE message_id = ? ORDER BY id LIMIT 1",
-                       (message_id,)).fetchone()
     return None if row is None else _load(row)
 
 
@@ -146,28 +136,3 @@ def resume(conn: sqlite3.Connection, card_id: int, channel_id: str) -> bool:
     cur = conn.execute("UPDATE card_subscription SET paused = 0 WHERE card_id = ? AND channel_id = ? AND paused = 1",
                        (card_id, channel_id))
     return cur.rowcount == 1
-
-
-def set_message(conn: sqlite3.Connection, card_id: int, channel_id: str, message_id: str, content_hash: str) -> None:
-    conn.execute("UPDATE card_subscription SET message_id = ?, content_hash = ? WHERE card_id = ? AND channel_id = ?",
-                 (message_id, content_hash, card_id, channel_id))
-
-
-def set_hash_if(conn: sqlite3.Connection, card_id: int, channel_id: str, message_id: str, content_hash: str) -> bool:
-    """Stores the hash only while the subscription still holds this message. Returns whether a row changed."""
-    cur = conn.execute("UPDATE card_subscription SET content_hash = ? WHERE card_id = ? AND channel_id = ? "
-                       "AND message_id = ?", (content_hash, card_id, channel_id, message_id))
-    return cur.rowcount == 1
-
-
-def clear_message_if(conn: sqlite3.Connection, channel_id: str, message_id: str) -> int | None:
-    """Forgets a subscription's message only if it is still this one. Returns the card id, or None when it moved on."""
-    rows = conn.execute(
-        "UPDATE card_subscription SET message_id = NULL, content_hash = NULL "
-        "WHERE channel_id = ? AND message_id = ? RETURNING card_id", (channel_id, message_id)).fetchall()
-    return rows[0][0] if rows else None
-
-
-def clear_messages(conn: sqlite3.Connection, card_id: int) -> None:
-    """Forgets the messages of every copy of the card. The rows stay, so publishing again posts them afresh."""
-    conn.execute("UPDATE card_subscription SET message_id = NULL, content_hash = NULL WHERE card_id = ?", (card_id,))

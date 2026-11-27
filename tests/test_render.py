@@ -28,6 +28,7 @@ from lamppost_sources.minecraft import JavaProbe
 from lamppost_sources.pterodactyl import parse_schedules, select_next
 from tests.fake_probes import java_server
 from tests.fakes import instance_url_of_length, instance_url_of_units
+from tests.fluxer_seed import CardView
 
 INSTANCE = "https://fluxer.invalid"
 CAP_INSTANCE = instance_url_of_length(INSTANCE_URL_MAX)   # the longest instance URL the config accepts
@@ -43,14 +44,14 @@ READY_FULL = CardStatus(
 )
 
 
-def make_card(**overrides: object) -> Card:
+def make_card(**overrides: object) -> CardView:
+    """A card for the renderer. `channel_id` and `message_id` may be given: the view carries them for the tests."""
     base: dict[str, object] = {
         "id": 1, "slug": "lobby", "title": "Lobby", "description": None, "how_to_join": None,
-        "first_time": None, "sort_order": 0, "show_details": (), "state": "live", "channel_id": None,
-        "message_id": None, "created_by": "1001",
+        "first_time": None, "sort_order": 0, "show_details": (), "state": "live", "created_by": "1001",
     }
     base.update(overrides)
-    return Card(**base)  # type: ignore[arg-type]
+    return CardView(**base)  # type: ignore[arg-type]
 
 
 def fields_of(embed: dict) -> dict[str, str]:

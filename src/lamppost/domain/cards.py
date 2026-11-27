@@ -91,7 +91,6 @@ class ProbeRef:
 
 @dataclass(frozen=True)
 class Runtime:
-    rendered_hash: str | None = None
     probe_failing_since: int | None = None
     probe_alert_sent: bool = False
 
@@ -107,8 +106,6 @@ class Card:
     sort_order: int
     show_details: tuple[str, ...]   # subset of SHOW_ITEMS, canonical order
     state: str
-    channel_id: str | None
-    message_id: str | None
     created_by: str
     voice: ChannelLink | None = None
     voice2: ChannelLink | None = None
@@ -140,8 +137,7 @@ class Card:
         return self.manager is not None or self.probe is not None
 
 
-_BASE_COLUMNS = ("id, slug, title, description, how_to_join, first_time, sort_order, show_details, state, "
-                 "channel_id, message_id, created_by")
+_BASE_COLUMNS = "id, slug, title, description, how_to_join, first_time, sort_order, show_details, state, created_by"
 
 
 # Creation and reads ----------------------------------------------------------------------------------
@@ -177,12 +173,6 @@ def get_by_id(conn: sqlite3.Connection, card_id: int) -> Card | None:
     return None if row is None else _load(conn, row)
 
 
-def get_by_message_id(conn: sqlite3.Connection, message_id: str) -> Card | None:
-    row = conn.execute(f"SELECT {_BASE_COLUMNS} FROM cards WHERE message_id = ? AND slug IS NOT NULL "
-                       "ORDER BY id LIMIT 1", (message_id,)).fetchone()
-    return None if row is None else _load(conn, row)
-
-
 def list_cards(conn: sqlite3.Connection, state: str | None = None) -> list[Card]:
     if state is None:
         rows = conn.execute(f"SELECT {_BASE_COLUMNS} FROM cards WHERE slug IS NOT NULL "
@@ -195,7 +185,7 @@ def list_cards(conn: sqlite3.Connection, state: str | None = None) -> list[Card]
 
 def _load(conn: sqlite3.Connection, row: tuple) -> Card:
     (card_id, slug, title, description, how_to_join, first_time, sort_order, show_details,
-     state, channel_id, message_id, created_by) = row
+     state, created_by) = row
     voice, voice2, voice3 = _load_voices(conn, card_id)
     address, address2, address3 = _load_addresses(conn, card_id)
     return Card(
@@ -208,8 +198,6 @@ def _load(conn: sqlite3.Connection, row: tuple) -> Card:
         sort_order=sort_order,
         show_details=tuple(item for item in show_details.split(",") if item),
         state=state,
-        channel_id=channel_id,
-        message_id=message_id,
         created_by=created_by,
         voice=voice,
         voice2=voice2,
@@ -282,9 +270,9 @@ def _load_probe(conn: sqlite3.Connection, card_id: int) -> ProbeRef | None:
 
 
 def _load_runtime(conn: sqlite3.Connection, card_id: int) -> Runtime:
-    row = conn.execute("SELECT rendered_hash, probe_failing_since, probe_alert_sent FROM card_runtime "
-                       "WHERE card_id = ?", (card_id,)).fetchone()
-    return Runtime() if row is None else Runtime(row[0], row[1], bool(row[2]))
+    row = conn.execute("SELECT probe_failing_since, probe_alert_sent FROM card_runtime WHERE card_id = ?",
+                       (card_id,)).fetchone()
+    return Runtime() if row is None else Runtime(row[0], bool(row[1]))
 
 
 # Base fields and state ---------------------------------------------------------------------------------
@@ -520,36 +508,7 @@ def clear_play_now_channel(conn: sqlite3.Connection, card_id: int) -> bool:
     return cur.rowcount == 1
 
 
-# Messages and runtime ----------------------------------------------------------------------------------
-
-def set_message(conn: sqlite3.Connection, card_id: int, channel_id: str | None, message_id: str | None,
-                rendered_hash: str | None) -> None:
-    conn.execute("UPDATE cards SET channel_id = ?, message_id = ? WHERE id = ?", (channel_id, message_id, card_id))
-    conn.execute("UPDATE card_runtime SET rendered_hash = ? WHERE card_id = ?", (rendered_hash, card_id))
-
-
-def set_hash_if(conn: sqlite3.Connection, card_id: int, channel_id: str, message_id: str,
-                rendered_hash: str) -> bool:
-    """Stores the rendered hash only while the card still holds this message. A cleared or moved message is left
-    alone. Returns whether a row changed."""
-    cur = conn.execute(
-        "UPDATE card_runtime SET rendered_hash = ? WHERE card_id = ? AND EXISTS "
-        "(SELECT 1 FROM cards WHERE cards.id = ? AND cards.channel_id = ? AND cards.message_id = ?)",
-        (rendered_hash, card_id, card_id, channel_id, message_id))
-    return cur.rowcount == 1
-
-
-def clear_message_if(conn: sqlite3.Connection, channel_id: str, message_id: str) -> int | None:
-    """Clear the posted message only if it is still this one. Returns the card id, or None when it moved on."""
-    rows = conn.execute(
-        "UPDATE cards SET channel_id = NULL, message_id = NULL WHERE channel_id = ? AND message_id = ? "
-        "RETURNING id", (channel_id, message_id)).fetchall()
-    if not rows:
-        return None
-    card_id = rows[0][0]
-    conn.execute("UPDATE card_runtime SET rendered_hash = NULL WHERE card_id = ?", (card_id,))
-    return card_id
-
+# Runtime ----------------------------------------------------------------------------------------------
 
 def set_probe_tracking(conn: sqlite3.Connection, card_id: int, failing_since: int | None, alert_sent: bool) -> None:
     conn.execute("UPDATE card_runtime SET probe_failing_since = ?, probe_alert_sent = ? WHERE card_id = ?",

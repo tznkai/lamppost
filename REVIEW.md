@@ -254,7 +254,7 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 - `src/lamppost_fluxer/render.py:384` `def outside_location(has_location: bool)` — takes a bool, so the location text cannot reach the outside line.
 - `src/lamppost_fluxer/render.py:272` `fit(escape(channel.channel_name)` — a voice or text channel's name is escaped before it enters the field, so a name cannot form a link or a mention.
 - `src/lamppost_fluxer/render.py:360` `def _outside_channel(` — a channel name on the outside line is mention-neutralised, and the line shows it only when the link is verified.
-- `tests/test_render.py:706` `SENTINEL_LOCATION not in outside` — the test that the location text never appears in the outside rendering.
+- `tests/test_render.py:707` `SENTINEL_LOCATION not in outside` — the test that the location text never appears in the outside rendering.
 - `src/lamppost_fluxer/render.py:134` `def channel_link(` — the only place a channel link is built. Both ids pass the snowflake check first.
 - `src/lamppost_fluxer/render.py:240` `suffix=escape(suffix)` — a slot's suffix is validated card text (`card_fields.suffix`), and it is escaped again before it enters the field name, as a second layer.
 - `src/lamppost_fluxer/render.py:373` `def outside_address(address: Address, public: bool) -> str:` — the single helper that decides, for every address slot, whether the outside line shows the host or only says the address is in Fluxer. The host is shown only when `public` is true, with or without a suffix.
@@ -282,7 +282,7 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 - `src/lamppost/domain/card_fields.py:57` `def _suffix_char(` — the allowlist: Unicode letters, decimal digits and `SUFFIX_MARKS` (space and - + . '). Everything else is refused, parentheses, backticks, markdown, `@`, `<`, `#`, controls, format characters, bidi controls and emoji included, and so are the Hangul filler letters (`_BLANK_LETTERS`), which render blank.
 - `src/lamppost/store/migrations/0007_card_slots.sql:19` `suffix NOT GLOB` — the schema's second layer for suffixes, on all three slot tables: length 1-20, trimmed, no double space, and no ASCII control or punctuation other than - + . '.
 - `src/lamppost_fluxer/card_commands.py:245` `raise CardFieldError(field_name, "no_slot")` — a suffix is refused on an empty slot. The store's `set_suffix` writes only to a slot that still has a value, so a clear that lands first leaves no suffix behind.
-- `src/lamppost/domain/cards.py:396` `table = SLOT_KIND_TABLES[kind]` — the suffix write's table name comes from a fixed map, never from input. An unknown kind raises before any SQL.
+- `src/lamppost/domain/cards.py:384` `table = SLOT_KIND_TABLES[kind]` — the suffix write's table name comes from a fixed map, never from input. An unknown kind raises before any SQL.
 - `src/lamppost_fluxer/card_fields.py:51` `RENAMED_FIELDS = {"text_channel1": "text_channel"}` — the old field name is refused with a reply naming the new one. It is never read as an alias.
 - `src/lamppost_fluxer/card_commands.py:355` `exc.status in (403, 404)` — a 403 or a 404 from `get_guild` means the bot is not in that community. Both get the same "unverified" reply.
 - `src/lamppost_fluxer/card_commands.py:368` `if channel.get("type") != channel_type:` — the channel must be the type its slot takes: a voice channel for the voice slot, a text channel for a text slot.

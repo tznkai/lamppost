@@ -25,6 +25,7 @@ from lamppost_fluxer.presses import FOLLOW_EMOJI, PLAY_NOW_EMOJI, POLL_EMOJI, SE
 from lamppost_fluxer.seeding import Seeder, follow_for, has_play_now_target, has_session_channel, wanted_emoji
 from lamppost.domain.subscriptions import Subscription
 from tests.fakes import FakeFluxerState, Override, make_rest_app
+from tests.fluxer_seed import CardView
 
 TOKEN = "SENTINEL-TOKEN-seeding"
 GAMES = "3001"
@@ -34,11 +35,10 @@ BOT = "1900"   # the fake's bot_user_id: a reaction with this user reads as me=T
 REACTIONS = f"/api/v1/channels/{GAMES}/messages/{MSG}/reactions"
 
 
-def make_card(**fields: Any) -> cards.Card:
+def make_card(**fields: Any) -> CardView:
     base: dict[str, Any] = dict(id=1, slug="mc", title="Minecraft", description=None, how_to_join=None,
-                                first_time=None, sort_order=0, show_details=(), state="live", channel_id=None,
-                                message_id=None, created_by="1001")
-    return cards.Card(**{**base, **fields})
+                                first_time=None, sort_order=0, show_details=(), state="live", created_by="1001")
+    return CardView(**{**base, **fields})
 
 
 def make_config(**extra: str) -> Config:
@@ -228,8 +228,8 @@ def test_a_far_copy_and_a_play_now_post_never_have_a_session_channel() -> None:
 # Subscription scopes: a local or both copy wants its own bell and hand, and a redirect copy keeps today's rules
 
 def make_sub(mode: str) -> Subscription:
-    return Subscription(id=7, card_id=1, guild_id="1001", channel_id="2500", message_id=None, content_hash=None,
-                       paused=False, mode=mode, local_channel_id=None)
+    return Subscription(id=7, card_id=1, guild_id="1001", channel_id="2500", paused=False, mode=mode,
+                        local_channel_id=None)
 
 
 def test_a_local_copy_with_a_stored_role_wants_wake_bell_hand_calendar_and_ballot_box() -> None:

@@ -16,6 +16,7 @@ from lamppost.domain.resolver import CardStatus, StatusKind
 from lamppost_fluxer.status_text import status_label
 from lamppost_sources.base import PlayerCounts
 from tests.fakes import instance_url_of_length
+from tests.fluxer_seed import CardView
 
 INSTANCE = "https://fluxer.invalid"
 GUILD = "1001"
@@ -62,7 +63,7 @@ def linked_board(titles: list[str]) -> dict[str, Any]:
 
 def card(title: str = "Card", *, id: int = 1, sort: int = 0, channel: str | None = GAMES,
          message: str | None = MESSAGE) -> Card:
-    return Card(id=id, slug=f"card-{id}", title=title, description=None, how_to_join=None, first_time=None,
+    return CardView(id=id, slug=f"card-{id}", title=title, description=None, how_to_join=None, first_time=None,
                 sort_order=sort, show_details=(), state="live", channel_id=channel, message_id=message,
                 created_by="1001")
 

@@ -710,7 +710,7 @@ def _register(monkeypatch: pytest.MonkeyPatch, *, testcomp: tuple[tuple[int, str
             return list(testcomp)
         found = real(package, folder)
         if package == "lamppost.store" and core_12 is not None:
-            found = found + [(12, core_12)]
+            found = [(v, sql) for v, sql in found if v < 12] + [(12, core_12)]   # replaces the real core 12
         return found
 
     monkeypatch.setattr(dbmod, "load_migrations", fake)

@@ -45,8 +45,8 @@ async def fetch(db: Database, card_id: int, channel_id: str) -> subscriptions.Su
 
 async def test_add_stores_an_active_subscription_with_no_message(db: Database, card_id: int) -> None:
     sub_id = await db.run(lambda c: subscriptions.add(c, card_id, GUILD, CHANNELS[0]))
-    assert await fetch(db, card_id, CHANNELS[0]) == subscriptions.Subscription(
-        id=sub_id, card_id=card_id, guild_id=GUILD, channel_id=CHANNELS[0], message_id=None, content_hash=None,
+    assert await fetch(db, card_id, CHANNELS[0]) == fluxer_seed.CopyView(
+        id=sub_id, card_id=card_id, guild_id=GUILD, channel_id=CHANNELS[0],
         paused=False, mode="redirect", local_channel_id=None)
 
 

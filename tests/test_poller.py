@@ -362,7 +362,7 @@ async def test_a_live_card_is_posted_and_its_id_and_hash_are_stored(world: World
     card = await load(db, card_id)
     assert card.message_id == "5001"
     assert card.channel_id == GAMES
-    assert card.runtime.rendered_hash == render.rendered_hash(sent.payload["embeds"][0])
+    assert card.rendered_hash == render.rendered_hash(sent.payload["embeds"][0])
     assert_card_writes_safe(world.fluxer)
 
 
@@ -585,7 +585,7 @@ async def test_a_message_delete_during_an_edit_is_not_written_back_and_the_card_
         run_task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await run_task
-    assert card.runtime.rendered_hash is not None
+    assert card.rendered_hash is not None
     assert len(patches(world.fluxer)) == 1
     assert_card_writes_safe(world.fluxer)
 

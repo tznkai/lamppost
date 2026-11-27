@@ -122,8 +122,8 @@ async def test_subscribe_by_two_ids_stores_an_active_subscription_and_kicks_the_
     await subscribe_by_ids(world, "mc", CHANNELS[0])
     sub = await stored(world, card.id, CHANNELS[0])
     assert sub is not None
-    assert sub == subscriptions.Subscription(
-        id=sub.id, card_id=card.id, guild_id=GUILD, channel_id=CHANNELS[0], message_id=None, content_hash=None,
+    assert sub == fluxer_seed.CopyView(
+        id=sub.id, card_id=card.id, guild_id=GUILD, channel_id=CHANNELS[0],
         paused=False, mode="redirect", local_channel_id=None)
     assert world.last_reply() == text.SUBSCRIBED
     assert world.kicks

@@ -148,9 +148,9 @@ def jump_check_embeds(instance: str, guild: str, channel: str, target: str) -> l
 
 
 def placeholder_card(number: int, channel: str) -> cards.Card:
+    """A placeholder card. Where its message is posted is given to the renderer apart, as the poller does."""
     return cards.Card(id=number, slug=f"sample-{number}", title=f"Card {number}", description=None, how_to_join=None,
-                      first_time=None, sort_order=number, show_details=(), state="live", channel_id=channel,
-                      message_id=SAMPLE_MESSAGE_ID, created_by=channel)
+                      first_time=None, sort_order=number, show_details=(), state="live", created_by=channel)
 
 
 def board_sample_payload(instance: str, guild: str, channel: str) -> dict[str, Any]:

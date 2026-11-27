@@ -21,7 +21,7 @@ from fluxer_client.rest import FluxerHTTPError, FluxerREST
 from tests import fluxer_seed
 from tests.dbutil import open_test_db
 from lamppost_fluxer import text
-from lamppost.domain import board, cards
+from lamppost.domain import cards
 from lamppost.domain.locks import CardLocks
 from lamppost_fluxer.config import Config
 from lamppost.store.db import Database
@@ -147,7 +147,7 @@ async def seed(db: Database, slug: str, *, title: str = "Card", sort: int = 0, p
     return await db.run(tx)
 
 
-async def board_row(db: Database) -> board.BoardState:
+async def board_row(db: Database) -> fluxer_seed.BoardState:
     return await db.run(fluxer_seed.view_board)
 
 
@@ -294,7 +294,7 @@ async def test_nothing_is_posted_to_the_games_channel_when_it_is_not_configured(
 
     assert posted(world.fluxer) == []
     assert [r for r in world.fluxer.requests if r.method == "PATCH"] == []
-    assert await board_row(db) == board.BoardState(None, None, None)
+    assert await board_row(db) == fluxer_seed.BoardState(None, None, None)
     # No board request of any kind: no lookup of the games channel, and no message in it.
     assert [r for r in world.fluxer.requests if GAMES in r.path] == []
     for event in ("board_sync_failed", "games_channel_lookup_failed"):
@@ -393,7 +393,7 @@ async def test_a_board_message_that_is_gone_at_startup_is_reposted(world: World,
     poller = world.poller()
 
     await poller.reconcile()
-    assert await board_row(db) == board.BoardState(None, None, None)
+    assert await board_row(db) == fluxer_seed.BoardState(None, None, None)
     await poller.tick()
 
     assert len(board_posts(world.fluxer)) == 1

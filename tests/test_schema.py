@@ -16,7 +16,7 @@ from lamppost.store.db import Database
 # Copied from the schema after src/lamppost/store/migrations/0002_cards.sql. Adding a column means updating this on purpose.
 ALLOWED_COLUMNS: dict[str, set[str]] = {
     "schema_versions": {"component", "version"},
-    "cards": {"id", "title", "description", "channel_id", "message_id", "created_by", "approved_by",
+    "cards": {"id", "title", "description", "created_by", "approved_by",
               "created_at", "updated_at", "slug", "how_to_join", "first_time", "sort_order",
               "show_details", "state"},
     "card_location": {"card_id", "location_text"},
@@ -26,13 +26,11 @@ ALLOWED_COLUMNS: dict[str, set[str]] = {
     "card_address": {"card_id", "slot", "host", "port", "public", "suffix"},
     "card_manager": {"card_id", "kind", "ref"},
     "card_probe": {"card_id", "kind", "host", "port"},
-    "card_runtime": {"card_id", "rendered_hash", "probe_failing_since", "probe_alert_sent"},
-    "board": {"id", "channel_id", "message_id", "content_hash"},
+    "card_runtime": {"card_id", "probe_failing_since", "probe_alert_sent"},
     "fluxer_card_message": {"card_id", "channel_id", "message_id", "rendered_hash"},
     "fluxer_copy_message": {"sub_id", "message_id", "content_hash"},
     "fluxer_board_message": {"id", "channel_id", "message_id", "content_hash"},
-    "card_subscription": {"id", "card_id", "guild_id", "channel_id", "message_id", "content_hash", "paused", "mode",
-                          "local_channel_id"},
+    "card_subscription": {"id", "card_id", "guild_id", "channel_id", "paused", "mode", "local_channel_id"},
     "subscription_follow_role": {"sub_id", "role_id"},
     "mirror_message": {"id", "sub_id", "channel_id", "message_id", "content_hash", "session_id", "poll_id",
                        "play_now_id"},
@@ -64,7 +62,7 @@ ALLOWED_COLUMNS: dict[str, set[str]] = {
 
 STRICT_TABLES = {"card_location", "card_voice", "card_text_channel", "card_address", "card_manager", "card_probe",
                  "card_subscription",
-                 "card_runtime", "board", "wake_request_dm", "card_follow_role", "card_play_now_channel",
+                 "card_runtime", "wake_request_dm", "card_follow_role", "card_play_now_channel",
                  "play_now", "interactions", "card_interactions_off", "reaction_degraded", "rsvp_reaction",
                  "polls", "poll_options", "poll_ballots", "poll_votes", "subscription_follow_role", "mirror_message"}
 
@@ -202,7 +200,11 @@ REJECTED: list[tuple[str, str, tuple[object, ...]]] = [
     ("manager kind is uppercase", "INSERT INTO card_manager (card_id,kind,ref) VALUES (1,'Ptero','r')", ()),
     ("probe port is zero", "INSERT INTO card_probe (card_id,kind,host,port) VALUES (1,'a2s','h.invalid',0)", ()),
     ("probe port is 65536", "INSERT INTO card_probe (card_id,kind,host,port) VALUES (1,'a2s','h.invalid',65536)", ()),
-    ("runtime hash is not hex", "INSERT INTO card_runtime (card_id,rendered_hash) VALUES (1,?)", ("G" * 64,)),
+    ("card message hash is not hex", "INSERT INTO fluxer_card_message (card_id,channel_id,message_id,rendered_hash) "
+                                     "VALUES (1,'3001','5001',?)", ("G" * 64,)),
+    ("card message id has a letter", "INSERT INTO fluxer_card_message (card_id,channel_id,message_id) "
+                                     "VALUES (1,'3001','x1')", ()),
+    ("board row is not id 1", "INSERT INTO fluxer_board_message (id,channel_id,message_id) VALUES (2,'3001','5001')", ()),
     ("session channel id has a letter", "INSERT INTO sessions (card_id,guild_id,channel_id,message_id,starts_at,ends_at,proposer_id,created_at) "
                                         "VALUES (1,'3001','x1','3004',10,20,'1001',1)", ()),
     ("session message id has a letter", "INSERT INTO sessions (card_id,guild_id,channel_id,message_id,starts_at,ends_at,proposer_id,created_at) "
@@ -215,12 +217,6 @@ REJECTED: list[tuple[str, str, tuple[object, ...]]] = [
                                              "VALUES (1,'1001','20x1',0)", ()),
     ("subscription channel id is 26 digits", "INSERT INTO card_subscription (card_id,guild_id,channel_id,paused) "
                                              "VALUES (1,'1001',?,0)", ("2" * 26,)),
-    ("subscription message id has a letter", "INSERT INTO card_subscription (card_id,guild_id,channel_id,message_id,paused) "
-                                             "VALUES (1,'1001','2001','x1',0)", ()),
-    ("subscription hash without a message", "INSERT INTO card_subscription (card_id,guild_id,channel_id,content_hash,paused) "
-                                            "VALUES (1,'1001','2001',?,0)", ("a" * 64,)),
-    ("subscription hash is not hex", "INSERT INTO card_subscription (card_id,guild_id,channel_id,message_id,content_hash,paused) "
-                                     "VALUES (1,'1001','2001','5001',?,0)", ("G" * 64,)),
     ("subscription paused is two", "INSERT INTO card_subscription (card_id,guild_id,channel_id,paused) "
                                    "VALUES (1,'1001','2001',2)", ()),
     ("request status is done", "INSERT INTO requests (kind,card_id,requester_id,status,created_at) "

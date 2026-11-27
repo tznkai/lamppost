@@ -15,8 +15,7 @@ from tests.fake_chat import Call, FakeChatAdapter
 def _card(card_id: int = 1) -> Card:
     return Card(
         id=card_id, slug=f"card-{card_id}", title="Server", description=None, how_to_join=None,
-        first_time=None, sort_order=card_id, show_details=(), state="live", channel_id=None,
-        message_id=None, created_by="1001",
+        first_time=None, sort_order=card_id, show_details=(), state="live", created_by="1001",
     )
 
 

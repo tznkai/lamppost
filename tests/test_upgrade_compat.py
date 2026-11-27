@@ -49,7 +49,8 @@ def _seeded_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, 
 
 def _card_row(db: Path) -> tuple:
     with contextlib.closing(sqlite3.connect(db)) as conn:
-        return conn.execute("SELECT id, slug, message_id FROM cards WHERE id = 1").fetchone()
+        return conn.execute("SELECT c.id, c.slug, b.message_id FROM cards c "
+                            "JOIN fluxer_card_message b ON b.card_id = c.id WHERE c.id = 1").fetchone()
 
 
 def _card_patched(state: FakeFluxerState, message_id: str) -> bool:
