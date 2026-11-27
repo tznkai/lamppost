@@ -21,7 +21,7 @@ import pytest
 import lamppost.store.db as dbmod
 from lamppost_fluxer.config import Config
 from lamppost.store.db import LATEST_VERSION
-from tests.fakes import FakeFluxerState, expect, hold, make_gateway_app, make_rest_app, send
+from tests.fakes import FakeFluxerState, expect, hold, make_gateway_app, make_rest_app, send, wait_until
 from tests.test_main import (
     BOUND,
     GAMES_CHANNEL,
@@ -50,6 +50,11 @@ def _seeded_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, 
 def _card_row(db: Path) -> tuple:
     with contextlib.closing(sqlite3.connect(db)) as conn:
         return conn.execute("SELECT id, slug, message_id FROM cards WHERE id = 1").fetchone()
+
+
+def _card_patched(state: FakeFluxerState, message_id: str) -> bool:
+    return any(r.method == "PATCH" and r.path == f"/api/v1/channels/{GAMES_CHANNEL}/messages/{message_id}"
+               for r in state.requests)
 
 
 def test_seed_v10_leaves_the_callers_monkeypatch_alone(tmp_path, monkeypatch):
@@ -90,7 +95,7 @@ async def test_run_against_the_v10_database_edits_the_seeded_card_message(aiohtt
     gateway_server = await aiohttp_server(make_gateway_app(gateway_script))
     gateway_url = str(gateway_server.make_url("/gateway").with_scheme("ws"))
     state = FakeFluxerState(gateway_url=gateway_url)
-    # The seeded messages exist on the fake, so startup reconcile edits them and posts nothing.
+    # The seeded messages exist on the fake, so the first tick edits them and posts nothing.
     for channel, message in (
         (GAMES_CHANNEL, rows.card_message_id), (GAMES_CHANNEL, rows.board_message_id),
         (COPY_CHANNEL, rows.copy_message_id), (LOCAL_CHANNEL, rows.session_message_id),
@@ -119,6 +124,10 @@ async def test_run_against_the_v10_database_edits_the_seeded_card_message(aiohtt
             seen.append(line.decode())
             started.add(json.loads(seen[-1]).get("event"))
         await asyncio.wait_for(wait_for_ok_status(data / "purge-status.json"), BOUND)
+        # The first tick edits the seeded card message after startup. Stop only once that PATCH has been answered,
+        # so the signal cannot land before the request is sent.
+        await wait_until(lambda: _card_patched(state, rows.card_message_id), timeout=10.0,
+                         waiting_for="the seeded card edit")
         proc.send_signal(signal.SIGTERM)
         out_bytes, err_bytes = await asyncio.wait_for(proc.communicate(), BOUND)
     finally:
