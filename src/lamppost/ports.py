@@ -71,7 +71,7 @@ class Notice:
     sub_id: int | None = None
     session_id: int | None = None  # used from Phase 4
     poll_id: int | None = None  # used from Phase 5
-    counts: Mapping[str, int] = field(default_factory=dict)
+    counts: Mapping[str, int] = field(default_factory=dict, hash=False)  # equality keeps it; a dict cannot be hashed
 
 
 @dataclass(frozen=True)
@@ -97,7 +97,7 @@ class ChatAdapter(Protocol):
         """Adapter-side work (e.g. a board repost) or None."""
         ...
 
-    async def before_tick(self, servers: Sequence["Card"]) -> None:
+    async def before_tick(self, servers: Sequence[Card]) -> None:
         """Adapter upkeep, e.g. channel names. Runs outside any card lock."""
         ...
 
@@ -105,11 +105,11 @@ class ChatAdapter(Protocol):
         """Runs after the card lock is released (e.g. reaction seeding)."""
         ...
 
-    async def show(self, surface: SurfaceRef, view: "View") -> ShowOutcome:
+    async def show(self, surface: SurfaceRef, view: View) -> ShowOutcome:
         """Always posts."""
         ...
 
-    async def update(self, surface: SurfaceRef, view: "View") -> ShowOutcome:
+    async def update(self, surface: SurfaceRef, view: View) -> ShowOutcome:
         """Posts when the adapter holds no message for the surface, edits otherwise. No change is OK."""
         ...
 
