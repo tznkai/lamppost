@@ -19,18 +19,8 @@ from typing import TYPE_CHECKING, Any
 from fluxer_client.ids import is_snowflake
 from fluxer_client.rest import FluxerHTTPError, FluxerREST
 from fluxer_client.roles import RoleCache
-from lamppost_fluxer import (
-    bindings,
-    follow_roles,
-    mirrors,
-    notify,
-    play_now,
-    render,
-    rsvp,
-    scope,
-    sessions,
-    text,
-)
+from lamppost_fluxer import bindings, follow_roles, mirrors, notify, play_now, render, scope, sessions, text, rsvp_reactions
+from lamppost.domain import rsvp
 from lamppost.domain import cards, subscriptions
 from lamppost.domain.locks import CardLocks
 from lamppost.domain.cards import Card
@@ -60,7 +50,7 @@ REACTOR_PAGE = 100   # the largest page the reactor list returns
 MAX_REACTOR_PAGES = 20   # the most pages one count reads: at most 2000 reactors are counted
 # The RSVP reactions the startup reconcile reads, with the choice each one stands for.
 _RSVP_READINGS: tuple[tuple[str, rsvp.Choice], ...] = (
-    (rsvp.GOING_EMOJI, "going"), (rsvp.MAYBE_EMOJI, "maybe"), (rsvp.NO_EMOJI, "no"))
+    (rsvp_reactions.GOING_EMOJI, "going"), (rsvp_reactions.MAYBE_EMOJI, "maybe"), (rsvp_reactions.NO_EMOJI, "no"))
 _EMOJI_FOR: dict[rsvp.Choice, str] = {choice: emoji for emoji, choice in _RSVP_READINGS}
 
 

@@ -12,16 +12,6 @@ Choice = Literal["going", "maybe", "no"]
 State = Literal["going", "waiting", "maybe", "no"]
 Rsvps = dict[str, tuple[State, int | None]]   # user id -> (state, waitlist position)
 
-GOING_EMOJI = "✅"
-MAYBE_EMOJI = "❔"
-NO_EMOJI = "❌"
-RSVP_EMOJI: tuple[str, ...] = (GOING_EMOJI, MAYBE_EMOJI, NO_EMOJI)   # seed order
-_BY_EMOJI: dict[str, Choice] = {GOING_EMOJI: "going", MAYBE_EMOJI: "maybe", NO_EMOJI: "no"}
-
-
-def choice_for(name: str) -> Choice | None:
-    return _BY_EMOJI.get(name.replace("\ufe0f", ""))
-
 
 @dataclass(frozen=True)
 class Presence:

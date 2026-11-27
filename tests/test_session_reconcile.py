@@ -21,7 +21,8 @@ from fluxer_client.rest import FluxerREST, ReactionUsersPage
 from fluxer_client.roles import RoleCache
 from tests import fluxer_seed
 from tests.dbutil import open_test_db
-from lamppost_fluxer import rsvp, sessions, text
+from lamppost_fluxer import sessions, text, rsvp_reactions
+from lamppost.domain import rsvp
 from lamppost.domain import cards
 from lamppost.domain.locks import CardLocks
 from lamppost_fluxer.config import Config
@@ -120,12 +121,12 @@ def set_reactors(w: World, *, going: tuple[str, ...] = (), maybe: tuple[str, ...
                  no: tuple[str, ...] = (), message_id: str = SESSION_MSG) -> None:
     """Puts these reactors on the session message for each RSVP emoji, after the bot's own."""
     message = w.state.reactions.setdefault((SESSION_CH, message_id), {})
-    for emoji, users in ((rsvp.GOING_EMOJI, going), (rsvp.MAYBE_EMOJI, maybe), (rsvp.NO_EMOJI, no)):
+    for emoji, users in ((rsvp_reactions.GOING_EMOJI, going), (rsvp_reactions.MAYBE_EMOJI, maybe), (rsvp_reactions.NO_EMOJI, no)):
         message[emoji] = [BOT_ID, *users]
 
 
 def script_reactors(w: World, make_page: Callable[[int], ReactionUsersPage], *, message_id: str = SESSION_MSG,
-                    emoji: str = rsvp.GOING_EMOJI) -> list[int]:
+                    emoji: str = rsvp_reactions.GOING_EMOJI) -> list[int]:
     """Answers the reactor reads of one reaction on one message with `make_page(n)` for the n-th call, counting from 0.
     Every other read goes to the fake. Returns the call numbers, so a test can count the pages read."""
     original = w.rest.get_reaction_users_page
@@ -263,7 +264,7 @@ async def test_a_failed_reactor_read_leaves_the_rows_untouched_and_skips_the_ses
         world: World, caplog: pytest.LogCaptureFixture) -> None:
     await add_rows(world, [(ALPHA, "maybe")])
     set_reactors(world, going=[ALPHA])
-    world.state.overrides[f"GET {REACTORS_PATH}/{rsvp.MAYBE_EMOJI}/users"] = Override(
+    world.state.overrides[f"GET {REACTORS_PATH}/{rsvp_reactions.MAYBE_EMOJI}/users"] = Override(
         500, b'{"code": "X", "message": "boom"}')
     before = await rows(world)
     caplog.set_level(logging.DEBUG, logger="lamppost_fluxer.interactions")
@@ -344,9 +345,9 @@ async def test_a_live_rsvp_started_during_a_reactor_read_survives_the_reconcile(
 
     async def spy(channel_id: str, message_id: str, emoji: str, **kw: Any) -> Any:
         page = await original(channel_id, message_id, emoji, **kw)
-        if emoji == rsvp.NO_EMOJI and not live:
+        if emoji == rsvp_reactions.NO_EMOJI and not live:
             # ALPHA's going reaction lands on the message after the going list was read, and its live change starts now.
-            world.state.reactions[(channel_id, message_id)][rsvp.GOING_EMOJI].append(ALPHA)
+            world.state.reactions[(channel_id, message_id)][rsvp_reactions.GOING_EMOJI].append(ALPHA)
             live.append(asyncio.create_task(world.interactions.rsvp_changed(world.session_id, ALPHA, "going", True)))
             await asyncio.sleep(0.1)   # the live change runs as far as it can while the read is still in flight
         return page

@@ -19,7 +19,7 @@ from fluxer_client import events
 from fluxer_client.roles import RoleCache
 from tests import fluxer_seed
 from tests.dbutil import open_test_db
-from lamppost_fluxer import card_commands, mirrors, play_now, polls, rsvp, sessions, text
+from lamppost_fluxer import card_commands, mirrors, play_now, polls, sessions, text, rsvp_reactions
 from lamppost.domain import cards, subscriptions
 from lamppost.store.db import Database
 from lamppost_fluxer.dm_backoff import DmBackoff
@@ -594,7 +594,7 @@ async def test_back_fill_reactions_run_after_the_card_lock_is_released(modes_wor
     session_id, _ = await seed_home(modes_world, card.id)
     state = modes_world.state
     mirror_message = str(state.next_message_id)      # the back-fill's first post: the session mirror
-    key = f"PUT /api/v1/channels/{FAR_COPY}/messages/{mirror_message}/reactions/{rsvp.GOING_EMOJI}/@me"
+    key = f"PUT /api/v1/channels/{FAR_COPY}/messages/{mirror_message}/reactions/{rsvp_reactions.GOING_EMOJI}/@me"
     state.gates[key] = asyncio.Event()
     subscribe = asyncio.create_task(modes_world.run(f"!card subscribe mc {FAR} {FAR_COPY} mode=both"))
     try:
@@ -708,7 +708,7 @@ async def test_the_moved_mirrors_reactions_run_after_the_card_lock_is_released(m
     card, _sub, _session_id = await enter_both_with_home_objects(modes_world)
     state = modes_world.state
     mirror_message = str(state.next_message_id)      # the move's first post: the session mirror in the new channel
-    key = f"PUT /api/v1/channels/{FAR_LOCAL}/messages/{mirror_message}/reactions/{rsvp.GOING_EMOJI}/@me"
+    key = f"PUT /api/v1/channels/{FAR_LOCAL}/messages/{mirror_message}/reactions/{rsvp_reactions.GOING_EMOJI}/@me"
     state.gates[key] = asyncio.Event()
     change = asyncio.create_task(modes_world.run(f"!card subscribe mc {FAR} {FAR_COPY} channel={FAR_LOCAL}"))
     try:
@@ -860,10 +860,10 @@ async def test_a_far_vote_and_a_far_rsvp_through_a_both_copy_survive_its_move_to
     await flows.poll_post.flush(poll_id)
     voted_desc = embed_text(world, HOME_PLAY, poll.message_id)
     assert voted_desc != open_desc, "the far vote shows in the home poll"
-    state.reactions[(FAR_COPY, session_mirror.message_id)] = {rsvp.GOING_EMOJI: [FAR_VOTER]}
+    state.reactions[(FAR_COPY, session_mirror.message_id)] = {rsvp_reactions.GOING_EMOJI: [FAR_VOTER]}
     await flows.presses.on_reaction(events.ReactionAdd(
         user_id=FAR_VOTER, channel_id=FAR_COPY, message_id=session_mirror.message_id, guild_id=FAR,
-        emoji=events.Emoji(name=rsvp.GOING_EMOJI, id=None), member_role_ids=None))
+        emoji=events.Emoji(name=rsvp_reactions.GOING_EMOJI, id=None), member_role_ids=None))
     assert await world.db.run(lambda c: sessions.presence_via(c, session_id, FAR_VOTER)) == sub.id
     home_before = embed_text(world, HOME_PLAY, session.message_id)
 

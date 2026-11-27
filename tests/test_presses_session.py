@@ -20,7 +20,7 @@ from fluxer_client import events
 from fluxer_client.rest import FluxerREST
 from tests import fluxer_seed
 from tests.dbutil import open_test_db
-from lamppost_fluxer import interaction_settings, rsvp, sessions
+from lamppost_fluxer import interaction_settings, sessions, rsvp_reactions
 from lamppost.domain import cards
 from lamppost_fluxer.config import Config
 from lamppost.store.db import Database
@@ -112,19 +112,19 @@ def deletes(state: FakeFluxerState) -> list[str]:
 # AC4.8 input: each RSVP emoji reaches the handler with its choice and direction.
 
 async def test_a_going_reaction_added_on_a_session_message_reaches_rsvp_changed(world: World) -> None:
-    await world.presses.on_reaction(session_add(rsvp.GOING_EMOJI))
+    await world.presses.on_reaction(session_add(rsvp_reactions.GOING_EMOJI))
     assert world.handler.rsvps == [(world.session_id, PRESSER, "going", True)]
     assert world.handler.presses == []
     assert world.handler.me_too == []
 
 
 async def test_a_maybe_reaction_removed_from_a_session_message_reaches_rsvp_changed(world: World) -> None:
-    await world.presses.on_reaction(session_remove(rsvp.MAYBE_EMOJI))
+    await world.presses.on_reaction(session_remove(rsvp_reactions.MAYBE_EMOJI))
     assert world.handler.rsvps == [(world.session_id, PRESSER, "maybe", False)]
 
 
 async def test_a_no_reaction_with_a_variation_selector_is_the_no_choice(world: World) -> None:
-    await world.presses.on_reaction(session_add(rsvp.NO_EMOJI + "\ufe0f"))
+    await world.presses.on_reaction(session_add(rsvp_reactions.NO_EMOJI + "\ufe0f"))
     assert world.handler.rsvps == [(world.session_id, PRESSER, "no", True)]
 
 
@@ -132,22 +132,22 @@ async def test_a_no_reaction_with_a_variation_selector_is_the_no_choice(world: W
 
 async def test_rapid_rsvp_adds_and_removes_are_all_handled_and_never_deleted(world: World) -> None:
     for _ in range(20):
-        await world.presses.on_reaction(session_add(rsvp.GOING_EMOJI))
-        await world.presses.on_reaction(session_remove(rsvp.GOING_EMOJI))
+        await world.presses.on_reaction(session_add(rsvp_reactions.GOING_EMOJI))
+        await world.presses.on_reaction(session_remove(rsvp_reactions.GOING_EMOJI))
     assert len(world.handler.rsvps) == 40
     assert deletes(world.state) == []
 
 
 async def test_rsvps_reach_the_handler_with_the_global_switch_off(world: World) -> None:
     await world.db.run(lambda c: interaction_settings.set_enabled(c, False))
-    await world.presses.on_reaction(session_add(rsvp.GOING_EMOJI))
+    await world.presses.on_reaction(session_add(rsvp_reactions.GOING_EMOJI))
     assert world.handler.rsvps == [(world.session_id, PRESSER, "going", True)]
     assert deletes(world.state) == []
 
 
 async def test_rsvps_reach_the_handler_with_the_card_switched_off(world: World) -> None:
     await world.db.run(lambda c: interaction_settings.set_card_off(c, world.card_id, True))
-    await world.presses.on_reaction(session_add(rsvp.MAYBE_EMOJI, user=PRESSER_2))
+    await world.presses.on_reaction(session_add(rsvp_reactions.MAYBE_EMOJI, user=PRESSER_2))
     assert world.handler.rsvps == [(world.session_id, PRESSER_2, "maybe", True)]
     assert deletes(world.state) == []
 
@@ -156,14 +156,14 @@ async def test_rsvps_reach_the_handler_with_the_card_switched_off(world: World) 
 # emoji, a card message's RSVP emoji, and a play emoji on a session message reach no handler method.
 
 NOT_RSVPS = [
-    pytest.param(reaction_add(user=BOT_ID, channel=SESSION_CH, message=SESSION_MSG, name=rsvp.GOING_EMOJI),
+    pytest.param(reaction_add(user=BOT_ID, channel=SESSION_CH, message=SESSION_MSG, name=rsvp_reactions.GOING_EMOJI),
                  id="the bot's own reaction"),
-    pytest.param(reaction_add(channel=SESSION_CH, message=SESSION_MSG, name=rsvp.GOING_EMOJI, bot=True),
+    pytest.param(reaction_add(channel=SESSION_CH, message=SESSION_MSG, name=rsvp_reactions.GOING_EMOJI, bot=True),
                  id="another bot's reaction"),
-    pytest.param(reaction_add(channel=SESSION_CH, message=SESSION_MSG, name=rsvp.GOING_EMOJI, custom_id=CUSTOM_ID),
+    pytest.param(reaction_add(channel=SESSION_CH, message=SESSION_MSG, name=rsvp_reactions.GOING_EMOJI, custom_id=CUSTOM_ID),
                  id="a custom emoji named like an rsvp"),
     pytest.param(reaction_add(channel=SESSION_CH, message=SESSION_MSG, name=PARTY), id="other emoji"),
-    pytest.param(reaction_add(channel=GAMES, message=CARD_MSG, name=rsvp.GOING_EMOJI), id="rsvp on a card message"),
+    pytest.param(reaction_add(channel=GAMES, message=CARD_MSG, name=rsvp_reactions.GOING_EMOJI), id="rsvp on a card message"),
     pytest.param(reaction_add(channel=SESSION_CH, message=SESSION_MSG, name=WAKE_EMOJI), id="play emoji on a session"),
 ]
 
@@ -181,6 +181,6 @@ async def test_a_reaction_that_is_not_an_rsvp_reaches_no_handler_method(world: W
 async def test_a_failing_rsvp_handler_is_logged_and_not_raised(world: World, caplog: pytest.LogCaptureFixture) -> None:
     caplog.set_level(logging.DEBUG, logger="lamppost_fluxer.presses")
     world.handler.rsvp_fail = True
-    await world.presses.on_reaction(session_add(rsvp.GOING_EMOJI))
+    await world.presses.on_reaction(session_add(rsvp_reactions.GOING_EMOJI))
     [failed] = [r for r in caplog.records if r.getMessage() == "rsvp_failed"]
     assert getattr(failed, FIELDS_ATTR) == {"session_id": world.session_id, "reason": "RuntimeError"}

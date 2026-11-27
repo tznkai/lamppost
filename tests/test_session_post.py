@@ -18,7 +18,7 @@ import pytest
 
 from fluxer_client.rest import FluxerHTTPError, FluxerREST
 from tests.dbutil import open_test_db
-from lamppost_fluxer import render, rsvp, sessions
+from lamppost_fluxer import render, sessions, rsvp_reactions
 from lamppost.domain import cards
 from lamppost_fluxer.config import Config
 from lamppost_fluxer.dm_backoff import DmBackoff
@@ -136,12 +136,12 @@ async def test_seed_session_adds_the_three_rsvp_reactions_in_order_to_the_stored
     puts = writes(world, "PUT")
     assert len(puts) == 3
     assert all(f"/channels/{CHANNEL}/messages/{MSG}/reactions/" in r.path for r in puts)
-    assert [next(e for e in rsvp.RSVP_EMOJI if e in r.path) for r in puts] == list(rsvp.RSVP_EMOJI)
+    assert [next(e for e in rsvp_reactions.RSVP_EMOJI if e in r.path) for r in puts] == list(rsvp_reactions.RSVP_EMOJI)
 
 
 async def test_a_failed_seed_logs_and_stops_without_raising(world: SimpleNamespace, caplog) -> None:
     caplog.set_level(logging.DEBUG, logger="lamppost_fluxer.session_post")
-    world.state.overrides[f"PUT /api/v1/channels/{CHANNEL}/messages/{MSG}/reactions/{rsvp.GOING_EMOJI}/@me"] = \
+    world.state.overrides[f"PUT /api/v1/channels/{CHANNEL}/messages/{MSG}/reactions/{rsvp_reactions.GOING_EMOJI}/@me"] = \
         Override(403, b'{"code":"MISSING_PERMISSIONS","message":"x"}')
     await world.post.seed_session(CHANNEL, MSG)
     assert len(writes(world, "PUT")) == 1

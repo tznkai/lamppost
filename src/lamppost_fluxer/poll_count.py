@@ -8,7 +8,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
-from lamppost_fluxer import session_time
+from lamppost.domain import session_time
 
 LEAD_SECONDS = int(session_time.MIN_LEAD.total_seconds())
 

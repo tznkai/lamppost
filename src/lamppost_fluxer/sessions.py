@@ -14,7 +14,8 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
-from lamppost_fluxer import mirrors, render, rsvp
+from lamppost_fluxer import mirrors, render
+from lamppost.domain import rsvp
 
 if TYPE_CHECKING:
     from lamppost.domain.cards import Card

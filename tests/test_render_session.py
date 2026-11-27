@@ -12,7 +12,7 @@ import pytest
 
 from lamppost_fluxer import render, text
 from lamppost.domain.cards import Address, ChannelLink, Location
-from lamppost_fluxer.rsvp import Counts
+from lamppost.domain.rsvp import Counts
 from lamppost_fluxer.sessions import Session
 from tests.test_render import fields_of, make_card
 

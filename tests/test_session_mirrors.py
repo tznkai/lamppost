@@ -17,7 +17,7 @@ from fluxer_client import events
 from fluxer_client.roles import RoleCache
 from fluxer_client.rest import FluxerREST
 from tests.dbutil import open_test_db
-from lamppost_fluxer import mirrors, rsvp, sessions
+from lamppost_fluxer import mirrors, sessions, rsvp_reactions
 from lamppost.domain import cards, subscriptions
 from lamppost.domain.locks import CardLocks
 from lamppost_fluxer.config import Config
@@ -159,7 +159,7 @@ async def test_a_new_mirror_gets_the_three_rsvp_seeds(world: SimpleNamespace) ->
     row = await mirror_row(world, world.sub_b, session_id)
     assert row is not None
     seeded = world.state.reactions.get((FAR_B, row.message_id), {})
-    assert set(rsvp.RSVP_EMOJI) <= set(seeded)
+    assert set(rsvp_reactions.RSVP_EMOJI) <= set(seeded)
 
 
 async def test_an_rsvp_count_change_patches_the_mirror(world: SimpleNamespace) -> None:
@@ -228,16 +228,16 @@ HOME_ONLY_USER = "1204"
 def reaction(user_id: str, channel_id: str, message_id: str, *, added: bool = True) -> Any:
     cls = events.ReactionAdd if added else events.ReactionRemove
     return cls(user_id=user_id, channel_id=channel_id, message_id=message_id, guild_id=GAMES_GUILD,
-               emoji=events.Emoji(name=rsvp.GOING_EMOJI, id=None), member_role_ids=None)
+               emoji=events.Emoji(name=rsvp_reactions.GOING_EMOJI, id=None), member_role_ids=None)
 
 
 def set_going(world: SimpleNamespace, channel_id: str, message_id: str, users: list[str]) -> None:
     """Puts the users' going reactions into the fake's state, as Fluxer would hold them after a real reaction."""
     message = world.state.reactions.setdefault((channel_id, message_id), {})
     if users:
-        message[rsvp.GOING_EMOJI] = list(users)
+        message[rsvp_reactions.GOING_EMOJI] = list(users)
     else:
-        message.pop(rsvp.GOING_EMOJI, None)
+        message.pop(rsvp_reactions.GOING_EMOJI, None)
         if not message:
             world.state.reactions.pop((channel_id, message_id), None)
 
@@ -338,7 +338,7 @@ async def test_a_failed_recheck_keeps_the_rsvp(world: SimpleNamespace) -> None:
     mirror_id = await mirror_message(world, world.sub_b, session_id)
     set_going(world, FAR_B, mirror_id, [FAR_USER])
     await world.presses.on_reaction(reaction(FAR_USER, FAR_B, mirror_id))
-    world.state.overrides[f"GET {messages_path(HOME, home_id)}/reactions/{rsvp.GOING_EMOJI}/users"] = Override(
+    world.state.overrides[f"GET {messages_path(HOME, home_id)}/reactions/{rsvp_reactions.GOING_EMOJI}/users"] = Override(
         status=500, body=b"{}")
     set_going(world, FAR_B, mirror_id, [])
     await world.presses.on_reaction(reaction(FAR_USER, FAR_B, mirror_id, added=False))
@@ -438,7 +438,7 @@ async def test_a_mirror_dropped_on_a_404_is_not_posted_again_by_a_later_edit(wor
 # (AC3.8) -----------------------------------------------------------------------------------------------------
 
 def mirror_reactors_path(channel_id: str, message_id: str) -> str:
-    return f"GET {messages_path(channel_id, message_id)}/reactions/{rsvp.GOING_EMOJI}/users"
+    return f"GET {messages_path(channel_id, message_id)}/reactions/{rsvp_reactions.GOING_EMOJI}/users"
 
 
 async def remove_home_going(world: SimpleNamespace, session_id: int, user_id: str) -> None:
@@ -586,10 +586,10 @@ async def test_a_home_going_and_a_mirror_maybe_keep_the_maybe_through_a_403_reco
     session_id = await publish(world)
     home_id = await home_message(world, session_id)
     mirror_id = await mirror_message(world, world.sub_b, session_id)
-    world.state.reactions.setdefault((HOME, home_id), {})[rsvp.GOING_EMOJI] = [FAR_USER]
-    await world.presses.on_reaction(emoji_reaction(FAR_USER, HOME, home_id, rsvp.GOING_EMOJI))
-    world.state.reactions.setdefault((FAR_B, mirror_id), {})[rsvp.MAYBE_EMOJI] = [FAR_USER]
-    await world.presses.on_reaction(emoji_reaction(FAR_USER, FAR_B, mirror_id, rsvp.MAYBE_EMOJI))
+    world.state.reactions.setdefault((HOME, home_id), {})[rsvp_reactions.GOING_EMOJI] = [FAR_USER]
+    await world.presses.on_reaction(emoji_reaction(FAR_USER, HOME, home_id, rsvp_reactions.GOING_EMOJI))
+    world.state.reactions.setdefault((FAR_B, mirror_id), {})[rsvp_reactions.MAYBE_EMOJI] = [FAR_USER]
+    await world.presses.on_reaction(emoji_reaction(FAR_USER, FAR_B, mirror_id, rsvp_reactions.MAYBE_EMOJI))
     assert await real_rows(world, session_id) == [(FAR_USER, "going", None), (FAR_USER, "maybe", world.sub_b)]
     world.state.overrides[mirror_reactors_path(FAR_B, mirror_id)] = Override(403, FORBIDDEN_BODY)
     for _ in range(2):   # the mirror still answers 403 on the second start
@@ -603,10 +603,10 @@ async def test_a_mirror_going_and_a_home_maybe_keep_the_going_through_a_403_reco
     session_id = await publish(world)
     home_id = await home_message(world, session_id)
     mirror_id = await mirror_message(world, world.sub_b, session_id)
-    world.state.reactions.setdefault((FAR_B, mirror_id), {})[rsvp.GOING_EMOJI] = [FAR_USER]
-    await world.presses.on_reaction(emoji_reaction(FAR_USER, FAR_B, mirror_id, rsvp.GOING_EMOJI))
-    world.state.reactions.setdefault((HOME, home_id), {})[rsvp.MAYBE_EMOJI] = [FAR_USER]
-    await world.presses.on_reaction(emoji_reaction(FAR_USER, HOME, home_id, rsvp.MAYBE_EMOJI))
+    world.state.reactions.setdefault((FAR_B, mirror_id), {})[rsvp_reactions.GOING_EMOJI] = [FAR_USER]
+    await world.presses.on_reaction(emoji_reaction(FAR_USER, FAR_B, mirror_id, rsvp_reactions.GOING_EMOJI))
+    world.state.reactions.setdefault((HOME, home_id), {})[rsvp_reactions.MAYBE_EMOJI] = [FAR_USER]
+    await world.presses.on_reaction(emoji_reaction(FAR_USER, HOME, home_id, rsvp_reactions.MAYBE_EMOJI))
     assert await real_rows(world, session_id) == [(FAR_USER, "going", world.sub_b), (FAR_USER, "maybe", None)]
     world.state.overrides[mirror_reactors_path(FAR_B, mirror_id)] = Override(403, FORBIDDEN_BODY)
     for _ in range(2):
@@ -760,20 +760,20 @@ async def test_a_re_reaction_on_a_new_mirror_leaves_the_effective_choice_alone(w
     session_id = await publish(world)
     home_id = await home_message(world, session_id)
     mirror_id = await mirror_message(world, world.sub_b, session_id)
-    world.state.reactions.setdefault((FAR_B, mirror_id), {})[rsvp.GOING_EMOJI] = [FAR_USER]
-    await world.presses.on_reaction(emoji_reaction(FAR_USER, FAR_B, mirror_id, rsvp.GOING_EMOJI))
-    world.state.reactions.setdefault((HOME, home_id), {})[rsvp.MAYBE_EMOJI] = [FAR_USER]
-    await world.presses.on_reaction(emoji_reaction(FAR_USER, HOME, home_id, rsvp.MAYBE_EMOJI))
+    world.state.reactions.setdefault((FAR_B, mirror_id), {})[rsvp_reactions.GOING_EMOJI] = [FAR_USER]
+    await world.presses.on_reaction(emoji_reaction(FAR_USER, FAR_B, mirror_id, rsvp_reactions.GOING_EMOJI))
+    world.state.reactions.setdefault((HOME, home_id), {})[rsvp_reactions.MAYBE_EMOJI] = [FAR_USER]
+    await world.presses.on_reaction(emoji_reaction(FAR_USER, HOME, home_id, rsvp_reactions.MAYBE_EMOJI))
     assert await state_of(world, session_id, FAR_USER) == "maybe"
 
     await repost_mirror(world, session_id, FAR_L)
     new_id = await mirror_message(world, world.sub_b, session_id)
-    world.state.reactions.setdefault((FAR_L, new_id), {})[rsvp.GOING_EMOJI] = [FAR_USER]
-    await world.presses.on_reaction(emoji_reaction(FAR_USER, FAR_L, new_id, rsvp.GOING_EMOJI))
+    world.state.reactions.setdefault((FAR_L, new_id), {})[rsvp_reactions.GOING_EMOJI] = [FAR_USER]
+    await world.presses.on_reaction(emoji_reaction(FAR_USER, FAR_L, new_id, rsvp_reactions.GOING_EMOJI))
     assert await state_of(world, session_id, FAR_USER) == "maybe"
 
-    world.state.reactions.setdefault((HOME, home_id), {})[rsvp.GOING_EMOJI] = [QUIET_FAR_USER]
-    await world.presses.on_reaction(emoji_reaction(QUIET_FAR_USER, HOME, home_id, rsvp.GOING_EMOJI))
+    world.state.reactions.setdefault((HOME, home_id), {})[rsvp_reactions.GOING_EMOJI] = [QUIET_FAR_USER]
+    await world.presses.on_reaction(emoji_reaction(QUIET_FAR_USER, HOME, home_id, rsvp_reactions.GOING_EMOJI))
     assert await state_of(world, session_id, FAR_USER) == "maybe"
 
 

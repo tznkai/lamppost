@@ -11,7 +11,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from fluxer_client.rest import FluxerHTTPError, FluxerREST
-from lamppost_fluxer import mirrors, notify, render, rsvp, sessions, text
+from lamppost_fluxer import mirrors, notify, render, sessions, text, rsvp_reactions
 from lamppost.domain import cards, subscriptions
 from lamppost.domain.cards import Card
 from lamppost_fluxer.config import Config
@@ -21,7 +21,7 @@ from lamppost_fluxer.games_guard import GamesChannelRefused
 from lamppost.logs import log_event
 from lamppost_fluxer.mirror_post import MirrorPost
 from lamppost_fluxer.pacer import ChannelPacer
-from lamppost_fluxer.rsvp import Counts
+from lamppost.domain.rsvp import Counts
 from lamppost_fluxer.sessions import Session
 
 log = logging.getLogger(__name__)
@@ -197,7 +197,7 @@ class SessionPost:
         """Adds ✅ ❔ ❌ in that order. Not gated by the kill switch: RSVP reactions are state, not presses."""
         if channel_id == self._config.games_channel_id:
             raise GamesChannelRefused
-        for emoji in rsvp.RSVP_EMOJI:
+        for emoji in rsvp_reactions.RSVP_EMOJI:
             await self._pacer.wait(channel_id)
             try:
                 await self._rest.add_reaction(channel_id, message_id, emoji)

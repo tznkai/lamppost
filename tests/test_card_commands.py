@@ -33,7 +33,7 @@ from lamppost.logs import FIELDS_ATTR, setup_logging
 from lamppost_fluxer.poll_close import PollCloser
 from lamppost_fluxer.poll_post import PollPost
 from lamppost_fluxer.pacer import ChannelPacer
-from lamppost_fluxer.rsvp import Counts
+from lamppost.domain.rsvp import Counts
 from lamppost_fluxer.session_commands import SessionCommands
 from lamppost_fluxer.session_post import SessionPost
 from lamppost_sources.registry import build_sources

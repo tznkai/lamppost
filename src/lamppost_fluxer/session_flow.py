@@ -22,7 +22,8 @@ from zoneinfo import ZoneInfo
 from fluxer_client import events
 from fluxer_client.ids import is_snowflake
 from fluxer_client.rest import FluxerREST
-from lamppost_fluxer import bindings, notify, render, rsvp, scope, session_time, sessions, text
+from lamppost_fluxer import bindings, notify, render, scope, sessions, text, rsvp_reactions
+from lamppost.domain import rsvp, session_time
 from lamppost.domain import cards
 from lamppost.domain.locks import CardLocks
 from lamppost.domain.cards import Card
@@ -241,7 +242,7 @@ class SessionFlow:
                 await self._confirm(user, draft, slot)
                 return
             if (draft.confirm_message_id is not None and event.message_id == draft.confirm_message_id
-                    and rsvp.choice_for(name) == "going"):
+                    and rsvp_reactions.choice_for(name) == "going"):
                 await self._post(user, draft)
 
     async def on_reply(self, event: events.MessageCreate) -> None:
@@ -285,7 +286,7 @@ class SessionFlow:
         draft.confirm_message_id = message_id
         await self._pacer.wait(channel_id)
         try:
-            await self._rest.add_reaction(channel_id, message_id, rsvp.GOING_EMOJI)
+            await self._rest.add_reaction(channel_id, message_id, rsvp_reactions.GOING_EMOJI)
         except Exception as exc:  # noqa: BLE001 - a missing check is logged; the user can still react with it
             log_event(log, "session_flow_seed_failed", level=logging.WARNING, reason=type(exc).__name__)
 

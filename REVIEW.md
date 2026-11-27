@@ -92,31 +92,31 @@ Paths are relative to this directory.
 
 ## Reactions and presses
 
-- `src/lamppost_fluxer/presses.py:209` `if event.guild_id is None or event.user_id == self._identity.user_id or event.user_is_bot:` — DM reactions, the bot's own reactions and another bot's reactions never reach the press adapter.
-- `src/lamppost_fluxer/presses.py:227` `in POLL_ACTION_EMOJI:` — 📅 and 🔁 on a poll message go to the poll flow before the kill switch and the rate limits, and only an add counts; a removal reaches nothing, because the poll flow removes the presser's reaction.
+- `src/lamppost_fluxer/presses.py:200` `if event.guild_id is None or event.user_id == self._identity.user_id or event.user_is_bot:` — DM reactions, the bot's own reactions and another bot's reactions never reach the press adapter.
+- `src/lamppost_fluxer/presses.py:218` `in POLL_ACTION_EMOJI:` — 📅 and 🔁 on a poll message go to the poll flow before the kill switch and the rate limits, and only an add counts; a removal reaches nothing, because the poll flow removes the presser's reaction.
 - `src/lamppost_fluxer/poll_flow.py:278` `if user_id != poll.starter_id and not admin.is_admin_id(user_id, self._config):` — a 📅 or 🔁 on a poll message acts only for the poll's starter or a listed admin; anyone else's is removed and does nothing.
 - `src/lamppost_fluxer/poll_flow.py:315` `runoff = await self._db.run(lambda c: polls.child_of(c, poll_id))` — 📅 on a poll refuses when a runoff was started from it, checked under the poll's lock, so 📅 and 🔁 on one poll cannot both act.
 - `src/lamppost_fluxer/poll_flow.py:360` `if view.poll.session_id is not None:` — 🔁 refuses when the winner is already scheduled, checked under the same lock as the 📅 path's check above it.
-- `src/lamppost_fluxer/presses.py:244` `if found is None or not found.switched_on:` — the kill switch, the global one and the card's own, is read before any rate limit, so a switched-off surface absorbs nothing and counts nothing.
-- `src/lamppost_fluxer/presses.py:295` `if last is not None and now - last < self._config.press_user_window_seconds:` — the per-user window. A repeated press from one user inside it is absorbed.
-- `src/lamppost_fluxer/presses.py:303` `if len(times) >= self._config.press_card_burst:` — the per-card burst limit. A card's presses past the burst are absorbed.
-- `src/lamppost_fluxer/presses.py:361` `await self._pacer.wait(event.channel_id)` — the reaction removal waits for the channel's shared budget before the call.
-- `src/lamppost_fluxer/presses.py:362` `await self._rest.remove_reaction(event.channel_id, event.message_id, event.emoji.name, event.user_id)` — after a press is handled, the user's reaction is removed, so the button resets for the next tap.
-- `src/lamppost_fluxer/presses.py:365` `newly = await self._db.run(lambda c: interaction_settings.mark_degraded(c, channel, int(now)))` — a removal refused with 403 marks its channel degraded, and the admins are DMed once. A later press retries the removal at most once a day, and a success clears the mark.
+- `src/lamppost_fluxer/presses.py:235` `if found is None or not found.switched_on:` — the kill switch, the global one and the card's own, is read before any rate limit, so a switched-off surface absorbs nothing and counts nothing.
+- `src/lamppost_fluxer/presses.py:286` `if last is not None and now - last < self._config.press_user_window_seconds:` — the per-user window. A repeated press from one user inside it is absorbed.
+- `src/lamppost_fluxer/presses.py:294` `if len(times) >= self._config.press_card_burst:` — the per-card burst limit. A card's presses past the burst are absorbed.
+- `src/lamppost_fluxer/presses.py:352` `await self._pacer.wait(event.channel_id)` — the reaction removal waits for the channel's shared budget before the call.
+- `src/lamppost_fluxer/presses.py:353` `await self._rest.remove_reaction(event.channel_id, event.message_id, event.emoji.name, event.user_id)` — after a press is handled, the user's reaction is removed, so the button resets for the next tap.
+- `src/lamppost_fluxer/presses.py:356` `newly = await self._db.run(lambda c: interaction_settings.mark_degraded(c, channel, int(now)))` — a removal refused with 403 marks its channel degraded, and the admins are DMed once. A later press retries the removal at most once a day, and a success clears the mark.
 
 ## Play-now mentions
 
-- `src/lamppost_fluxer/interactions.py:87` `return {"parse": []}` — a play-now message with no follow role mentions nobody.
-- `src/lamppost_fluxer/interactions.py:88` `return {"parse": [], "roles": [role_id], "replied_user": False}` — the play-now role ping. Only the follow role of the play-now post's own scope can be mentioned, and only when `_scope_role_in` has matched it.
-- `src/lamppost_fluxer/interactions.py:94` `return role.role_id if role is not None and role.guild_id == guild_id else None` — the scope-role community check: a role from another community is never mentioned.
-- `src/lamppost_fluxer/interactions.py:447` `if channel_id == self._config.games_channel_id:` — the play-now guard in `send_play_now`. A play-now message is never sent to the games channel.
-- `src/lamppost_fluxer/interactions.py:448` `raise GamesChannelRefused` — the refusal happens before any REST call.
+- `src/lamppost_fluxer/interactions.py:77` `return {"parse": []}` — a play-now message with no follow role mentions nobody.
+- `src/lamppost_fluxer/interactions.py:78` `return {"parse": [], "roles": [role_id], "replied_user": False}` — the play-now role ping. Only the follow role of the play-now post's own scope can be mentioned, and only when `_scope_role_in` has matched it.
+- `src/lamppost_fluxer/interactions.py:84` `return role.role_id if role is not None and role.guild_id == guild_id else None` — the scope-role community check: a role from another community is never mentioned.
+- `src/lamppost_fluxer/interactions.py:437` `if channel_id == self._config.games_channel_id:` — the play-now guard in `send_play_now`. A play-now message is never sent to the games channel.
+- `src/lamppost_fluxer/interactions.py:438` `raise GamesChannelRefused` — the refusal happens before any REST call.
 
 ## Purge deletion
 
-- `src/lamppost_fluxer/sessions.py:223` `PURGE_DUE_SQL = ("state <> 'upcoming' AND closed_at < ?` — the expiry rule, shared by the due list and the delete's re-check. A session expires when it has been ended or cancelled (`closed_at`) for more than the session retention (7 days by default).
-- `src/lamppost_fluxer/sessions.py:223` `state <> 'upcoming' AND closed_at < ?` — an upcoming session (`closed_at` NULL) never matches, so it is never purged, however old its end.
-- `src/lamppost_fluxer/sessions.py:224` `AND NOT (recurrence IS 'weekly' AND next_posted = 0)` — keeps a weekly occurrence whose successor is not posted yet, so its purge cannot end the series. `IS` is NULL-safe, so a non-recurring session (recurrence NULL) is not kept by this test and is still purged.
+- `src/lamppost_fluxer/sessions.py:224` `PURGE_DUE_SQL = ("state <> 'upcoming' AND closed_at < ?` — the expiry rule, shared by the due list and the delete's re-check. A session expires when it has been ended or cancelled (`closed_at`) for more than the session retention (7 days by default).
+- `src/lamppost_fluxer/sessions.py:224` `state <> 'upcoming' AND closed_at < ?` — an upcoming session (`closed_at` NULL) never matches, so it is never purged, however old its end.
+- `src/lamppost_fluxer/sessions.py:225` `AND NOT (recurrence IS 'weekly' AND next_posted = 0)` — keeps a weekly occurrence whose successor is not posted yet, so its purge cannot end the series. `IS` is NULL-safe, so a non-recurring session (recurrence NULL) is not kept by this test and is still purged.
 - `src/lamppost_fluxer/purge.py:44` `def _purge_tx(` — one transaction: count the RSVPs of the due sessions, delete the due sessions, delete the old requests and play-now posts, and delete the closed polls past retention. The session delete re-checks the due rule, so a row that changed since it was read is kept.
 - `src/lamppost_fluxer/purge.py:57` `DELETE FROM sessions` — deletes the due sessions. Their RSVPs go with them by cascade.
 - `src/lamppost_fluxer/purge.py:58` `DELETE FROM requests` — deletes requests older than 30 days, whatever their status.
@@ -333,14 +333,14 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 
 ## Session time parser
 
-- `src/lamppost_fluxer/session_time.py:56` `if len(parts) != 2:` — a typed time is exactly a day word or date and a clock, so free text cannot ride along inside the time.
-- `src/lamppost_fluxer/session_time.py:18` `_TIME = re.compile(` — the clock is 24-hour, `H:MM` or `HH:MM`, and it must match the whole token (`fullmatch`).
-- `src/lamppost_fluxer/session_time.py:70` `raise TimeRefused("weekday_today")` — a weekday name for today is refused rather than read as the next week.
-- `src/lamppost_fluxer/session_time.py:76` `raise TimeRefused("date") from None` — an impossible date is refused, and the parser's own message is dropped.
-- `src/lamppost_fluxer/session_time.py:40` `if back != wall:` — a wall time that does not exist (the spring-forward gap) is refused as `gap`.
-- `src/lamppost_fluxer/session_time.py:42` `if aware.utcoffset() != aware.replace(fold=1).utcoffset():` — a wall time that occurs twice (the fall-back fold) is refused as `fold`, so a session never lands on the wrong hour.
-- `src/lamppost_fluxer/session_time.py:33` `later.astimezone(timezone.utc) - earlier` — elapsed time is taken in UTC. Python subtracts two datetimes with the same zone by wall clock, which is an hour off across a clock change.
-- `src/lamppost_fluxer/session_time.py:83` `if elapsed > HORIZON:` — a time more than 60 days out is refused. The comparison is strict, so a time exactly at the horizon is accepted.
+- `src/lamppost/domain/session_time.py:56` `if len(parts) != 2:` — a typed time is exactly a day word or date and a clock, so free text cannot ride along inside the time.
+- `src/lamppost/domain/session_time.py:18` `_TIME = re.compile(` — the clock is 24-hour, `H:MM` or `HH:MM`, and it must match the whole token (`fullmatch`).
+- `src/lamppost/domain/session_time.py:70` `raise TimeRefused("weekday_today")` — a weekday name for today is refused rather than read as the next week.
+- `src/lamppost/domain/session_time.py:76` `raise TimeRefused("date") from None` — an impossible date is refused, and the parser's own message is dropped.
+- `src/lamppost/domain/session_time.py:40` `if back != wall:` — a wall time that does not exist (the spring-forward gap) is refused as `gap`.
+- `src/lamppost/domain/session_time.py:42` `if aware.utcoffset() != aware.replace(fold=1).utcoffset():` — a wall time that occurs twice (the fall-back fold) is refused as `fold`, so a session never lands on the wrong hour.
+- `src/lamppost/domain/session_time.py:33` `later.astimezone(timezone.utc) - earlier` — elapsed time is taken in UTC. Python subtracts two datetimes with the same zone by wall clock, which is an hour off across a clock change.
+- `src/lamppost/domain/session_time.py:83` `if elapsed > HORIZON:` — a time more than 60 days out is refused. The comparison is strict, so a time exactly at the horizon is accepted.
 
 ## Session purge scrub
 
@@ -353,11 +353,11 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 
 ## Waitlist promotion
 
-- `src/lamppost_fluxer/rsvp.py:58` `and state[u] == "going"]` — a user who is already going stays going, so a later change in the list cannot move them.
-- `src/lamppost_fluxer/rsvp.py:61` `newcomers = sorted(` — a new reaction is queued by the order it was added. A newcomer who finds the seats full joins the back of the waiting list.
-- `src/lamppost_fluxer/rsvp.py:69` `while waiting and (seats is None or len(going) < seats):` — the promotion loop fills free seats from the front of the waiting list.
-- `src/lamppost_fluxer/rsvp.py:72` `if state[u] == "waiting":` — `promoted` lists only users who were waiting before this run. A newcomer who takes a free seat is not reported as promoted.
-- `src/lamppost_fluxer/sessions.py:365` `DELETE FROM rsvp_reaction WHERE session_id` — a user's first real reaction replaces their implicit row (the proposer's going, or a poll voter's maybe), so both rows never coexist.
+- `src/lamppost/domain/rsvp.py:48` `and state[u] == "going"]` — a user who is already going stays going, so a later change in the list cannot move them.
+- `src/lamppost/domain/rsvp.py:51` `newcomers = sorted(` — a new reaction is queued by the order it was added. A newcomer who finds the seats full joins the back of the waiting list.
+- `src/lamppost/domain/rsvp.py:59` `while waiting and (seats is None or len(going) < seats):` — the promotion loop fills free seats from the front of the waiting list.
+- `src/lamppost/domain/rsvp.py:62` `if state[u] == "waiting":` — `promoted` lists only users who were waiting before this run. A newcomer who takes a free seat is not reported as promoted.
+- `src/lamppost_fluxer/sessions.py:366` `DELETE FROM rsvp_reaction WHERE session_id` — a user's first real reaction replaces their implicit row (the proposer's going, or a poll voter's maybe), so both rows never coexist.
 - `src/lamppost_fluxer/session_post.py:265` `async def dm_promoted(` — one promotion DM per promoted user. It bypasses the DM backoff.
 
 ## Session channel guard
@@ -366,20 +366,20 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 - `src/lamppost_fluxer/session_post.py:58` `raise GamesChannelRefused` — the refusal for a session post.
 - `src/lamppost_fluxer/session_post.py:91` `if session.channel_id == self._config.games_channel_id:` — `edit_session` makes the same check against the session's stored channel.
 - `src/lamppost_fluxer/session_post.py:92` `raise GamesChannelRefused` — the refusal for a session edit.
-- `src/lamppost_fluxer/session_jobs.py:267` `send_session(session.channel_id, payload)` — a recurrence posts the next occurrence to the session's own channel, which the guard above keeps out of the games channel.
+- `src/lamppost_fluxer/session_jobs.py:268` `send_session(session.channel_id, payload)` — a recurrence posts the next occurrence to the session's own channel, which the guard above keeps out of the games channel.
 - `src/lamppost_fluxer/mirror_post.py:164` `if channel_id == self._config.games_channel_id:` — `MirrorPost` checks the games channel before any post, edit or delete of a mirror, so a mirror never reaches the games community's channel.
 
 ## Mirror links and mentions
 
 - `src/lamppost_fluxer/mirror_post.py:82` `allowed_mentions if allowed_mentions is not None else NO_MENTIONS` — the first post of a mirror carries the caller's allowed mentions (a play-now mirror pings only its own copy's role), and every other post carries none.
 - `src/lamppost_fluxer/mirror_post.py:140` `allowed_mentions=NO_MENTIONS, **_content_field(payload))` — every mirror edit sends empty allowed mentions, so an edit never re-pings anyone.
-- `src/lamppost_fluxer/interactions.py:391` `allowed_mentions=play_now_mentions(role_id))` — a play-now mirror's post mentions only the role its own copy resolved, or nobody.
-- `src/lamppost_fluxer/interactions.py:405` `role = _scope_role_in(scope.scope_for_sub(conn, card, sub), sub.guild_id)` — a mirror takes only the copy's own community role, so no other subscription's role can be mentioned in it.
+- `src/lamppost_fluxer/interactions.py:381` `allowed_mentions=play_now_mentions(role_id))` — a play-now mirror's post mentions only the role its own copy resolved, or nobody.
+- `src/lamppost_fluxer/interactions.py:395` `role = _scope_role_in(scope.scope_for_sub(conn, card, sub), sub.guild_id)` — a mirror takes only the copy's own community role, so no other subscription's role can be mentioned in it.
 - `src/lamppost_fluxer/poll_post.py:71` `if via_sub_id is None:` — a home ballot links the home poll, and a far ballot links only its subscription's mirror, or nothing.
 - `src/lamppost_fluxer/poll_post.py:101` `None if poll.session_id is None else session_jump(conn, poll.session_id, row.sub_id)` — each poll mirror's session link is its own copy's session mirror, or plain text: never the home session (AC3.6).
 - `src/lamppost_fluxer/session_post.py:34` `via = sessions.presence_via(conn, session.id, user_id)` — a session DM links a far user's own mirror, and the home message only for a user with no far origin.
 - `src/lamppost_fluxer/poll_flow.py:580` `if sub_id is None:` — the scheduled DM links the home session only to a home voter; a far voter gets their mirror, or no link.
-- `src/lamppost_fluxer/sessions.py:559` `mirror = mirrors.get(conn, "session", home.id, sub.id)` — a both copy's next-session line shows the home session with its mirror's jump in this copy, never the home message.
+- `src/lamppost_fluxer/sessions.py:560` `mirror = mirrors.get(conn, "session", home.id, sub.id)` — a both copy's next-session line shows the home session with its mirror's jump in this copy, never the home message.
 - `src/lamppost_fluxer/render.py:665` `if instance_url is not None and poll_jump is not None` — a ballot with no jump gets no link, in both the open and the closed form.
 - `src/lamppost_fluxer/mirrors.py:63` `WHERE EXISTS ` — a mirror row is stored only while its subscription is an active both copy, so a copy that left both cannot keep one.
 
@@ -422,8 +422,8 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 - `src/lamppost_fluxer/dm_router.py:151` `if not self._limiter.admit(event.author_id):` — a `!session` command from a non-admin is rate limited before it is parsed.
 - `src/lamppost_fluxer/dm_router.py:156` `poll_head = _head(event.content, self._config.prefix, "poll")` — a `!poll` command from a non-admin is admitted through the same non-admin limiter as `!session` (the admit call is the next branch), before it is parsed or reaches the poll commands.
 - `src/lamppost_fluxer/dm_router.py:163` `if admin.parse_head(event.content, self._config.prefix) is not None:` — admin heads (`!admin`, `!card`, `!request`) go to `admin.handle` unchanged, and `authorize` checks them there.
-- `src/lamppost_fluxer/session_flow.py:227` `if not self._limiter.admit(user):` — a 📅 reaction in a DM uses the same limiter.
-- `src/lamppost_fluxer/session_commands.py:149` `return event.author_id == session.proposer_id or admin.authorize(event, self._config)` — a session change needs the proposer or an admin.
+- `src/lamppost_fluxer/session_flow.py:228` `if not self._limiter.admit(user):` — a 📅 reaction in a DM uses the same limiter.
+- `src/lamppost_fluxer/session_commands.py:150` `return event.author_id == session.proposer_id or admin.authorize(event, self._config)` — a session change needs the proposer or an admin.
 
 ## DM backoff
 
@@ -431,7 +431,7 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 - `src/lamppost_fluxer/notify.py:34` `and not bypass and backoff.blocked(user_id):` — the skip. It is logged as `user_dm_skipped` with reason `backoff`, and no request is made.
 - `src/lamppost_fluxer/notify.py:28` `bypass: bool = False)` — the promotion, cancel, move and series-stopped DMs, and the wake request close DMs (ready, expired and cleared), pass `bypass`, so they go out even while the user is in backoff.
 - `src/lamppost_fluxer/notify.py:18` `async def dm_admins(` — admin DMs never take the backoff path, so an admin is always told.
-- `src/lamppost_fluxer/session_flow.py:163` `if self._backoff.blocked(user):` — a 📅 start is refused while the proposer is in backoff, before any DM is sent.
+- `src/lamppost_fluxer/session_flow.py:164` `if self._backoff.blocked(user):` — a 📅 start is refused while the proposer is in backoff, before any DM is sent.
 
 ## What the polls prompt got wrong
 

@@ -23,7 +23,7 @@ from lamppost_fluxer.status_text import status_label
 
 if TYPE_CHECKING:  # type-only: sessions imports render at runtime in a later phase, so these must not be runtime imports
     from lamppost_fluxer.bindings import CardMessage
-    from lamppost_fluxer.rsvp import Counts
+    from lamppost.domain.rsvp import Counts
     from lamppost_fluxer.polls import PollOption, PollView
     from lamppost_fluxer.sessions import Session
 

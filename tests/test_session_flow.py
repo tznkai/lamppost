@@ -23,7 +23,7 @@ from fluxer_client.roles import RoleCache
 from fluxer_client.rest import FluxerREST, encode_emoji
 from tests import fluxer_seed
 from tests.dbutil import open_test_db
-from lamppost_fluxer import interaction_settings, play_now, rsvp, sessions, text
+from lamppost_fluxer import interaction_settings, play_now, sessions, text, rsvp_reactions
 from lamppost.domain import cards, subscriptions
 from lamppost.domain.locks import CardLocks
 from lamppost.domain.cards import ChannelLink
@@ -303,7 +303,7 @@ async def test_a_keycap_gives_a_confirmation_with_absolute_and_relative_times_an
     confirm = dm_texts(world)[-1]
     assert f"<t:{slots[0]}:F>" in confirm and f"<t:{slots[0]}:R>" in confirm
     confirm_id = dm_ids(world, "to post it")[-1]
-    assert reactions_put_on(world, dm_channel_of(world), confirm_id) == [rsvp.GOING_EMOJI]
+    assert reactions_put_on(world, dm_channel_of(world), confirm_id) == [rsvp_reactions.GOING_EMOJI]
     assert requests(world, "POST", PLAY_NOW_POSTS) == []
 
 
@@ -324,12 +324,12 @@ async def test_a_check_posts_the_session_stores_it_seeds_the_rsvps_and_links_the
     world = await build()
     confirm = await confirm_slot(world, 1)
 
-    await world.flow.on_dm_reaction(dm_reaction(PROPOSER, dm_channel_of(world), confirm, rsvp.GOING_EMOJI))
+    await world.flow.on_dm_reaction(dm_reaction(PROPOSER, dm_channel_of(world), confirm, rsvp_reactions.GOING_EMOJI))
 
     [posted] = posted_ids(world)
     [send] = requests(world, "POST", PLAY_NOW_POSTS)
     assert send.payload["allowed_mentions"] == {"parse": []}
-    assert reactions_put_on(world, PLAY_NOW, posted) == list(rsvp.RSVP_EMOJI)
+    assert reactions_put_on(world, PLAY_NOW, posted) == list(rsvp_reactions.RSVP_EMOJI)
     session = await world.db.run(lambda c: sessions.get_by_message(c, posted))
     assert session is not None
     assert session.proposer_id == PROPOSER and session.card_id == world.card_id
@@ -345,7 +345,7 @@ async def test_a_check_on_a_card_with_its_own_play_now_channel_posts_there(build
     world = await build(own_channel=True)
     confirm = await confirm_slot(world, 1)
 
-    await world.flow.on_dm_reaction(dm_reaction(PROPOSER, dm_channel_of(world), confirm, rsvp.GOING_EMOJI))
+    await world.flow.on_dm_reaction(dm_reaction(PROPOSER, dm_channel_of(world), confirm, rsvp_reactions.GOING_EMOJI))
 
     assert requests(world, "POST", PLAY_NOW_POSTS) == []
     assert len(requests(world, "POST", OWN_POSTS)) == 1
@@ -423,10 +423,10 @@ async def test_a_check_on_an_old_confirmation_does_nothing_once_a_newer_one_repl
     second = await confirm_slot(world, 2)
     channel = dm_channel_of(world)
 
-    await world.flow.on_dm_reaction(dm_reaction(PROPOSER, channel, first, rsvp.GOING_EMOJI))
+    await world.flow.on_dm_reaction(dm_reaction(PROPOSER, channel, first, rsvp_reactions.GOING_EMOJI))
     assert requests(world, "POST", PLAY_NOW_POSTS) == []
 
-    await world.flow.on_dm_reaction(dm_reaction(PROPOSER, channel, second, rsvp.GOING_EMOJI))
+    await world.flow.on_dm_reaction(dm_reaction(PROPOSER, channel, second, rsvp_reactions.GOING_EMOJI))
     assert len(requests(world, "POST", PLAY_NOW_POSTS)) == 1
 
 
@@ -468,7 +468,7 @@ async def test_a_check_on_an_older_confirmation_waits_for_a_typed_reply_that_is_
     reply = asyncio.create_task(world.flow.on_reply(typed(PROPOSER, channel, "tomorrow 19:30")))
     await wait_until(lambda: route in world.state.gated, waiting_for="the reply to reach its confirmation DM")
 
-    check = asyncio.create_task(world.flow.on_dm_reaction(dm_reaction(PROPOSER, channel, older, rsvp.GOING_EMOJI)))
+    check = asyncio.create_task(world.flow.on_dm_reaction(dm_reaction(PROPOSER, channel, older, rsvp_reactions.GOING_EMOJI)))
     gate.set()
     await asyncio.gather(reply, check)
 
@@ -495,7 +495,7 @@ async def test_a_check_after_the_timeout_does_nothing_even_before_the_expiry_swe
     confirm = await confirm_slot(world, 1)
 
     world.clock.now = NOW + FLOW_TIMEOUT_SECONDS
-    await world.flow.on_dm_reaction(dm_reaction(PROPOSER, dm_channel_of(world), confirm, rsvp.GOING_EMOJI))
+    await world.flow.on_dm_reaction(dm_reaction(PROPOSER, dm_channel_of(world), confirm, rsvp_reactions.GOING_EMOJI))
 
     assert requests(world, "POST", PLAY_NOW_POSTS) == []
 
@@ -660,7 +660,7 @@ async def test_a_card_that_fills_before_the_check_refuses_at_the_check_and_posts
     confirm = await confirm_slot(world, 1)
     await add_sessions(world, 10, proposer=lambda n: str(7000 + n))
 
-    await world.flow.on_dm_reaction(dm_reaction(PROPOSER, dm_channel_of(world), confirm, rsvp.GOING_EMOJI))
+    await world.flow.on_dm_reaction(dm_reaction(PROPOSER, dm_channel_of(world), confirm, rsvp_reactions.GOING_EMOJI))
 
     assert dm_texts(world)[-1] == text.SESSION_CAP["card"].format(card="Minecraft")
     assert requests(world, "POST", PLAY_NOW_POSTS) == []
@@ -673,7 +673,7 @@ async def test_a_failed_session_post_tells_the_proposer_and_stores_nothing(build
     confirm = await confirm_slot(world, 1)
     world.state.overrides[f"POST {PLAY_NOW_POSTS}"] = Override(status=500, body=SERVER_ERROR)
 
-    await world.flow.on_dm_reaction(dm_reaction(PROPOSER, dm_channel_of(world), confirm, rsvp.GOING_EMOJI))
+    await world.flow.on_dm_reaction(dm_reaction(PROPOSER, dm_channel_of(world), confirm, rsvp_reactions.GOING_EMOJI))
 
     assert dm_texts(world)[-1] == text.SESSION_POST_FAILED
     assert await world.db.run(lambda c: sessions.upcoming_for_card(c, world.card_id)) == []
@@ -688,7 +688,7 @@ async def test_a_failed_store_deletes_the_posted_message_and_tells_the_proposer(
         raise RuntimeError("SENTINEL")
 
     monkeypatch.setattr(sessions, "add", refuse)
-    await world.flow.on_dm_reaction(dm_reaction(PROPOSER, dm_channel_of(world), confirm, rsvp.GOING_EMOJI))
+    await world.flow.on_dm_reaction(dm_reaction(PROPOSER, dm_channel_of(world), confirm, rsvp_reactions.GOING_EMOJI))
 
     [posted] = posted_ids(world)
     assert requests(world, "DELETE", f"{PLAY_NOW_POSTS}/{posted}")
@@ -782,7 +782,7 @@ async def test_the_flow_logs_never_carry_a_user_id_or_the_typed_text(build: Any,
     await world.flow.on_reply(typed(PROPOSER, dm_channel_of(world), "sat 2pm"))
     await world.flow.on_reply(typed(PROPOSER, dm_channel_of(world), "tomorrow 19:30"))
     confirm = dm_ids(world, "to post it")[-1]
-    await world.flow.on_dm_reaction(dm_reaction(PROPOSER, dm_channel_of(world), confirm, rsvp.GOING_EMOJI))
+    await world.flow.on_dm_reaction(dm_reaction(PROPOSER, dm_channel_of(world), confirm, rsvp_reactions.GOING_EMOJI))
 
     records = panel_records(caplog)
     assert records, "the flow should have logged"
@@ -828,7 +828,7 @@ async def test_two_overlapping_checks_post_once_and_leave_no_lock_entry(build: A
     world = await build()
     confirm = await confirm_slot(world, 1)
     channel = dm_channel_of(world)
-    check = dm_reaction(PROPOSER, channel, confirm, rsvp.GOING_EMOJI)
+    check = dm_reaction(PROPOSER, channel, confirm, rsvp_reactions.GOING_EMOJI)
     reached, gate = asyncio.Event(), asyncio.Event()
     read_card = world.flow._read_card
 
@@ -994,7 +994,7 @@ async def test_a_local_copy_check_posts_the_session_in_its_own_channel_and_store
     sub_id = await add_scope(world)
     confirm = await far_confirm(world, sub_id)
 
-    await world.flow.on_dm_reaction(dm_reaction(PROPOSER, dm_channel_of(world), confirm, rsvp.GOING_EMOJI))
+    await world.flow.on_dm_reaction(dm_reaction(PROPOSER, dm_channel_of(world), confirm, rsvp_reactions.GOING_EMOJI))
 
     [posted] = [mid for (cid, mid) in world.state.messages if cid == FAR_LOCAL]
     assert len(requests(world, "POST", FAR_LOCAL_POSTS)) == 1
@@ -1009,7 +1009,7 @@ async def test_a_local_copy_without_a_local_channel_posts_in_the_copy_itself(bui
     sub_id = await add_scope(world, local_channel=None)
     confirm = await far_confirm(world, sub_id)
 
-    await world.flow.on_dm_reaction(dm_reaction(PROPOSER, dm_channel_of(world), confirm, rsvp.GOING_EMOJI))
+    await world.flow.on_dm_reaction(dm_reaction(PROPOSER, dm_channel_of(world), confirm, rsvp_reactions.GOING_EMOJI))
 
     assert len(requests(world, "POST", FAR_POSTS)) == 1
     assert requests(world, "POST", FAR_LOCAL_POSTS) == []
@@ -1048,7 +1048,7 @@ async def test_a_local_copy_whose_scope_turns_redirect_before_the_check_posts_no
     confirm = await far_confirm(world, sub_id)
     await world.db.run(lambda c: c.execute("UPDATE card_subscription SET mode = 'redirect' WHERE id = ?", (sub_id,)))
 
-    await world.flow.on_dm_reaction(dm_reaction(PROPOSER, dm_channel_of(world), confirm, rsvp.GOING_EMOJI))
+    await world.flow.on_dm_reaction(dm_reaction(PROPOSER, dm_channel_of(world), confirm, rsvp_reactions.GOING_EMOJI))
 
     assert dm_texts(world)[-1] == text.SESSION_SCOPE_GONE
     assert requests(world, "POST", FAR_LOCAL_POSTS) == []

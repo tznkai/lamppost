@@ -30,7 +30,7 @@ from lamppost.store.db import Database
 from lamppost_fluxer.poller import Poller
 from lamppost_fluxer.polls import Poll, PollOption, PollView, Vote
 from lamppost.domain.resolver import CardStatus, StatusKind
-from lamppost_fluxer.rsvp import Counts
+from lamppost.domain.rsvp import Counts
 from lamppost_fluxer.sessions import Session
 from lamppost_sources.base import PlayerCounts
 from lamppost_sources.registry import Sources

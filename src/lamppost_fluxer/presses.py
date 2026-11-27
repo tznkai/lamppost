@@ -22,17 +22,8 @@ from typing import Literal, Protocol
 
 from fluxer_client import events
 from fluxer_client.rest import FluxerHTTPError, FluxerREST
-from lamppost_fluxer import (
-    bindings,
-    interaction_settings,
-    mirrors,
-    notify,
-    play_now,
-    polls,
-    rsvp,
-    sessions,
-    text,
-)
+from lamppost_fluxer import bindings, interaction_settings, mirrors, notify, play_now, polls, sessions, text, rsvp_reactions
+from lamppost.domain import rsvp
 from lamppost.domain import cards
 from lamppost.domain.subscriptions import Subscription
 from lamppost_fluxer.config import Config
@@ -209,7 +200,7 @@ class Presses:
         if event.guild_id is None or event.user_id == self._identity.user_id or event.user_is_bot:
             return
         # 1b. RSVP reactions on a session message are state, not presses: no kill switch, no rate limit, no removal.
-        choice = rsvp.choice_for(event.emoji.name) if event.emoji.id is None else None
+        choice = rsvp_reactions.choice_for(event.emoji.name) if event.emoji.id is None else None
         if choice is not None:
             found = await self._db.run(lambda c: _find_session(c, event.channel_id, event.message_id))
             if found is not None:
