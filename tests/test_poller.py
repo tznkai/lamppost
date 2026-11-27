@@ -40,6 +40,7 @@ from lamppost_fluxer import (
 )
 from lamppost.domain import cards, subscriptions
 from lamppost_fluxer.bot import Bot
+from lamppost_fluxer.chat import FluxerChat
 from lamppost_fluxer.card_commands import CardContext
 from lamppost.domain.locks import CardLocks
 from lamppost_fluxer.config import Config
@@ -1482,6 +1483,31 @@ async def test_a_copy_whose_channel_is_gone_is_paused_and_its_admins_told_once(w
     assert sub.paused is True and sub.message_id is None
     alert = text.SUBSCRIPTION_CHANNEL_GONE_ALERT.format(slug="alpha", channel_id=SUB)
     assert [r.payload["content"] for r in admin_dms(world.fluxer)] == [alert, alert]
+
+
+async def test_a_failed_notice_read_for_one_admin_still_alerts_the_others(world: World, poller: Poller, db: Database,
+                                                                          monkeypatch: pytest.MonkeyPatch):
+    card_id = await seed(db, "alpha")
+    await subscribe(db, card_id, SUB)
+    world.fluxer.overrides[f"POST {SUB_MESSAGES}"] = Override(403, b'{"code": "X", "message": "no"}')
+    real_notice_text = FluxerChat._notice_text
+    reads: list[Any] = []
+
+    async def fail_the_first_read(self: FluxerChat, notice: Any) -> Any:
+        reads.append(notice)
+        if len(reads) == 1:          # the first admin's notice, read after the pause has committed
+            raise RuntimeError("simulated read failure")
+        return await real_notice_text(self, notice)
+
+    monkeypatch.setattr(FluxerChat, "_notice_text", fail_the_first_read)
+    await poller.tick()
+
+    sub = await subscription(db, card_id, SUB)
+    assert sub.paused is True
+    assert len(reads) == 2                       # one read per admin, the second still ran
+    alert = text.SUBSCRIPTION_PAUSED_ALERT.format(slug="alpha", channel_id=SUB)
+    assert [r.payload["content"] for r in admin_dms(world.fluxer)] == [alert]
+    assert len(posts(world.fluxer)) == 1          # the card's own message is still posted
 
 
 async def test_a_forbidden_edit_pauses_the_copy_and_keeps_its_message_and_hash(

@@ -138,12 +138,14 @@ class FluxerChat:
         raise NotImplementedError("retire is not used by the server tick yet")
 
     async def notify(self, actor: ActorRef, notice: Notice) -> Delivery:
-        """One DM to exactly this actor, with the wording for the notice's reason."""
-        found = await self._notice_text(notice)
-        if found is None:
-            return Delivery.UNDELIVERABLE
-        content, failed_event = found
+        """One DM to exactly this actor, with the wording for the notice's reason. The text is read inside the guard too:
+        a failed read for one notice must not stop the notices to the other admins that the caller still has to send."""
+        failed_event = "notice_failed"
         try:
+            found = await self._notice_text(notice)
+            if found is None:
+                return Delivery.UNDELIVERABLE
+            content, failed_event = found
             dm = await self._rest.open_dm(actor.id)
             await self._rest.send_message(dm, content=content, allowed_mentions={"parse": []})
         except asyncio.CancelledError:
