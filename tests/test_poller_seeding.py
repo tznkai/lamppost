@@ -432,40 +432,36 @@ async def test_reconcile_of_a_copy_in_another_community_adds_all_three_when_miss
     assert reacted(world.state, OTHER_COPY, message_id) == {WAKE_EMOJI, FOLLOW_EMOJI, PLAY_NOW_EMOJI}
 
 
-# A cancelled publish drops the seed jobs it queued, so a later publish on the same Poller seeds nothing stale ---------
+# A cancelled publish leaves its seed jobs queued; the next publish of that card runs them -------------------------
 
 
-async def test_a_cancelled_publish_drops_its_seed_jobs_and_a_later_publish_seeds_nothing_stale(
+async def test_a_cancelled_tick_seeds_nothing_and_the_next_tick_seeds_the_card_it_cancelled(
         world: World, db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
     card_id = await live_card(db, "mc")
     poller = make_poller(world, Clock())
-    card = await db.run(lambda c: fluxer_seed.view_card(c, cards.get_by_id(c, card_id)))
-    assert card is not None
-    evaluated = await poller._evaluate(card)
-    assert evaluated.embed is not None
-
     real_update = FluxerChat.update
 
     async def cancel(self: FluxerChat, surface: SurfaceRef, view: Any) -> ShowOutcome:
-        # The card's own post goes ahead and queues its seeds; the cancel comes right after it, in the publish.
+        # The card's own post goes ahead and queues its seeds; the cancel comes right after it, in the tick.
         outcome = await real_update(self, surface, view)
         if surface.kind == "server":
             raise asyncio.CancelledError()
         return outcome
 
-    assert evaluated.far_embed is not None
     monkeypatch.setattr(FluxerChat, "update", cancel)
     with pytest.raises(asyncio.CancelledError):
-        await poller._publish(card_id, evaluated)
+        await poller.tick()
 
-    # `_post` ran and queued the card's seed job before the cancel, so the cancel branch must drop it.
-    assert card_id not in poller._to_seed
+    # The message was posted before the cancel, but its seeds only run from after_publish, which a cancelled publish
+    # never reaches, so none ran.
     assert puts(world.state, GAMES, await card_message(db, card_id)) == []
 
     monkeypatch.undo()
-    await poller._publish(card_id, evaluated)
+    await poller.tick()
 
-    assert puts(world.state, GAMES, await card_message(db, card_id)) == []
+    # The next publish of the card flushes the seeds the cancelled one left queued: the card gets its full set, once.
+    assert puts(world.state, GAMES, await card_message(db, card_id)) == [
+        WAKE_EMOJI, FOLLOW_EMOJI, PLAY_NOW_EMOJI, SESSION_EMOJI, POLL_EMOJI]
 
 
 # Subscription scopes: a local copy wants its own bell and hand ---------------------------------------------------

@@ -54,6 +54,7 @@ from lamppost_fluxer.poll_close import PollCloser
 from lamppost_fluxer.poll_jobs import PollJobs
 from lamppost_fluxer.poll_post import PollPost
 from lamppost.jobs import loop as loop_module
+from lamppost.jobs.server_tick import ServerTick
 from lamppost_fluxer.poller import _DELETED_CAP, Poller
 from lamppost_fluxer.presses import WAKE_EMOJI, Presses
 from lamppost.domain.resolver import StatusKind
@@ -2560,20 +2561,27 @@ async def test_an_unchanged_local_copy_makes_no_patch_on_the_next_tick(world: Wo
 
 
 async def test_a_copy_switched_to_local_after_evaluation_gets_the_shared_payload_then_its_own(
-        world: World, poller: Poller, db: Database):
+        world: World, poller: Poller, db: Database, monkeypatch: pytest.MonkeyPatch):
     world.clock.now = 1000
     card_id = await seed(db, "alpha", title="Alpha")
     await add_session_with_next_line(db, card_id)
     await subscribe_in(db, card_id, LOCAL_COPY, FAR_GUILD)
-    card = await load(db, card_id)
-    result = await poller._evaluate(card)
-    assert result.scope_embeds == {}                # the copy was still a redirect copy at evaluation
+    real_evaluate = ServerTick.evaluate
 
-    await db.run(lambda c: set_local(c, card_id, LOCAL_COPY))
-    await poller._publish(card_id, result)
+    async def switch_after_evaluating(self: ServerTick, card: Any, requested: Any) -> Any:
+        # The tick evaluates the copy while it is still a redirect copy; the switch to local lands before its publish.
+        evaluation = await real_evaluate(self, card, requested)
+        await db.run(lambda c: set_local(c, card_id, LOCAL_COPY))
+        return evaluation
 
+    monkeypatch.setattr(ServerTick, "evaluate", switch_after_evaluating)
+    await poller.tick()
+    monkeypatch.undo()
+
+    # The first publish sends the copy the card's shared rendering, with no link to the local copy's own session.
     [shared] = copy_posts(world.fluxer, LOCAL_COPY)
-    assert shared.payload == render.card_message(result.far_embed)
+    shared_value = next_session_value(shared.payload["embeds"][0])
+    assert shared_value is not None and NEXT_LINK not in shared_value
     await poller.tick()
     [own] = copy_patches(world.fluxer, LOCAL_COPY)
     assert next_session_value(own.payload["embeds"][0]) is None
