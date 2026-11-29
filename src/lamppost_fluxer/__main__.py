@@ -45,6 +45,7 @@ from lamppost_fluxer.seeding import Seeder
 from lamppost_fluxer.session_commands import SessionCommands
 from lamppost_fluxer.session_flow import SessionFlow
 from lamppost_fluxer.session_jobs import SessionJobs
+from lamppost_fluxer.session_chat import SessionChat
 from lamppost_fluxer.session_post import SessionPost
 from lamppost_sources.registry import build_sources
 from lamppost_fluxer.wake import WakeRequests
@@ -111,12 +112,16 @@ async def run(config: Config, db: Database) -> None:
                                        mirrors=mirror_post)
             card_ctx.mirror_backfill = MirrorBackfill(db=db, config=config, session_post=session_post,
                                                       mirror_post=mirror_post)
+            # The session use cases show through the poller's chat, which hands the session surfaces to `SessionChat`.
+            poller.set_session_chat(SessionChat(db=db, rest=rest, config=config, session_post=session_post,
+                                                backoff=backoff))
             # One limiter for every non-admin DM path: commands, replies and the calendar's DM reactions share its budget.
             limiter = NonAdminLimiter(config)
             # The calendar flow needs the poller's kick, so it is built after the poller and before its users.
             session_flow = SessionFlow(db=db, rest=rest, config=config, locks=card_ctx.locks,
                                        session_post=session_post, games_guild=games_guild, pacer=pacer,
-                                       identity=identity, backoff=backoff, limiter=limiter, kick=poller.kick)
+                                       identity=identity, backoff=backoff, limiter=limiter, kick=poller.kick,
+                                       chat=poller.chat)
             # The poll posts (the one object that owns the poll messages' debounced edits) and the poll flow, which the
             # 🗳️ press and the DM replies share. Its ballots and edits go through the same poll post at shutdown.
             poll_post = PollPost(db=db, rest=rest, config=config, pacer=pacer, identity=identity, backoff=backoff,
@@ -142,14 +147,14 @@ async def run(config: Config, db: Database) -> None:
             poll_jobs = PollJobs(db=db, rest=rest, config=config, closer=poll_closer, backoff=backoff, kick=poller.kick)
             poller.set_poll_jobs(poll_jobs)
             session_commands = SessionCommands(db=db, rest=rest, config=config, locks=card_ctx.locks,
-                                               session_post=session_post, kick=poller.kick)
+                                               session_post=session_post, kick=poller.kick, chat=poller.chat)
             session_post.set_on_gone(session_commands.on_message_gone)   # a deleted session message cancels it
             card_ctx.session_commands = session_commands   # `!card archive` cancels the card's upcoming sessions
             interactions = Interactions(db=db, rest=rest, config=config, locks=card_ctx.locks,
                                         games_guild=games_guild, seeder=seeder, pacer=pacer, identity=identity,
                                         roles=roles, kick=poller.kick, wake=wake, status_of=poller.status_of,
                                         session_post=session_post, backoff=backoff, session_flow=session_flow,
-                                        poll_flow=poll_flow)
+                                        poll_flow=poll_flow, chat=poller.chat)
             card_ctx.play_now_ender = interactions   # ending a subscription's scope ends its play-now posts
             poller.set_interactions(interactions)   # each tick ends the play-now messages that are due
             presses = Presses(db=db, rest=rest, config=config, handler=interactions, games_guild=games_guild,

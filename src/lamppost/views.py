@@ -9,11 +9,16 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import TypeAlias
+from typing import TYPE_CHECKING, TypeAlias
 
 from lamppost.domain.cards import Card
 from lamppost.domain.resolver import CardStatus
-from lamppost.ports import PowerAction
+from lamppost.ports import ActorRef, PowerAction
+
+if TYPE_CHECKING:
+    # Imported for the annotations only: domain.sessions imports this module, so a runtime import would be circular.
+    from lamppost.domain.rsvp import Counts
+    from lamppost.domain.sessions import Session
 
 
 @dataclass(frozen=True)
@@ -48,4 +53,18 @@ class Board:
     as_of: int
 
 
-View: TypeAlias = ServerCard | Board
+@dataclass(frozen=True)
+class SessionView:
+    """What a session message shows. `going`, `waiting` and `maybe` are in display order. `scrubbed` drops the location;
+    `provisional` marks a session not yet shown, so its message has no footer."""
+    session: Session
+    card: Card
+    counts: Counts
+    going: tuple[ActorRef, ...]
+    waiting: tuple[ActorRef, ...]
+    maybe: tuple[ActorRef, ...]
+    scrubbed: bool = False
+    provisional: bool = False
+
+
+View: TypeAlias = ServerCard | Board | SessionView

@@ -36,7 +36,11 @@ from lamppost_fluxer.mirror_post import MirrorPost
 from lamppost_fluxer.pacer import ChannelPacer
 from lamppost_fluxer.presses import PLAY_NOW_EMOJI, WAKE_EMOJI, Action, Press, Surface
 from lamppost.domain.resolver import CardStatus, StatusKind
+from lamppost.ports import ActorRef
+from lamppost.usecases import sessions as uc
+from lamppost.usecases.sessions import Deps, Holder, SessionSurfaces, Tickets
 from lamppost_fluxer.seeding import Seeder
+from lamppost_fluxer.session_chat import SessionChat, make_deps
 from lamppost_fluxer.wake import WakeRequests
 
 if TYPE_CHECKING:   # type-only imports: they would otherwise be circular
@@ -100,7 +104,7 @@ class Interactions:
                  status_of: Callable[[int], CardStatus | None] = lambda _id: None,
                  session_post: SessionPost | None = None, backoff: DmBackoff | None = None,
                  session_flow: SessionFlow | None = None, poll_flow: PollFlow | None = None,
-                 mirror_post: MirrorPost | None = None) -> None:
+                 mirror_post: MirrorPost | None = None, chat: SessionSurfaces | None = None) -> None:
         self._db = db
         self._wake = wake
         # The both-copy mirrors of play-now calls. MirrorPost holds no state, so one is made when none is passed.
@@ -125,8 +129,13 @@ class Interactions:
         self._recount_tickets = itertools.count(1)           # one ticket per Me Too recount, taken before its reactor reads
         self._recount_applied: dict[str, int] = {}           # play-now message id -> ticket of the newest recount shown
         self._session_post = session_post
-        self._session_tickets = itertools.count(1)           # one ticket per committed RSVP change
-        self._session_latest: dict[int, int] = {}            # session id -> ticket of its newest committed RSVP change
+        self._tickets = Tickets()   # one ticket per committed RSVP change; the newest one's edit is the one that shows
+        self._session_deps: Deps | None = None
+        if session_post is not None:
+            session_chat = chat if chat is not None else SessionChat(db=db, rest=rest, config=config,
+                                                                     session_post=session_post, backoff=backoff)
+            self._session_deps = make_deps(db=db, locks=locks, chat=session_chat, config=config, clock=clock,
+                                           tickets=self._tickets)
 
     async def handle(self, press: Press) -> None:
         match press.action:
@@ -654,7 +663,7 @@ class Interactions:
         still holds the emoji on another message of the session, the removal is ignored and their origin moves to the
         holder. A failed recheck keeps the RSVP. RSVPs bypass the kill switch and the rate limits, and never kick the
         poller: the card's count updates on its next scheduled tick. `user_id` is stored and never logged."""
-        if self._session_post is None:
+        if self._session_deps is None:
             return
         found = await self._db.run(lambda c: sessions.get(c, session_id))
         if found is None:
@@ -662,35 +671,10 @@ class Interactions:
         holds = None if added else await self._remove_recheck(found, user_id, choice, message_id)
         if not added and holds is None:
             return                                            # the recheck could not read: keep the RSVP
-        now = int(self._clock())
-
-        def tx(c: Any) -> tuple[Session, Card, rsvp.Outcome] | None:
-            s = sessions.get(c, session_id)
-            if s is None or s.state != "upcoming":
-                return None                                   # AC4.10: frozen once ended or cancelled
-            card = cards.get_by_id(c, s.card_id)
-            if card is None:
-                return None                                   # checked before any write, so no half-change commits
-            if holds is not None and holds.elsewhere:
-                sessions.set_presence_via(c, session_id, user_id, holds.origin)   # an ignored remove: no count change
-                return None
-            changed = (sessions.add_presence(c, s, user_id, choice, now, via_sub_id=via_sub_id) if added
-                       else sessions.remove_presence(c, session_id, user_id, choice))
-            if not changed:
-                return None
-            return s, card, sessions.recompute(c, s, sessions.effective_seats(s, card), now)
-
-        async with self._locks.get(found.card_id):
-            result = await self._db.run(tx)
-            if result is None:
-                return
-            ticket = next(self._session_tickets)
-            self._session_latest[session_id] = ticket
-        session, card, outcome = result
-        log_event(log, "rsvp_changed", session_id=session_id, card_id=session.card_id, action=choice,
-                  outcome="added" if added else "removed", count=len(outcome.promoted))
-        await self._edit_session_coalesced(session, ticket)
-        await self._session_post.dm_promoted(session, card, outcome.promoted)
+        # A removal that another message still holds is ignored, and only the origin moves (set_rsvp's holder).
+        holder = Holder(holds.origin) if holds is not None and holds.elsewhere else None
+        await uc.set_rsvp(self._session_deps, actor=ActorRef("fluxer", user_id), session_id=session_id, choice=choice,
+                          present=added, via_sub_id=via_sub_id, holder=holder)
 
     async def _remove_recheck(self, session: Session, user_id: str, choice: rsvp.Choice,
                               message_id: str | None) -> _Holds | None:
@@ -726,7 +710,7 @@ class Interactions:
         this one and covers it. The ticket check only skips redundant edits. `edit_session` re-reads the session, its card
         and the counts under the edit lock, so the last PATCH always shows the newest state, a cancel included. It edits
         only the session's stored channel (AC10.3)."""
-        if self._session_post is None or self._session_latest.get(session.id) != ticket:
+        if self._session_post is None or not self._tickets.is_latest(session.id, ticket):
             return
         try:
             await self._session_post.edit_session(session.id)
@@ -786,8 +770,7 @@ class Interactions:
             session, card, outcome = result
             ticket = 0   # the real tickets start at 1, so 0 never matches a newer change
             if outcome is not None:
-                ticket = next(self._session_tickets)
-                self._session_latest[session.id] = ticket
+                ticket = self._tickets.stamp(session.id)
         log_event(log, "session_reconciled", session_id=session.id, card_id=session.card_id,
                   outcome="changed" if outcome is not None else "unchanged")
         if outcome is None:

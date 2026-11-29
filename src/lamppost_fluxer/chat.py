@@ -10,7 +10,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections import OrderedDict
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -22,12 +22,13 @@ from lamppost.domain import cards, subscriptions
 from lamppost.logs import log_event
 from lamppost.ports import ActorRef, Delivery, Notice, PlaceRef, RoleRef, ShowOutcome, SurfaceRef
 from lamppost.store.db import Database
-from lamppost.views import Board, ServerCard
+from lamppost.views import Board, ServerCard, SessionView
 from lamppost_fluxer import bindings, render, text
 from lamppost_fluxer.card_commands import TEXT_CHANNEL_TYPE, VOICE_CHANNEL_TYPE, channel_name
 from lamppost_fluxer.config import Config
 from lamppost_fluxer.games import GamesGuild
 from lamppost_fluxer.seeding import Seeder, follow_for, has_play_now_target, has_session_channel, wanted_emoji
+from lamppost_fluxer.session_chat import SessionChat
 from lamppost_fluxer.status_text import next_action_text
 
 # The chat side logs under the poller's logger, so a level set for the poller covers the sends and DMs made for it.
@@ -80,6 +81,7 @@ class FluxerChat:
         self._board_channel: str | None = None     # the stored board's channel, once read: a moved GAMES_CHANNEL_ID never moves it
         self._last_repost = float("-inf")
         self._may_post_board = True                # False when this tick's stored-board read failed: no new board this tick
+        self._sessions: SessionChat | None = None  # the session surfaces and notices; set before the loop starts
 
     @property
     def due(self) -> float | None:
@@ -89,6 +91,10 @@ class FluxerChat:
     @property
     def deleted(self) -> OrderedDict[tuple[str, str], None]:
         return self._deleted
+
+    def set_sessions(self, sessions: SessionChat) -> None:
+        """Hands the session surfaces and notices to this adapter. Called once, before the loop starts."""
+        self._sessions = sessions
 
     async def before_tick(self, servers: Sequence[cards.Card]) -> None:
         """Reads the stored board first, so the tick knows whether it may post a new board, then re-reads the name of each
@@ -121,6 +127,8 @@ class FluxerChat:
             await self.seed_surface(fresh, channel_id, message_id, kind, guild_id)
 
     async def update(self, surface: SurfaceRef, view: Any) -> ShowOutcome:
+        if surface.kind == "session" or isinstance(view, SessionView):
+            return await self._session_surface(lambda s: s.update(surface, view))
         if isinstance(view, Board):
             return await self._update_board(surface, view)
         if not isinstance(view, ServerCard):
@@ -132,14 +140,28 @@ class FluxerChat:
         return ShowOutcome.FAILED
 
     async def show(self, surface: SurfaceRef, view: Any) -> ShowOutcome:
+        if surface.kind == "session" or isinstance(view, SessionView):
+            return await self._session_surface(lambda s: s.show(surface, view))
         raise NotImplementedError("show is not used by the server tick yet")
 
     async def retire(self, surface: SurfaceRef) -> ShowOutcome:
+        if surface.kind == "session":
+            return await self._session_surface(lambda s: s.retire(surface))
         raise NotImplementedError("retire is not used by the server tick yet")
+
+    async def _session_surface(self, call: Callable[[SessionChat], Awaitable[ShowOutcome]]) -> ShowOutcome:
+        """A session surface goes to `SessionChat`. Without one wired, nothing is shown."""
+        if self._sessions is None:
+            return ShowOutcome.FAILED
+        return await call(self._sessions)
 
     async def notify(self, actor: ActorRef, notice: Notice) -> Delivery:
         """One DM to exactly this actor, with the wording for the notice's reason. The text is read inside the guard too:
         a failed read for one notice must not stop the notices to the other admins that the caller still has to send."""
+        if notice.reason.startswith("session_"):
+            if self._sessions is None:
+                return Delivery.UNDELIVERABLE
+            return await self._sessions.notify(actor, notice)
         failed_event = "notice_failed"
         try:
             found = await self._notice_text(notice)

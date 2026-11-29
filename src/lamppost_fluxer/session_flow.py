@@ -24,7 +24,9 @@ from fluxer_client.ids import is_snowflake
 from fluxer_client.rest import FluxerREST
 from lamppost_fluxer import bindings, notify, render, scope, text, rsvp_reactions
 from lamppost.domain import sessions
-from lamppost.domain import rsvp, session_time
+from lamppost.domain import session_time
+from lamppost.ports import ActorRef, Refused
+from lamppost.usecases.sessions import SessionSurfaces, Tickets, propose_session
 from lamppost.domain import cards
 from lamppost.domain.locks import CardLocks
 from lamppost.domain.cards import Card
@@ -36,7 +38,10 @@ from lamppost_fluxer.games import BotIdentity, GamesGuild
 from lamppost.logs import log_event
 from lamppost_fluxer.pacer import ChannelPacer
 from lamppost_fluxer.presses import Press
+from lamppost_fluxer.session_chat import SessionChat, make_deps
 from lamppost_fluxer.session_post import SessionPost
+
+NAME = "fluxer"
 
 log = logging.getLogger(__name__)
 
@@ -80,7 +85,7 @@ class SessionFlow:
     def __init__(self, *, db: Database, rest: FluxerREST, config: Config, locks: CardLocks,
                  session_post: SessionPost, games_guild: GamesGuild, pacer: ChannelPacer, identity: BotIdentity,
                  backoff: DmBackoff, limiter: NonAdminLimiter, clock: Callable[[], float] = time.time,
-                 kick: Callable[[], None] = lambda: None) -> None:
+                 kick: Callable[[], None] = lambda: None, chat: SessionSurfaces | None = None) -> None:
         self._db = db
         self._rest = rest
         self._config = config
@@ -95,6 +100,9 @@ class SessionFlow:
         self._kick = kick
         self._drafts: dict[str, Draft] = {}
         self._user_locks: dict[str, _UserLock] = {}
+        chat = chat if chat is not None else SessionChat(db=db, rest=rest, config=config, session_post=session_post,
+                                                         backoff=backoff)
+        self._deps = make_deps(db=db, locks=locks, chat=chat, config=config, clock=clock, tickets=Tickets())
 
     # Draft state -----------------------------------------------------------------------------------------
 
@@ -313,10 +321,9 @@ class SessionFlow:
     async def publish(self, card_id: int, proposer_id: str, slot: int, *, maybe: Sequence[str] = (),
                       notify_proposer: bool = True, scope_sub_id: int | None = None) -> Published:
         """Posts and stores a session at `slot` for `card_id`, with the proposer going and each `maybe` voter an implicit
-        maybe in the same transaction as the insert. The caller must not hold the card's lock: the target is read before
-        it (it may call REST), the send and the store run under it, and the seeds, the edit, the proposer's DM (only when
-        `notify_proposer`) and the poller kick run after it. Every post goes through SessionPost. A failure returns the
-        reply to send, and nothing is left behind."""
+        maybe. The caller must not hold the card's lock: the target is read before it (it may call REST). The core use
+        case stores the row, then shows it, under the lock, and a refusal comes back as the reply to send. The seeds, the
+        edit, the mirrors, the proposer's DM (only when `notify_proposer`) and the poller kick run after the lock."""
         card = await self._read_card(card_id)
         if card is None or card.state != "live":
             return Published(reply=text.SESSION_POST_FAILED)
@@ -328,66 +335,16 @@ class SessionFlow:
         if target is None:
             return Published(reply=text.SESSION_NO_CHANNEL)
         channel_id, guild_id = target
-        now = self._clock()
-        async with self._locks.get(card_id):
-            fresh = await self._read_card(card_id)
-            if fresh is None or fresh.state != "live":
-                return Published(reply=text.SESSION_POST_FAILED)
-            fresh_scope = await self._db.run(lambda c: scope.scope_of(c, fresh, scope_sub_id))
-            if fresh_scope is None:
-                return Published(reply=text.SESSION_SCOPE_GONE)
-            if scope.scope_target(fresh, self._config, fresh_scope) != channel_id:
-                return Published(reply=text.SESSION_POST_FAILED)   # the card changed since the target was read
-            try:
-                await self._db.run(lambda c: sessions.check_caps(c, card_id, proposer_id, scope_sub_id=scope_sub_id))
-            except sessions.SessionCapReached as exc:
-                return Published(reply=text.SESSION_CAP[exc.kind].format(card=render.escape(fresh.title)),
-                                 cap=exc.kind)
-            length = self._config.session_length_seconds
-            provisional = sessions.provisional(card_id=card_id, guild_id=guild_id, channel_id=channel_id,
-                                               starts_at=slot, ends_at=slot + length, proposer_id=proposer_id,
-                                               now=int(now))
-            voters = len(set(maybe) - {proposer_id})
-            payload = render.session_message(
-                fresh, provisional, rsvp.Counts(going=1, maybe=voters, waiting=0),
-                effective_location=sessions.effective_location(provisional, fresh),
-                effective_seats=sessions.effective_seats(provisional, fresh),
-                instance_url=self._config.instance_url, provisional=True)
-            # Store first, then show: a stored row with no binding is never shown, and a failed show removes it.
-            try:
-                session_id = await self._db.run(lambda c: sessions.add(
-                    c, card_id=card_id, guild_id=guild_id, channel_id=channel_id,
-                    starts_at=slot, ends_at=slot + length, proposer_id=proposer_id, now=int(now), maybe=maybe,
-                    scope_sub_id=scope_sub_id))
-            except Exception as exc:  # noqa: BLE001 - nothing is stored and nothing is posted
-                log_event(log, "session_store_failed", level=logging.WARNING, card_id=card_id,
-                          reason=type(exc).__name__)
-                if isinstance(exc, sessions.SessionCapReached):
-                    return Published(reply=text.SESSION_CAP[exc.kind].format(card=render.escape(fresh.title)),
-                                     cap=exc.kind)
-                return Published(reply=text.SESSION_POST_FAILED)
-            try:
-                sent = await self._session_post.send_session(channel_id, payload)
-            except Exception as exc:  # noqa: BLE001 - a failed post is told to the proposer; the cause is logged by type
-                await self._db.run(lambda c: sessions.delete(c, session_id))
-                log_event(log, "session_post_failed", level=logging.WARNING, card_id=card_id,
-                          reason=type(exc).__name__)
-                return Published(reply=text.SESSION_POST_FAILED)
-            message_id = sent.get("id") if isinstance(sent, dict) else None
-            if not is_snowflake(message_id):
-                await self._db.run(lambda c: sessions.delete(c, session_id))
-                log_event(log, "session_post_failed", level=logging.WARNING, card_id=card_id,
-                          reason="bad_message_id")
-                return Published(reply=text.SESSION_POST_FAILED)
-            try:
-                await self._db.run(lambda c: bindings.set_session_message(c, session_id, message_id))
-            except Exception as exc:  # noqa: BLE001 - with no binding the message would never end: it is deleted
-                await self._session_post.delete_unstored(channel_id, message_id)
-                await self._db.run(lambda c: sessions.delete(c, session_id))
-                log_event(log, "session_store_failed", level=logging.WARNING, card_id=card_id,
-                          reason=type(exc).__name__)
-                return Published(reply=text.SESSION_POST_FAILED)
-        # After the lock: the three RSVP seeds, the footer edit, the proposer's jump link, and a poller kick.
+        result = await propose_session(self._deps, actor=ActorRef(NAME, proposer_id), card_id=card_id,
+                                       scope_sub_id=scope_sub_id, slot=slot, channel_id=channel_id,
+                                       guild_id=guild_id, maybe=maybe)
+        if isinstance(result, Refused):
+            return published_for_refusal(result, card.title)
+        session_id = result.object_id
+        message_id = await self._db.run(lambda c: bindings.session_message(c, session_id))
+        if session_id is None or message_id is None:
+            return Published(reply=text.SESSION_POST_FAILED)
+        # After the lock: the three RSVP seeds, the footer edit, the mirrors, the proposer's jump link, and a poller kick.
         try:
             await self._session_post.seed_session(channel_id, message_id)
         except Exception as exc:  # noqa: BLE001 - a missing seed is logged; users can still react
@@ -443,3 +400,14 @@ class Published:
     message_id: str | None = None
     reply: str | None = None
     cap: str | None = None         # the SESSION_CAP kind ("proposer" or "card") when the reply is a cap
+
+
+def published_for_refusal(refused: Refused, title: str) -> Published:
+    """The reply for a refused proposal. A cap names its kind, so the caller's cap check still sees it. Every other
+    refusal is the generic post failure, except a scope that is gone."""
+    if refused.reason.startswith("cap_"):
+        kind = refused.reason[len("cap_"):]
+        return Published(reply=text.SESSION_CAP[kind].format(card=render.escape(title)), cap=kind)
+    if refused.reason == "scope_gone":
+        return Published(reply=text.SESSION_SCOPE_GONE)
+    return Published(reply=text.SESSION_POST_FAILED)

@@ -22,13 +22,16 @@ from fluxer_client.rest import FluxerREST
 from lamppost_fluxer import admin, bindings, card_fields, render, text
 from lamppost.domain import sessions
 from lamppost.domain import rsvp, session_time
-from lamppost.domain import cards
 from lamppost_fluxer.card_commands import chunks
 from lamppost.domain.locks import CardLocks
 from lamppost.domain.cards import Card, CardFieldError
 from lamppost_fluxer.config import Config
 from lamppost.store.db import Database
 from lamppost.logs import log_event
+from lamppost.ports import ActorRef, Refused
+from lamppost.usecases import sessions as uc
+from lamppost.usecases.sessions import ALL_SCOPES, SessionSurfaces
+from lamppost_fluxer.session_chat import SessionChat, make_deps
 from lamppost_fluxer.session_post import SessionPost
 from lamppost.domain.sessions import Session
 
@@ -53,40 +56,27 @@ def _counts_text(counts: rsvp.Counts) -> str:
     return line
 
 
-def _read(conn, session_id: int) -> tuple[Session, Card] | None:
-    session = sessions.get(conn, session_id)
-    if session is None:
-        return None
-    card = cards.get_by_id(conn, session.card_id)
-    if card is None:
-        return None
-    return session, card
+_NOT_UPCOMING: _Reply = (text.SESSION_NOT_UPCOMING, "not_upcoming")
+_REFUSED: dict[str, _Reply] = {
+    "not_allowed": (text.SESSION_NOT_ALLOWED, "not_allowed"),
+    "unknown": (text.SESSION_UNKNOWN, "unknown"),
+}
 
 
-def _cancel_tx(conn, session_id: int, now: int) -> tuple[Session, Card] | None:
-    if not sessions.cancel_if(conn, session_id, now):
-        return None
-    return _read(conn, session_id)
+def refusal_reply(reason: str) -> _Reply:
+    """The reply and the logged outcome for a refused change. A reason with no wording of its own is the lost race that
+    reads as "not upcoming", so a change that lost a race is still told as a refusal."""
+    return _REFUSED.get(reason, _NOT_UPCOMING)
 
 
 def _cancelled_text(session: Session, card: Card) -> str:
     return text.SESSION_CANCELLED_DM.format(card=render.escape(card.title), ts=session.starts_at)
 
 
-class _AllScopes:
-    """The type of ALL_SCOPES: every scope of a card, the archive's cancel."""
-
-    def __repr__(self) -> str:
-        return "ALL_SCOPES"
-
-
-ALL_SCOPES = _AllScopes()
-
-
 class SessionCommands:
     def __init__(self, *, db: Database, rest: FluxerREST, config: Config, locks: CardLocks,
                  session_post: SessionPost, clock: Callable[[], float] = time.time,
-                 kick: Callable[[], None] = lambda: None) -> None:
+                 kick: Callable[[], None] = lambda: None, chat: SessionSurfaces | None = None) -> None:
         self._db = db
         self._rest = rest
         self._config = config
@@ -94,6 +84,9 @@ class SessionCommands:
         self._session_post = session_post
         self._clock = clock
         self._kick = kick
+        chat = chat if chat is not None else SessionChat(db=db, rest=rest, config=config, session_post=session_post,
+                                                         backoff=session_post.backoff)
+        self._deps = make_deps(db=db, locks=locks, chat=chat, config=config, clock=clock)
 
     def _now(self) -> int:
         return int(self._clock())
@@ -168,23 +161,6 @@ class SessionCommands:
             return await self._db.run(by_message)
         return None
 
-    async def _edit(self, session_id: int, *, mirror_new: bool = False) -> None:
-        """The message edit after a change. The change is already stored, so a failed edit is logged by type only. A
-        change edits the stored mirrors and posts none (see `SessionPost.edit_session`)."""
-        try:
-            await self._session_post.edit_session(session_id, mirror_new=mirror_new)
-        except Exception as exc:  # noqa: BLE001 - the stored change stands; the message keeps its last good form
-            log_event(log, "session_edit_failed", level=logging.WARNING, session_id=session_id,
-                      reason=type(exc).__name__)
-
-    async def _edit_while_upcoming(self, session_id: int) -> bool:
-        """Edits the message after a change, then reads the session again. A 404 on the edit means the message is gone,
-        and on_message_gone has then cancelled the session and DMed its attendees. The caller must not announce the
-        change, or send its own DMs, when this returns False."""
-        await self._edit(session_id)
-        after = await self._db.run(lambda conn: sessions.get(conn, session_id))
-        return after is not None and after.state == "upcoming"
-
     async def _list(self, event: MessageCreate) -> None:
         if admin.authorize(event, self._config):
             rows = await self._db.run(lambda conn: [
@@ -207,18 +183,15 @@ class SessionCommands:
             await self._say(event, chunk)
         self._log("list", "done")
 
-    # Changes. Each returns the reply and its logged outcome. A change that the transaction refuses (the session is no
-    # longer upcoming) returns the not-upcoming reply, so a change that lost a race is told as a refusal.
+    # Changes. Each one calls its core use case, and maps a refusal to the reply and outcome for it.
+
+    def _actor(self, event: MessageCreate) -> ActorRef:
+        return ActorRef("fluxer", event.author_id)
 
     async def _cancel(self, event: MessageCreate, session: Session, _value: str) -> _Reply:
-        now = self._now()
-        async with self._locks.get(session.card_id):
-            cancelled = await self._db.run(lambda conn: _cancel_tx(conn, session.id, now))
-        if cancelled is None:
-            return text.SESSION_NOT_UPCOMING, "not_upcoming"
-        fresh, card = cancelled
-        await self._edit(session.id)
-        await self._session_post.dm_attendees(fresh, _cancelled_text(fresh, card), exclude=event.author_id)
+        result = await uc.cancel_session(self._deps, actor=self._actor(event), session_id=session.id)
+        if isinstance(result, Refused):
+            return refusal_reply(result.reason)
         self._kick()
         return text.SESSION_CANCEL_DONE.format(n=session.id), "done"
 
@@ -230,56 +203,23 @@ class SessionCommands:
         except session_time.TimeRefused as exc:
             return text.SESSION_TIME_REFUSED[exc.reason] + " " + text.SESSION_TIME_EXAMPLE, exc.reason
         starts = int(when.timestamp())
-        async with self._locks.get(session.card_id):
-            moved = await self._db.run(lambda conn: self._move_tx(conn, session.id, starts))
-        if moved is None:
-            return text.SESSION_NOT_UPCOMING, "not_upcoming"
-        fresh, card = moved
-        if not await self._edit_while_upcoming(session.id):
-            return text.SESSION_NOT_UPCOMING, "not_upcoming"
-        title = render.escape(card.title)
-
-        def content_for(link: str | None) -> str:
-            if link is None:
-                return text.SESSION_MOVED_DM_NO_LINK.format(card=title, ts=fresh.starts_at)
-            return text.SESSION_MOVED_DM.format(card=title, ts=fresh.starts_at, link=link)
-
-        await self._session_post.dm_attendees_linked(fresh, exclude=event.author_id, content_for=content_for)
+        result = await uc.move_session(self._deps, actor=self._actor(event), session_id=session.id, starts_at=starts)
+        if isinstance(result, Refused):
+            return refusal_reply(result.reason)
         self._kick()
         return text.SESSION_MOVE_DONE.format(n=session.id, ts=starts), "done"
 
-    @staticmethod
-    def _move_tx(conn, session_id: int, starts: int) -> tuple[Session, Card] | None:
-        """Keeps the length of the session as it is now, read in this transaction, not as it was when the command came."""
-        current = _read(conn, session_id)
-        if current is None or current[0].state != "upcoming":
-            return None
-        session = current[0]
-        length = session.ends_at - session.starts_at
-        if not sessions.move_if(conn, session_id, starts_at=starts, ends_at=starts + length):
-            return None
-        return _read(conn, session_id)
-
     async def _repeat(self, event: MessageCreate, session: Session, value: str) -> _Reply:
         if value == "weekly":
-            recurrence, reply = "weekly", text.SESSION_REPEAT_ON
+            weekly, reply = True, text.SESSION_REPEAT_ON
         elif value == "off":
-            recurrence, reply = None, text.SESSION_REPEAT_OFF
+            weekly, reply = False, text.SESSION_REPEAT_OFF
         else:
             return text.SESSION_USAGE, "usage"
-        async with self._locks.get(session.card_id):
-            done = await self._db.run(lambda conn: self._repeat_tx(conn, session.id, recurrence))
-        if not done:
-            return text.SESSION_NOT_UPCOMING, "not_upcoming"
+        result = await uc.set_series(self._deps, actor=self._actor(event), session_id=session.id, weekly=weekly)
+        if isinstance(result, Refused):
+            return refusal_reply(result.reason)
         return reply.format(n=session.id), "done"
-
-    @staticmethod
-    def _repeat_tx(conn, session_id: int, recurrence: str | None) -> bool:
-        current = sessions.get(conn, session_id)
-        if current is None or current.state != "upcoming":
-            return False
-        sessions.set_series_recurrence(conn, current.series_id, recurrence)
-        return True
 
     async def _location(self, event: MessageCreate, session: Session, value: str) -> _Reply:
         if value == "clear":
@@ -289,12 +229,9 @@ class SessionCommands:
                 location = card_fields.text_value("location", value)
             except CardFieldError as err:
                 return card_fields.refusal_reply(err), err.rule
-        async with self._locks.get(session.card_id):
-            changed = await self._db.run(lambda conn: sessions.set_location_if(conn, session.id, location))
-        if not changed:
-            return text.SESSION_NOT_UPCOMING, "not_upcoming"
-        if not await self._edit_while_upcoming(session.id):
-            return text.SESSION_NOT_UPCOMING, "not_upcoming"
+        result = await uc.set_location(self._deps, actor=self._actor(event), session_id=session.id, location=location)
+        if isinstance(result, Refused):
+            return refusal_reply(result.reason)
         return text.SESSION_LOCATION_DONE.format(n=session.id), "done"
 
     async def _seats(self, event: MessageCreate, session: Session, value: str) -> _Reply:
@@ -305,31 +242,13 @@ class SessionCommands:
                 seats = card_fields.int_range("seats", value, *card_fields.SEATS_RANGE)
             except CardFieldError as err:
                 return card_fields.refusal_reply(err), err.rule
-        now = self._now()
-        async with self._locks.get(session.card_id):
-            result = await self._db.run(lambda conn: self._seats_tx(conn, session.id, seats, now))
-        if result is None:
-            return text.SESSION_NOT_UPCOMING, "not_upcoming"
-        fresh, card, outcome = result
-        if not await self._edit_while_upcoming(session.id):
-            return text.SESSION_NOT_UPCOMING, "not_upcoming"
-        if outcome.promoted:
-            await self._session_post.dm_promoted(fresh, card, outcome.promoted)
+        result = await uc.set_seats(self._deps, actor=self._actor(event), session_id=session.id, seats=seats)
+        if isinstance(result, Refused):
+            return refusal_reply(result.reason)
         self._kick()
         return text.SESSION_SEATS_DONE.format(n=session.id), "done"
 
-    @staticmethod
-    def _seats_tx(conn, session_id: int, seats: int | None, now: int) -> tuple[Session, Card, rsvp.Outcome] | None:
-        current = _read(conn, session_id)
-        if current is None or current[0].state != "upcoming":
-            return None
-        if not sessions.set_seats_if(conn, session_id, seats):
-            return None
-        fresh, card = _read(conn, session_id)   # re-read after the write, in the same transaction
-        outcome = sessions.recompute(conn, fresh, sessions.effective_seats(fresh, card), now)
-        return fresh, card, outcome
-
-    # The hooks ---------------------------------------------------------------------------------------------
+    # The hooks ---------------------------------------------------------------------------------------------------
 
     async def scrub(self, session: Session) -> None:
         """The purge's scrub of one session message: the closed form with no location. Raises on failure."""
@@ -339,7 +258,7 @@ class SessionCommands:
         """The SessionPost hook for a 404 on a session's message. Takes no card lock: the cancel is one compare-and-set
         transaction, and the DMs and the poller kick come after it. The message is gone, so it is never edited."""
         now = self._now()
-        cancelled = await self._db.run(lambda conn: _cancel_tx(conn, session_id, now))
+        cancelled = await self._db.run(lambda conn: uc.cancel_tx(conn, session_id, now))
         if cancelled is None:
             return
         session, card = cancelled
@@ -348,37 +267,9 @@ class SessionCommands:
         log_event(log, "session_message_gone", session_id=session_id)
 
     async def cancel_card_sessions_locked(self, card_id: int, actor: str, *,
-                                          scope: int | None | _AllScopes = ALL_SCOPES) -> int:
+                                          scope: int | None | object = ALL_SCOPES) -> int:
         """Cancels the card's upcoming sessions and stops their series, then edits each message and DMs its attendees
         except `actor`. `scope` limits the cancel to one scope (None is the home card, an id a subscription). The caller
-        holds the card's lock. This method takes none, and nothing it calls may take one."""
-        now = self._now()
-
-        def cancel_all(conn) -> list[tuple[Session, Card]]:
-            card = cards.get_by_id(conn, card_id)
-            if card is None:
-                return []
-            done: list[tuple[Session, Card]] = []
-            # The series stop with the cancel: an occurrence that has already ended is not upcoming, but its successor
-            # is still due, so every weekly series in the scope is cleared whatever each occurrence's state.
-            if isinstance(scope, _AllScopes):
-                upcoming = sessions.upcoming_for_card(conn, card_id)
-                cleared = sessions.clear_card_series(conn, card_id)
-                reason = "card_cancelled"
-            else:
-                upcoming = sessions.upcoming_for_scope(conn, card_id, scope)
-                cleared = sessions.clear_scope_series(conn, card_id, scope)
-                reason = "scope_cancelled"
-            if cleared:
-                log_event(log, "session_series_cleared", card_id=card_id, count=cleared, reason=reason)
-            for session in upcoming:
-                if sessions.cancel_if(conn, session.id, now):
-                    done.append((session, card))
-            return done
-
-        cancelled = await self._db.run(cancel_all)
-        for session, card in cancelled:
-            await self._edit(session.id, mirror_new=False)   # the card's lock is held: no new mirror, no seed
-            await self._session_post.dm_attendees(session, _cancelled_text(session, card), exclude=actor)
-        log_event(log, "session_card_cancelled", card_id=card_id, count=len(cancelled))
-        return len(cancelled)
+        holds the card's lock: the use case takes none, and nothing it calls may take one."""
+        return await uc.cancel_card_sessions_locked(self._deps, card_id=card_id, actor=ActorRef("fluxer", actor),
+                                                    scope=scope)

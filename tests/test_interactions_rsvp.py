@@ -291,7 +291,8 @@ async def test_every_session_request_targets_the_stored_channel_and_never_the_ga
 # The RSVP log line carries the choice and outcome, and never the user id.
 
 async def test_the_rsvp_changed_log_carries_no_user_id(world: World, caplog: pytest.LogCaptureFixture) -> None:
-    caplog.set_level(logging.DEBUG, logger="lamppost_fluxer.interactions")
+    # The event is logged by the core use case now, so its logger is the core's.
+    caplog.set_level(logging.DEBUG, logger="lamppost.usecases.sessions")
     await world.interactions.rsvp_changed(world.session_id, ALPHA, "going", True)
     [logged] = [r for r in caplog.records if r.getMessage() == "rsvp_changed"]
     fields = getattr(logged, FIELDS_ATTR)

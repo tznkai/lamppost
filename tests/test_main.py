@@ -680,6 +680,7 @@ def _probe_poller(monkeypatch: pytest.MonkeyPatch) -> _PollerProbe:
     class ProbePoller:
         def __init__(self, **kwargs: Any) -> None:
             self._rest = kwargs["rest"]
+            self.chat = None   # the real poller's chat; the session use cases take it when it is set
             probe.poller = self
             probe.poller_kwargs = kwargs
 
@@ -693,6 +694,9 @@ def _probe_poller(monkeypatch: pytest.MonkeyPatch) -> _PollerProbe:
             probe.interactions = interactions
 
         def set_session_jobs(self, jobs: Any) -> None:
+            pass
+
+        def set_session_chat(self, sessions: Any) -> None:
             pass
 
         def set_poll_jobs(self, jobs: Any) -> None:

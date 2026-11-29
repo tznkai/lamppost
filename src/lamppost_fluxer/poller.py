@@ -33,6 +33,7 @@ from lamppost_fluxer import bindings, wake_requests
 from lamppost.domain import sessions
 from lamppost_fluxer.chat import _DELETED_CAP, FluxerChat, _board_state, clear_posted  # noqa: F401 - the tests' names
 from lamppost_fluxer.config import Config
+from lamppost_fluxer.session_chat import SessionChat
 from lamppost_fluxer.games import GamesGuild
 from lamppost_fluxer.seeding import Seeder
 from lamppost_sources.registry import Sources
@@ -106,6 +107,15 @@ class Poller:
 
     def kick(self) -> None:
         self._kick.set()
+
+    @property
+    def chat(self) -> FluxerChat:
+        """The chat adapter the server tick posts through. The session use cases take it too."""
+        return self._chat
+
+    def set_session_chat(self, sessions: SessionChat) -> None:
+        """Hands the session surfaces to the chat adapter, before the loop starts."""
+        self._chat.set_sessions(sessions)
 
     def set_wake(self, wake: WakeRequests) -> None:
         """Given the wake requests once, after both are built: the requests read this poller's statuses, so it comes first."""
