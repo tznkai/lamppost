@@ -6,6 +6,7 @@ passes a `SessionView` or a `Notice`; the wording and the jump links are made he
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Any
 
@@ -32,6 +33,8 @@ log = logging.getLogger(__name__)
 NAME = "fluxer"
 # The notices that bypass the DM backoff: the same rule as the adapter's DMs before the move.
 BYPASS_NOTICES = frozenset({"session_promoted", "session_cancelled", "session_moved", "session_series_stopped"})
+# The notices to an admin: one DM per admin, with no DM backoff, as `notify.dm_admins` has always sent them.
+ADMIN_NOTICES = frozenset({"session_headsup"})
 
 
 def _failure_fields(exc: Exception) -> dict[str, Any]:
@@ -125,19 +128,38 @@ class SessionChat:
         return ShowOutcome.OK
 
     async def notify(self, actor: ActorRef, notice: Notice) -> Delivery:
-        """One DM to exactly this actor with the session notice's wording. Player notices bypass the DM backoff."""
+        """One DM to exactly this actor with the session notice's wording. Player notices bypass the DM backoff. An admin
+        notice is one plain DM with no backoff, and its failure is logged under its own event."""
         if notice.session_id is None:
             return Delivery.UNDELIVERABLE
         found = await self._db.run(lambda c: _read(c, notice.session_id))
         if found is None:
             return Delivery.UNDELIVERABLE
         session, card = found
+        if notice.reason in ADMIN_NOTICES:
+            return await self._notify_admin(actor, notice, session, card)
         content = await self._content(notice.reason, actor.id, session, card)
         if content is None:
             return Delivery.UNDELIVERABLE
         sent = await notify.dm_user(self._rest, actor.id, content, backoff=self._backoff,
                                     bypass=notice.reason in BYPASS_NOTICES)
         return Delivery.DELIVERED if sent is not None else Delivery.UNDELIVERABLE
+
+    async def _notify_admin(self, actor: ActorRef, notice: Notice, session: Session, card: Card) -> Delivery:
+        """The heads-up to one admin. The going count comes from the notice, as the core read it when it marked the
+        heads-up sent. A failed DM is logged with the admin's id and the exception type, and the other admins still go."""
+        content = text.SESSION_HEADSUP.format(card=render.escape(card.title), ts=session.starts_at,
+                                              n=notice.counts.get("going", 0))
+        try:
+            dm = await self._rest.open_dm(actor.id)
+            await self._rest.send_message(dm, content=content, allowed_mentions={"parse": []})
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - one admin's failed DM must not stop the other admins' DMs
+            log_event(log, "session_headsup_failed", level=logging.WARNING, user_id=actor.id,
+                      reason=type(exc).__name__)
+            return Delivery.UNDELIVERABLE
+        return Delivery.DELIVERED
 
     async def _content(self, reason: str, user_id: str, session: Session, card: Card) -> str | None:
         title = render.escape(card.title)

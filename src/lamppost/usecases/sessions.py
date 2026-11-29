@@ -131,7 +131,8 @@ def view_of(conn: sqlite3.Connection, adapter: str, session: Session, card: Card
                        scrubbed=scrubbed, provisional=provisional)
 
 
-def _view_by_id(conn: sqlite3.Connection, adapter: str, session_id: int, **flags: bool) -> SessionView | None:
+def view_by_id(conn: sqlite3.Connection, adapter: str, session_id: int, **flags: bool) -> SessionView | None:
+    """The view of a stored session by id, or None when the session or its card is gone."""
     found = _read(conn, session_id)
     if found is None:
         return None
@@ -142,7 +143,7 @@ def _view_by_id(conn: sqlite3.Connection, adapter: str, session_id: int, **flags
 async def _show_edit(deps: Deps, session_id: int, scope_sub_id: int | None) -> None:
     """Edits the stored message to the session's current state. The adapter re-reads the state under its edit lock,
     so the view here only describes what changed."""
-    view = await deps.db.run(lambda c: _view_by_id(c, deps.chat.name, session_id))
+    view = await deps.db.run(lambda c: view_by_id(c, deps.chat.name, session_id))
     if view is not None:
         await deps.chat.update(SurfaceRef("session", session_id, scope_sub_id), view)
 
@@ -192,7 +193,7 @@ async def propose_session(deps: Deps, *, actor: ActorRef, card_id: int, scope_su
                       reason=type(exc).__name__)
             return Refused("store_failed")
         # Store first, then show. The view is read from the stored row, as the show renders it.
-        view = await deps.db.run(lambda c: _view_by_id(c, deps.chat.name, session_id, provisional=True))
+        view = await deps.db.run(lambda c: view_by_id(c, deps.chat.name, session_id, provisional=True))
         outcome = await deps.chat.show(SurfaceRef("session", session_id, scope_sub_id), view)
         if outcome is not ShowOutcome.OK:
             await deps.db.run(lambda c: sessions.delete(c, session_id))

@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 K. Chen
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Retention purge: scrub and delete expired sessions, delete old requests, play-now posts and closed polls; log each
-attempt in a status file."""
+attempt in a status file. Every table it touches is core-owned. The scrubber is the adapter's `Scrubber` port."""
 
 from __future__ import annotations
 
@@ -10,22 +10,21 @@ import json
 import logging
 import sqlite3
 import time
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 
 from lamppost.domain import sessions
+from lamppost.logs import log_event
+from lamppost.ports import Scrubber
 from lamppost.store.db import Database
 from lamppost.store.fsutil import atomic_write
-from lamppost.logs import log_event
-from lamppost.domain.sessions import Session
 
 log = logging.getLogger(__name__)
 DAY = 86400
 SESSION_RETENTION = 7 * DAY
 REQUEST_RETENTION = 30 * DAY
 STATUS_SCHEMA_VERSION = 2
-Scrub = Callable[[Session], Awaitable[None]]   # raises on failure; the caller logs and continues
 
 
 @dataclass(frozen=True)
@@ -49,12 +48,13 @@ def _purge_tx(conn: sqlite3.Connection, now: int, *, session_ids: Sequence[int],
     sessions_deleted = rsvps = 0
     if session_ids:
         marks = ", ".join(["?"] * len(session_ids))
-        due = f"id IN ({marks}) AND {sessions.PURGE_DUE_SQL}"
         params = (*session_ids, cutoff)
         # counted before the delete, so the count is of the RSVPs whose session the delete removes
-        rsvps = conn.execute(f"SELECT count(*) FROM rsvps WHERE session_id IN (SELECT id FROM sessions WHERE {due})",
-                             params).fetchone()[0]
-        sessions_deleted = conn.execute(f"DELETE FROM sessions WHERE {due}", params).rowcount
+        rsvps = conn.execute(
+            f"SELECT count(*) FROM rsvps WHERE session_id IN "
+            f"(SELECT id FROM sessions WHERE id IN ({marks}) AND {sessions.PURGE_DUE_SQL})", params).fetchone()[0]
+        sessions_deleted = conn.execute(
+            f"DELETE FROM sessions WHERE id IN ({marks}) AND {sessions.PURGE_DUE_SQL}", params).rowcount
     requests = conn.execute("DELETE FROM requests WHERE created_at < :cutoff",
                             {"cutoff": now - REQUEST_RETENTION}).rowcount
     play_now = conn.execute("DELETE FROM play_now WHERE created_at < :cutoff",
@@ -65,7 +65,7 @@ def _purge_tx(conn: sqlite3.Connection, now: int, *, session_ids: Sequence[int],
                        polls=polls_deleted)
 
 
-async def purge(db: Database, now: int, *, scrub: Scrub | None, retention: int) -> PurgeResult:
+async def purge(db: Database, now: int, *, scrubber: Scrubber | None, retention: int) -> PurgeResult:
     """Scrub each due session, then delete the due rows. The scrub runs before the delete, so each edit is sent while
     its row exists. A failed scrub is logged and the row is still deleted. With no scrubber (the offline `purge`
     subcommand has no REST), due sessions stay and are counted as deferred. Strict comparisons keep a row exactly at
@@ -73,12 +73,12 @@ async def purge(db: Database, now: int, *, scrub: Scrub | None, retention: int) 
     sessions, with their options, ballots and votes by cascade and no REST call, so they never reach the scrub."""
     cutoff = now - retention
     due = await db.run(lambda conn: sessions.closed_before(conn, cutoff))
-    if scrub is None:
+    if scrubber is None:
         deferred, session_ids = len(due), []
     else:
         for session in due:
             try:
-                await scrub(session)
+                await scrubber.scrub(session)
             except Exception as exc:  # noqa: BLE001 - a failed scrub is logged; the delete still runs
                 log_event(log, "session_scrub_failed", level=logging.WARNING, session_id=session.id,
                           status=getattr(exc, "status", None), reason=type(exc).__name__)
@@ -111,12 +111,12 @@ def write_status(path: Path, *, now: int, result: PurgeResult | None) -> None:
     atomic_write(path, (json.dumps(data, indent=1) + "\n").encode("utf-8"))
 
 
-async def run_purge(db: Database, status_path: Path, now: int, *, scrub: Scrub | None = None,
+async def run_purge(db: Database, status_path: Path, now: int, *, scrubber: Scrubber | None = None,
                     retention: int = SESSION_RETENTION) -> PurgeResult | None:
     """Purge, checkpoint, record status. Never raises (except CancelledError): the bot keeps running."""
     started = time.monotonic()
     try:
-        result = await purge(db, now, scrub=scrub, retention=retention)
+        result = await purge(db, now, scrubber=scrubber, retention=retention)
         await db.checkpoint()
     except asyncio.CancelledError:
         raise
@@ -136,12 +136,12 @@ async def run_purge(db: Database, status_path: Path, now: int, *, scrub: Scrub |
     return result
 
 
-async def purge_loop(db: Database, status_path: Path, interval: float, *, scrub: Scrub | None = None,
+async def purge_loop(db: Database, status_path: Path, interval: float, *, scrubber: Scrubber | None = None,
                      retention: int = SESSION_RETENTION, clock: Callable[[], float] = time.time) -> None:
     """Purge now, then every `interval` seconds, until cancelled. An iteration that fails is logged and the loop goes on."""
     while True:
         try:
-            await run_purge(db, status_path, int(clock()), scrub=scrub, retention=retention)
+            await run_purge(db, status_path, int(clock()), scrubber=scrubber, retention=retention)
         except asyncio.CancelledError:
             raise
         except Exception:  # noqa: BLE001 - nothing watches this task: it must never end on its own

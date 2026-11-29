@@ -28,6 +28,7 @@ from lamppost_fluxer.card_commands import TEXT_CHANNEL_TYPE, VOICE_CHANNEL_TYPE,
 from lamppost_fluxer.config import Config
 from lamppost_fluxer.games import GamesGuild
 from lamppost_fluxer.seeding import Seeder, follow_for, has_play_now_target, has_session_channel, wanted_emoji
+from lamppost_fluxer import session_chat
 from lamppost_fluxer.session_chat import SessionChat
 from lamppost_fluxer.status_text import next_action_text
 
@@ -57,6 +58,8 @@ class FluxerChat:
     """The Fluxer adapter behind `lamppost.ports.ChatAdapter`: the server cards and copies, and the summary board."""
 
     name = "fluxer"
+    # The notices that go to an admin as a plain DM each, with no DM backoff. The session wording lives in `SessionChat`.
+    ADMIN_NOTICES = session_chat.ADMIN_NOTICES
 
     def __init__(self, *, db: Database, rest: FluxerREST, config: Config, games_guild: GamesGuild,
                  seeder: Seeder | None, clock: Callable[[], float], kick: Callable[[], None]) -> None:

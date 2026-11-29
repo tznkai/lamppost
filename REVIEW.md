@@ -39,7 +39,7 @@ Paths are relative to this directory.
 - `src/fluxer_client/events.py:263` `log.warning("malformed %s payload: field %s", t, exc.field_name)` — a malformed payload is logged with the field name only.
 - `src/fluxer_client/events.py:267` `field "?"` — the catch-all logs a placeholder, not the exception text, which may carry the value.
 - `src/fluxer_client/gateway.py:76` `log.warning("gateway connection failed: %r", exc)` — a plain-text `fluxer_client` record. Its repr can include the instance host in stdout logs. That is acceptable because logs are not tracked, but reviewers should know it is there. Token redaction still applies.
-- `src/lamppost_fluxer/chat.py:657` `log_event(log, "subscription_failed", level=logging.WARNING, card_id=card_id, channel_id=channel_id,` — a failed copy is logged with its card id, channel id and exception type only. No title, slug, channel name or message text is logged.
+- `src/lamppost_fluxer/chat.py:660` `log_event(log, "subscription_failed", level=logging.WARNING, card_id=card_id, channel_id=channel_id,` — a failed copy is logged with its card id, channel id and exception type only. No title, slug, channel name or message text is logged.
 
 ## Admin authorization
 
@@ -117,15 +117,15 @@ Paths are relative to this directory.
 - `src/lamppost/domain/sessions.py:227` `PURGE_DUE_SQL = ("state <> 'upcoming' AND closed_at < ?` — the expiry rule, shared by the due list and the delete's re-check. A session expires when it has been ended or cancelled (`closed_at`) for more than the session retention (7 days by default).
 - `src/lamppost/domain/sessions.py:227` `state <> 'upcoming' AND closed_at < ?` — an upcoming session (`closed_at` NULL) never matches, so it is never purged, however old its end.
 - `src/lamppost/domain/sessions.py:228` `AND NOT (recurrence IS 'weekly' AND next_posted = 0)` — keeps a weekly occurrence whose successor is not posted yet, so its purge cannot end the series. `IS` is NULL-safe, so a non-recurring session (recurrence NULL) is not kept by this test and is still purged.
-- `src/lamppost_fluxer/purge.py:44` `def _purge_tx(` — one transaction: count the RSVPs of the due sessions, delete the due sessions, delete the old requests and play-now posts, and delete the closed polls past retention. The session delete re-checks the due rule, so a row that changed since it was read is kept.
-- `src/lamppost_fluxer/purge.py:57` `DELETE FROM sessions` — deletes the due sessions. Their RSVPs go with them by cascade.
-- `src/lamppost_fluxer/purge.py:58` `DELETE FROM requests` — deletes requests older than 30 days, whatever their status.
-- `src/lamppost_fluxer/purge.py:81` `await scrub(session)` — the scrub runs before each due session's delete, so the edit is sent while the row exists. A failed scrub is logged with the session id, and the delete still runs.
-- `src/lamppost_fluxer/purge.py:99` `def write_status(` — the status file is written atomically and holds only timestamps and counts, and the deferred count.
-- `src/lamppost_fluxer/purge.py:120` `await db.checkpoint()` — a WAL checkpoint after each run. A checkpoint failure after the commit is reported as `ok: false`, though the rows may already be gone.
-- `src/lamppost_fluxer/purge.py:148` `log.exception("purge_loop_error")` — the per-iteration catch-all. A failing iteration is logged, and the loop goes on.
+- `src/lamppost/jobs/purge.py:43` `def _purge_tx(` — one transaction: count the RSVPs of the due sessions, delete the due sessions, delete the old requests and play-now posts, and delete the closed polls past retention. The session delete re-checks the due rule, so a row that changed since it was read is kept.
+- `src/lamppost/jobs/purge.py:57` `DELETE FROM sessions` — deletes the due sessions. Their RSVPs go with them by cascade.
+- `src/lamppost/jobs/purge.py:58` `DELETE FROM requests` — deletes requests older than 30 days, whatever their status.
+- `src/lamppost/jobs/purge.py:81` `await scrubber.scrub(session)` — the scrub runs before each due session's delete, so the edit is sent while the row exists. A failed scrub is logged with the session id, and the delete still runs.
+- `src/lamppost/jobs/purge.py:99` `def write_status(` — the status file is written atomically and holds only timestamps and counts, and the deferred count.
+- `src/lamppost/jobs/purge.py:120` `await db.checkpoint()` — a WAL checkpoint after each run. A checkpoint failure after the commit is reported as `ok: false`, though the rows may already be gone.
+- `src/lamppost/jobs/purge.py:148` `log.exception("purge_loop_error")` — the per-iteration catch-all. A failing iteration is logged, and the loop goes on.
 - `src/lamppost_fluxer/__main__.py:174` `purge_task = asyncio.create_task(purge_loop(` — the purge task and the poller start only once the gateway task exists, so a stop that wins discovery never starts either.
-- `src/lamppost_fluxer/__main__.py:175` `scrub=session_post.scrub,` — the `run` purge gets the session scrubber. The `purge` subcommand passes none, so it defers due sessions instead of deleting them.
+- `src/lamppost_fluxer/__main__.py:175` `scrubber=session_post,` — the `run` purge gets the session scrubber. The `purge` subcommand passes none, so it defers due sessions instead of deleting them.
 - `src/lamppost_fluxer/__main__.py:193` `gw_task.cancel()` — `run()`'s finally cancels the gateway task first, so the session never closes under a live reconnect.
 - `src/lamppost_fluxer/__main__.py:198` `poller_task.cancel()` — the card poller is cancelled and awaited after the gateway task and before the purge task, so no card write is in flight when the session closes.
 - `src/lamppost_fluxer/__main__.py:205` `purge_task.cancel()` — the purge task is cancelled and awaited on every exit, after the poller.
@@ -240,8 +240,8 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 - `src/lamppost_sources/registry.py:40` `MANAGER_PLUGINS: dict` — the host-manager kinds, each with its factory and the ref it expects. Adding a kind is one line here.
 - `src/lamppost_sources/registry.py:43` `PROBES: dict[str, Probe]` — the probe kinds, each mapped to one fixed instance.
 - `src/lamppost_sources/registry.py:60` `if manager is not None:` — a factory that returns None (the manager is not configured) registers nothing, so the plugin is unreachable.
-- `src/lamppost/ports.py:189` `class HostManager(Protocol):` — the host-manager contract. `validate_ref` raises only `CardFieldError`, and `power_state` never raises.
-- `src/lamppost/ports.py:205` `class Probe(Protocol):` — the probe contract. A probe returns a result or `ProbeFailed` and never raises.
+- `src/lamppost/ports.py:198` `class HostManager(Protocol):` — the host-manager contract. `validate_ref` raises only `CardFieldError`, and `power_state` never raises.
+- `src/lamppost/ports.py:214` `class Probe(Protocol):` — the probe contract. A probe returns a result or `ProbeFailed` and never raises.
 - `src/lamppost_sources/_probe_util.py:35` `async def _guard(` — every probe runs under this guard, which maps each failure to a fixed reason.
 - `src/lamppost_sources/_probe_util.py:48` `never let a library message escape` — the catch-all. A library's error text is never returned.
 - `tests/test_repo_hygiene.py:472` `def boundary_offenders(` — the import scan for the core and the sources, including imports under `if TYPE_CHECKING:`. It reports the path and module only.
@@ -274,15 +274,15 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 - `src/lamppost_fluxer/render.py:323` `fit(escape(card.title), LIMITS["board_title"])` — a board cell's title is escaped before it is fitted, so a title cannot ping anyone or form a link.
 - `src/lamppost_fluxer/render.py:347` `posted.channel_id == games_channel_id` — a board status is a jump link only for a card whose message is in the board's channel, so the link's community is the one looked up for that channel, and no link leaves it.
 - `src/lamppost_fluxer/render.py:340` `return {"embeds": embeds, "allowed_mentions": {"parse": []}}` — the summary board message carries empty `allowed_mentions`.
-- `src/lamppost_fluxer/chat.py:239` `payload=render.card_message(embed))` — the card's own message and a home copy are sent with this near payload, whose `allowed_mentions` is `{"parse": []}`. A copy mentions nobody, the same as the card.
-- `src/lamppost_fluxer/chat.py:255` `jump=scope is not None or home)` — a redirect copy outside the games community is sent with this payload instead. It is the same card with the next session's jump link left out, and it has the same `allowed_mentions`, so that copy mentions nobody either.
-- `src/lamppost_fluxer/chat.py:565` `return guild_id is not None and guild_id == await self._games_guild.get()` — the copy's community decides whether it gets the linked card rendering or the link-free one. A failed games-guild lookup (`None`) counts as far, so a copy gets the link-free rendering unless its community is confirmed to be the games community.
+- `src/lamppost_fluxer/chat.py:242` `payload=render.card_message(embed))` — the card's own message and a home copy are sent with this near payload, whose `allowed_mentions` is `{"parse": []}`. A copy mentions nobody, the same as the card.
+- `src/lamppost_fluxer/chat.py:258` `jump=scope is not None or home)` — a redirect copy outside the games community is sent with this payload instead. It is the same card with the next session's jump link left out, and it has the same `allowed_mentions`, so that copy mentions nobody either.
+- `src/lamppost_fluxer/chat.py:568` `return guild_id is not None and guild_id == await self._games_guild.get()` — the copy's community decides whether it gets the linked card rendering or the link-free one. A failed games-guild lookup (`None`) counts as far, so a copy gets the link-free rendering unless its community is confirmed to be the games community.
 - `src/lamppost/jobs/server_tick.py:212` `sub.is_scope and sub.id in scopes` — a local or both copy with its own entry gets its own scope's next session instead, and its jump link points into the copy's community (`sessions.scope_session_view` for a local copy, `sessions.both_session_view` for a both copy, whose home session links only to its own mirror). The payload still comes from `render.card_message`, so its `allowed_mentions` is empty.
 
 ## Card commands
 
 - `src/lamppost_fluxer/admin.py:65` `if head == "card":` — the `!card` branch runs only after `authorize` has passed, so card commands share the DM-only, admin-only check.
-- `src/lamppost/ports.py:134` `super().__init__(f"{field}: {rule}")` — `CardFieldError` carries a field name and a rule key. The submitted value is never in the message.
+- `src/lamppost/ports.py:143` `super().__init__(f"{field}: {rule}")` — `CardFieldError` carries a field name and a rule key. The submitted value is never in the message.
 - `src/lamppost/domain/card_fields.py:41` `def suffix(field: str, value: str) -> str:` — the suffix validator. Suffixes are card text and will come from members later, so they are untrusted: composed to NFC, trimmed of spaces only (a newline is refused, not trimmed), runs of spaces collapsed, then 1 to 20 characters. A refusal names the field and the rule, never the value.
 - `src/lamppost/domain/card_fields.py:57` `def _suffix_char(` — the allowlist: Unicode letters, decimal digits and `SUFFIX_MARKS` (space and - + . '). Everything else is refused, parentheses, backticks, markdown, `@`, `<`, `#`, controls, format characters, bidi controls and emoji included, and so are the Hangul filler letters (`_BLANK_LETTERS`), which render blank.
 - `src/lamppost/store/migrations/0007_card_slots.sql:19` `suffix NOT GLOB` — the schema's second layer for suffixes, on all three slot tables: length 1-20, trimmed, no double space, and no ASCII control or punctuation other than - + . '.
@@ -299,25 +299,25 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 ## Card poller
 
 - `src/lamppost/jobs/server_tick.py:204` `log_event(log, "card_poll_failed", level=logging.WARNING, card_id=evaluation.card.id,` — one card's failure is logged with the card id and the exception type only. The other cards still run.
-- `src/lamppost_fluxer/chat.py:597` `await self._rest.edit_message(channel_id, message_id, embeds=` — the edit sends embeds and `allowed_mentions` and never `content`, so an edit cannot erase the message text.
+- `src/lamppost_fluxer/chat.py:600` `await self._rest.edit_message(channel_id, message_id, embeds=` — the edit sends embeds and `allowed_mentions` and never `content`, so an edit cannot erase the message text.
 - `src/lamppost/jobs/server_tick.py:152` `cards.set_probe_tracking(c, card.id` — the alert state is saved before the DM goes out. A crash or a failed DM cannot send the alert a second time.
 - `src/lamppost/jobs/server_tick.py:154` `await self._alert(card)` — the admin DM that follows that save.
-- `src/lamppost_fluxer/chat.py:648` `for kind, slots, channel_type in (("voice", card.voices, VOICE_CHANNEL_TYPE),` — the name refresh covers every verified link in all three voice slots and all three text channel slots, each checked against the channel type its slot takes.
-- `src/lamppost_fluxer/chat.py:544` `cards.set_voice_name_if(c, card_id` — a refreshed voice name is written only if that voice slot still holds the link that was read, so an admin's change during the lookup wins.
-- `src/lamppost_fluxer/chat.py:546` `cards.set_text_channel_name_if(c, card_id, slot` — the same compare-and-set for a text channel, keyed by slot: a name is written only while that slot still holds the link that was read.
-- `src/lamppost_fluxer/chat.py:533` `event = "voice_refresh_failed" if kind == "voice"` — a failed name check is logged with the card id and the exception type only. No channel name reaches the log.
-- `src/lamppost_fluxer/chat.py:614` `bindings.set_card_hash_if(c, card_id` — the rendered hash is stored only if the message is still the same one, so a delete during an edit is not written back.
-- `src/lamppost_fluxer/chat.py:40` `_DELETED_CAP = 256` — the remembered deletes are bounded. The oldest entries are evicted, which covers the window between a send and its commit.
-- `src/lamppost_fluxer/chat.py:211` `self._deleted[(channel_id, message_id)] = None` — a repeated delete keeps its place, so eviction is by insertion order.
+- `src/lamppost_fluxer/chat.py:651` `for kind, slots, channel_type in (("voice", card.voices, VOICE_CHANNEL_TYPE),` — the name refresh covers every verified link in all three voice slots and all three text channel slots, each checked against the channel type its slot takes.
+- `src/lamppost_fluxer/chat.py:547` `cards.set_voice_name_if(c, card_id` — a refreshed voice name is written only if that voice slot still holds the link that was read, so an admin's change during the lookup wins.
+- `src/lamppost_fluxer/chat.py:549` `cards.set_text_channel_name_if(c, card_id, slot` — the same compare-and-set for a text channel, keyed by slot: a name is written only while that slot still holds the link that was read.
+- `src/lamppost_fluxer/chat.py:536` `event = "voice_refresh_failed" if kind == "voice"` — a failed name check is logged with the card id and the exception type only. No channel name reaches the log.
+- `src/lamppost_fluxer/chat.py:617` `bindings.set_card_hash_if(c, card_id` — the rendered hash is stored only if the message is still the same one, so a delete during an edit is not written back.
+- `src/lamppost_fluxer/chat.py:41` `_DELETED_CAP = 256` — the remembered deletes are bounded. The oldest entries are evicted, which covers the window between a send and its commit.
+- `src/lamppost_fluxer/chat.py:214` `self._deleted[(channel_id, message_id)] = None` — a repeated delete keeps its place, so eviction is by insertion order.
 - `src/lamppost_fluxer/__main__.py:198` `poller_task.cancel()` — the poller is cancelled and awaited before the purge task, so no card write is in flight when the session closes.
 
-- `src/lamppost_fluxer/chat.py:288` `log_event(log, "board_sync_failed"` — a failed board post or edit is logged with the exception type only, and the next tick retries it. No title or status is logged.
-- `src/lamppost_fluxer/chat.py:344` `bindings.set_board_hash_if(c, channel_id` — the board hash is stored only while the board still holds that message, so a delete during an edit is not written back.
-- `src/lamppost_fluxer/chat.py:620` `if bindings.clear_card_message_if(conn, channel_id, message_id) is not None:` — a MESSAGE_DELETE forgets a card message, a card's copy or the board message, in one transaction. Message ids are unique, so only one of the three can match.
-- `src/lamppost_fluxer/chat.py:302` `channel_id = state.channel_id if state.channel_id is not None else self._config.games_channel_id` — a stored board is edited in the channel it was posted in, so a change of `GAMES_CHANNEL_ID` never moves it. Its community is looked up for that channel.
-- `src/lamppost_fluxer/chat.py:298` `if state.message_id is None and not self._may_post_board:` — when this tick's first read of the stored board failed, no new board is posted in that tick, so a board is never posted while the stored state is unknown.
-- `src/lamppost_fluxer/chat.py:257` `await self._sync(view.card.id, post_channel=sub.channel_id, edit_channel=sub.channel_id,` — a copy's post and edit run the card's own sync path, so each send carries the card's `allowed_mentions`. One copy's failure is caught here and does not stop the others.
-- `src/lamppost_fluxer/chat.py:509` `alert.format(slug=card.slug, channel_id=sub.channel_id)` — the pause DM takes a fixed text, the card's slug (a-z, 0-9 and -) and a channel id. No title or other card text reaches it, and the channel is shown as a mention.
+- `src/lamppost_fluxer/chat.py:291` `log_event(log, "board_sync_failed"` — a failed board post or edit is logged with the exception type only, and the next tick retries it. No title or status is logged.
+- `src/lamppost_fluxer/chat.py:347` `bindings.set_board_hash_if(c, channel_id` — the board hash is stored only while the board still holds that message, so a delete during an edit is not written back.
+- `src/lamppost_fluxer/chat.py:623` `if bindings.clear_card_message_if(conn, channel_id, message_id) is not None:` — a MESSAGE_DELETE forgets a card message, a card's copy or the board message, in one transaction. Message ids are unique, so only one of the three can match.
+- `src/lamppost_fluxer/chat.py:305` `channel_id = state.channel_id if state.channel_id is not None else self._config.games_channel_id` — a stored board is edited in the channel it was posted in, so a change of `GAMES_CHANNEL_ID` never moves it. Its community is looked up for that channel.
+- `src/lamppost_fluxer/chat.py:301` `if state.message_id is None and not self._may_post_board:` — when this tick's first read of the stored board failed, no new board is posted in that tick, so a board is never posted while the stored state is unknown.
+- `src/lamppost_fluxer/chat.py:260` `await self._sync(view.card.id, post_channel=sub.channel_id, edit_channel=sub.channel_id,` — a copy's post and edit run the card's own sync path, so each send carries the card's `allowed_mentions`. One copy's failure is caught here and does not stop the others.
+- `src/lamppost_fluxer/chat.py:512` `alert.format(slug=card.slug, channel_id=sub.channel_id)` — the pause DM takes a fixed text, the card's slug (a-z, 0-9 and -) and a channel id. No title or other card text reaches it, and the channel is shown as a mention.
 - `src/lamppost_fluxer/text.py:228` `SUBSCRIPTION_PAUSED_ALERT = (` — the 403 pause DM's text. Its placeholders are the card's slug and the channel id, and nothing else.
 - `src/lamppost_fluxer/text.py:231` `SUBSCRIPTION_CHANNEL_GONE_ALERT = (` — the 404 pause DM's text. Its placeholders are the card's slug and the channel id, and nothing else.
 - `src/lamppost_fluxer/bindings.py:62` `"WHERE card_id = ? AND channel_id = ? AND message_id = ?",` — a rendered hash is stored only while the binding still holds that message, so a message replaced or deleted during an edit is not written back.
@@ -344,12 +344,20 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 
 ## Session purge scrub
 
-- `src/lamppost_fluxer/purge.py:79` `for session in due:` — the scrub loop in `run`. Every due session is visited before any row is deleted.
-- `src/lamppost_fluxer/purge.py:81` `await scrub(session)` — the scrub edits the message to its closed form without the location, while the row still exists.
-- `src/lamppost_fluxer/purge.py:83` `"session_scrub_failed"` — a failed scrub is logged with the session id and the exception type only.
-- `src/lamppost_fluxer/purge.py:86` `_purge_tx(conn, now, session_ids=session_ids` — the delete runs for every due id after the loop, even when a scrub failed. The delete re-checks the due rule, so a row that changed since it was read is kept.
-- `src/lamppost_fluxer/__main__.py:175` `scrub=session_post.scrub,` — the `run` purge is the only caller that gets the scrubber.
-- `src/lamppost_fluxer/__main__.py:215` `scrub=None,` — the `purge` subcommand passes no scrubber, so due sessions stay in place and are reported as deferred.
+- `src/lamppost/jobs/purge.py:79` `for session in due:` — the scrub loop in `run`. Every due session is visited before any row is deleted.
+- `src/lamppost/jobs/purge.py:81` `await scrubber.scrub(session)` — the scrub edits the message to its closed form without the location, while the row still exists.
+- `src/lamppost/jobs/purge.py:83` `"session_scrub_failed"` — a failed scrub is logged with the session id and the exception type only.
+- `src/lamppost/jobs/purge.py:86` `_purge_tx(conn, now, session_ids=session_ids` — the delete runs for every due id after the loop, even when a scrub failed. The delete re-checks the due rule, so a row that changed since it was read is kept.
+- `src/lamppost_fluxer/__main__.py:175` `scrubber=session_post,` — the `run` purge is the only caller that gets the scrubber.
+- `src/lamppost_fluxer/__main__.py:215` `scrubber=None,` — the `purge` subcommand passes no scrubber, so due sessions stay in place and are reported as deferred.
+
+## Session jobs (core)
+
+- `src/lamppost/jobs/session_jobs.py:193` `async with deps.locks.get(candidate.card_id):` — the end job takes the card's lock before it reads the session again.
+- `src/lamppost/jobs/session_jobs.py:77` `return sessions.end_if(conn, session_id, now)` — the compare-and-set that ends a session, made in the same transaction as the re-read.
+- `src/lamppost/jobs/session_jobs.py:120` `if not sessions.mark_next_posted_if(conn, session.id):` — the compare-and-set that stops a second writer from storing the same weekly successor.
+- `src/lamppost/jobs/session_jobs.py:148` `if not sessions.mark_headsup_if(conn, session.id):` — the compare-and-set that marks the heads-up sent, so a second run sends none.
+- `src/lamppost/jobs/session_jobs.py:271` `async with deps.locks.get(card_id):` — the heads-up reads the server status and marks the heads-up under the card's lock.
 
 ## Waitlist promotion
 
@@ -359,10 +367,10 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 - `src/lamppost/domain/rsvp.py:62` `if state[u] == "waiting":` — `promoted` lists only users who were waiting before this run. A newcomer who takes a free seat is not reported as promoted.
 - `src/lamppost/domain/sessions.py:379` `DELETE FROM rsvp_reaction WHERE session_id` — a user's first real reaction replaces their implicit row (the proposer's going, or a poll voter's maybe), so both rows never coexist.
 - `src/lamppost_fluxer/session_post.py:283` `async def dm_promoted(` — one promotion DM per promoted user. It bypasses the DM backoff.
-- `src/lamppost/usecases/sessions.py:172` `async with deps.locks.get(card_id):` — the propose's store and show run under the card lock, and the target is checked again inside it.
+- `src/lamppost/usecases/sessions.py:173` `async with deps.locks.get(card_id):` — the propose's store and show run under the card lock, and the target is checked again inside it.
 - `src/lamppost/usecases/sessions.py:102` `if not sessions.cancel_if(conn, session_id, now):` — the cancel is a compare-and-set: it changes only an upcoming session, so a cancel that lost a race is refused.
-- `src/lamppost/usecases/sessions.py:198` `await deps.db.run(lambda c: sessions.delete(c, session_id))` — a session whose show failed is removed in the same use case, so nothing stays stored without a message.
-- `src/lamppost/usecases/sessions.py:238` `if deps.tickets.is_latest(session_id, ticket):` — an older RSVP change does not edit the message over a newer one, so the last edit shows the newest state.
+- `src/lamppost/usecases/sessions.py:199` `await deps.db.run(lambda c: sessions.delete(c, session_id))` — a session whose show failed is removed in the same use case, so nothing stays stored without a message.
+- `src/lamppost/usecases/sessions.py:239` `if deps.tickets.is_latest(session_id, ticket):` — an older RSVP change does not edit the message over a newer one, so the last edit shows the newest state.
 
 ## Session channel guard
 
@@ -370,7 +378,7 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 - `src/lamppost_fluxer/session_post.py:61` `raise GamesChannelRefused` — the refusal for a session post.
 - `src/lamppost_fluxer/session_post.py:94` `if session.channel_id == self._config.games_channel_id:` — `edit_session` makes the same check against the session's stored channel.
 - `src/lamppost_fluxer/session_post.py:95` `raise GamesChannelRefused` — the refusal for a session edit.
-- `src/lamppost_fluxer/session_jobs.py:283` `send_session(session.channel_id, payload)` — a recurrence posts the next occurrence to the session's own channel, which the guard above keeps out of the games channel.
+- `src/lamppost_fluxer/session_chat.py:75` `send_session(session.channel_id, self._render(view))` — a recurrence posts the next occurrence to the session's own channel, which the guard above keeps out of the games channel.
 - `src/lamppost_fluxer/mirror_post.py:164` `if channel_id == self._config.games_channel_id:` — `MirrorPost` checks the games channel before any post, edit or delete of a mirror, so a mirror never reaches the games community's channel.
 
 ## Mirror links and mentions
@@ -403,8 +411,8 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 - `src/lamppost_fluxer/card_commands.py:632` `end_play_now_locked(live, counts)` — archive expires every live play-now post of every scope, and their mirrors get the end edit. The reactions of each post and of its mirrors are listed before the mirror rows are deleted, and cleared after the lock.
 - `src/lamppost_fluxer/card_commands.py:637` `delete_mirrors_locked(ctx, sub.id)` — archive deletes each subscription's mirrors before the copies and the card's message. Any failed mirror delete (not a 404) is named in the reply and never stops the archive.
 - `src/lamppost/jobs/server_tick.py:221` `if not await self._db.run(lambda c: subscriptions.pause(` — the copy-pause compare-and-set: only the call that changes an active row sends the admin DMs, so a paused copy is announced once.
-- `src/lamppost_fluxer/chat.py:266` `return ShowOutcome.FORBIDDEN` — a 403 on a copy's post or edit pauses the copy; the copy's message is not retried until an admin resubscribes.
-- `src/lamppost_fluxer/chat.py:268` `return ShowOutcome.GONE` — a 404 the copy's sync could not recover by reposting means the channel is gone, and the copy is paused the same way.
+- `src/lamppost_fluxer/chat.py:269` `return ShowOutcome.FORBIDDEN` — a 403 on a copy's post or edit pauses the copy; the copy's message is not retried until an admin resubscribes.
+- `src/lamppost_fluxer/chat.py:271` `return ShowOutcome.GONE` — a 404 the copy's sync could not recover by reposting means the channel is gone, and the copy is paused the same way.
 
 ## Poll channel guard
 

@@ -282,7 +282,7 @@ async def test_an_end_kicks_the_poller_once(world: World) -> None:
 
 async def test_an_ended_session_whose_message_is_gone_stays_ended_and_cancels_nothing(
         world: World, caplog: pytest.LogCaptureFixture) -> None:
-    caplog.set_level(logging.WARNING, logger="lamppost_fluxer.session_jobs")
+    caplog.set_level(logging.WARNING, logger="lamppost_fluxer.session_chat")
     sid = await add_session(world)
     await set_rsvps(world, sid, [(GOING, "going")])
     gone = []
@@ -295,7 +295,7 @@ async def test_an_ended_session_whose_message_is_gone_stays_ended_and_cancels_no
     assert (await row(world, sid)).state == "ended"
     assert gone == []                              # the hook runs only for an upcoming session
     assert dms_to(world, GOING) == []
-    failed = [r for r in caplog.records if r.name == "lamppost_fluxer.session_jobs"
+    failed = [r for r in caplog.records if r.name == "lamppost_fluxer.session_chat"
               and getattr(r, FIELDS_ATTR, {}).get("session_id") == sid]
     assert [r.getMessage() for r in failed] == ["session_edit_failed"]
 
@@ -488,7 +488,7 @@ async def test_a_posted_occurrence_kicks_the_poller_once(world: World) -> None:
 
 async def test_an_occurrence_of_an_archived_card_clears_the_series_and_posts_nothing(
         world: World, caplog: pytest.LogCaptureFixture) -> None:
-    caplog.set_level(logging.INFO, logger="lamppost_fluxer.session_jobs")
+    caplog.set_level(logging.INFO, logger="lamppost.jobs.session_jobs")
     sid = await add_session(world, recurrence="weekly")
     await world.db.run(lambda c: cards.set_state(c, world.card_id, "archived", 1))
     world.clock.now = S + DAY
@@ -761,7 +761,7 @@ async def test_draft_expiry_still_runs_through_run(world: World, monkeypatch: py
 async def test_a_failing_step_does_not_stop_the_others(world: World, monkeypatch: pytest.MonkeyPatch,
                                                        caplog: pytest.LogCaptureFixture) -> None:
     sid = await add_session(world, recurrence="weekly")
-    caplog.set_level(logging.WARNING, logger="lamppost_fluxer.session_jobs")
+    caplog.set_level(logging.WARNING, logger="lamppost.jobs.session_jobs")
 
     def broken(conn: Any, now: int) -> list[Session]:
         raise RuntimeError("end query failed")
@@ -771,6 +771,6 @@ async def test_a_failing_step_does_not_stop_the_others(world: World, monkeypatch
     await world.jobs.run()
     assert len(posts(world)) == 1
     assert (await row(world, sid)).next_posted
-    failed = [r for r in caplog.records if r.name == "lamppost_fluxer.session_jobs"
+    failed = [r for r in caplog.records if r.name == "lamppost.jobs.session_jobs"
               and getattr(r, FIELDS_ATTR, {}).get("kind") == "end"]
     assert len(failed) == 1

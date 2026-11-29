@@ -40,7 +40,7 @@ from lamppost_fluxer.poll_jobs import PollJobs
 from lamppost_fluxer.poll_post import PollPost
 from lamppost_fluxer.poller import Poller
 from lamppost_fluxer.presses import Presses
-from lamppost_fluxer.purge import purge_loop, run_purge
+from lamppost.jobs.purge import purge_loop, run_purge
 from lamppost_fluxer.seeding import Seeder
 from lamppost_fluxer.session_commands import SessionCommands
 from lamppost_fluxer.session_flow import SessionFlow
@@ -172,7 +172,7 @@ async def run(config: Config, db: Database) -> None:
             # Started only now: a stop that won discovery above never starts a purge or the poller. The purge loop
             # purges at once, then every interval, and never ends by itself.
             purge_task = asyncio.create_task(purge_loop(
-                db, config.purge_status_path, config.purge_interval_seconds, scrub=session_post.scrub,
+                db, config.purge_status_path, config.purge_interval_seconds, scrubber=session_post,
                 retention=config.session_retention_seconds))
             poller_task = asyncio.create_task(poller.run())
             try:
@@ -212,7 +212,7 @@ async def run(config: Config, db: Database) -> None:
 def purge_once(config: Config, db: Database) -> int:
     """`purge` subcommand: one purge and one status write, never the network. 0 on success, 1 if the purge failed."""
     # This subcommand has no REST, so it passes no scrubber: due sessions are left in place and counted as deferred.
-    result = asyncio.run(run_purge(db, config.purge_status_path, int(time.time()), scrub=None,
+    result = asyncio.run(run_purge(db, config.purge_status_path, int(time.time()), scrubber=None,
                                    retention=config.session_retention_seconds))
     return 0 if result is not None else 1
 

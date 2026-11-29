@@ -375,7 +375,7 @@ async def test_ending_a_scope_stops_its_weekly_series_so_a_later_run_posts_nothi
 
 async def test_a_series_whose_scope_no_longer_resolves_is_cleared_and_posts_nothing(
         world: World, caplog: pytest.LogCaptureFixture) -> None:
-    caplog.set_level(logging.INFO, logger="lamppost_fluxer.session_jobs")
+    caplog.set_level(logging.INFO, logger="lamppost.jobs.session_jobs")
     world.state.messages[(FAR_CH, WEEKLY_MSG)] = {"embeds": []}
     weekly = await world.db.run(lambda c: _add_ended_weekly(c, world))
     await world.db.run(lambda c: subscriptions.set_mode_if(c, world.sub_id, "local", "redirect"))

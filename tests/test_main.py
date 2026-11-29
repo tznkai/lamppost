@@ -655,8 +655,7 @@ async def test_run_hands_the_session_scrubber_and_the_retention_to_the_purge_loo
             await run(config, db)
     finally:
         db.close()
-    scrub = probe.kwargs["scrub"]
-    assert isinstance(scrub.__self__, SessionPost) and scrub.__name__ == "scrub"
+    assert isinstance(probe.kwargs["scrubber"], SessionPost)   # the session post is the scrubber, as the port names it
     assert probe.kwargs["retention"] == 120
 
 

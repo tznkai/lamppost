@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Literal, Protocol, TypeAlias
 
 if TYPE_CHECKING:
     from lamppost.domain.cards import Card
+    from lamppost.domain.sessions import Session
     from lamppost.views import View
 
 
@@ -124,6 +125,14 @@ class ChatAdapter(Protocol):
         ...
 
     async def announce(self, place: PlaceRef, notice: Notice) -> Delivery:
+        ...
+
+
+class Scrubber(Protocol):
+    """Edits a due session's message to its closed form before the retention purge deletes its row. Raises on failure;
+    the purge logs the failure and deletes the row anyway."""
+
+    async def scrub(self, session: Session) -> None:
         ...
 
 
