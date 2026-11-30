@@ -176,8 +176,9 @@ def session_for_message(conn: sqlite3.Connection, message_id: str) -> int | None
 # Lookup -------------------------------------------------------------------------------------------------------
 
 def surface_for_message(conn: sqlite3.Connection, message_id: str) -> SurfaceRef | None:
-    """What a Fluxer message is, from its id: the board (object id 1), a card (its card id) or a copy (its
-    subscription id) or a session (its session id). None for any other message. The caller checks the channel and the card's state."""
+    """What a Fluxer message is, from its id: the board (object id 1), a card (its card id), a copy (its
+    subscription id) or a session (its session id). None for any other message. The caller checks the channel and
+    the card's state."""
     if conn.execute("SELECT 1 FROM fluxer_board_message WHERE message_id = ?", (message_id,)).fetchone():
         return SurfaceRef("board", 1)
     row = conn.execute("SELECT card_id FROM fluxer_card_message WHERE message_id = ?", (message_id,)).fetchone()

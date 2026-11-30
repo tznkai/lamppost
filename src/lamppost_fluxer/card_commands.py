@@ -17,7 +17,8 @@ import aiohttp
 from fluxer_client.events import MessageCreate
 from fluxer_client.rest import FluxerHTTPError, FluxerREST
 from fluxer_client.roles import RoleCache
-from lamppost_fluxer import bindings, card_fields, follow_roles, interaction_settings, play_now, polls, render, scope_cleanup, text
+from lamppost_fluxer import (bindings, card_fields, follow_roles, interaction_settings, play_now, polls, render,
+                             scope_cleanup, text)
 from lamppost.domain import sessions
 from lamppost.domain import cards, subscriptions
 from lamppost.domain.cards import SHOW_ITEMS, CardFieldError, ChannelLink

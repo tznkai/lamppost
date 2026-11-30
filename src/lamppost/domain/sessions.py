@@ -129,7 +129,8 @@ def add(conn: sqlite3.Connection, *, card_id: int, guild_id: str, channel_id: st
     if voters:
         for user_id in voters:
             conn.execute("INSERT INTO rsvp_reaction (session_id, user_id, choice, added_at, seq, implicit) "
-                         "SELECT ?, ?, 'maybe', ?, COALESCE(MAX(seq), 0) + 1, 1 FROM rsvp_reaction WHERE session_id = ?",
+                         "SELECT ?, ?, 'maybe', ?, COALESCE(MAX(seq), 0) + 1, 1 "
+                         "FROM rsvp_reaction WHERE session_id = ?",
                          (session_id, user_id, now, session_id))
         # Only the proposer is going, so the seat count cannot change the result: the session's own seats are passed.
         _settle(conn, session_id, seats, now)
@@ -152,23 +153,26 @@ def get(conn: sqlite3.Connection, session_id: int) -> Session | None:
 
 
 def upcoming_for_card(conn: sqlite3.Connection, card_id: int) -> list[Session]:
-    return _rows(conn, f"SELECT {_COLUMNS} FROM sessions WHERE card_id = ? AND state = 'upcoming' ORDER BY starts_at, id", (card_id,))
+    return _rows(conn, f"SELECT {_COLUMNS} FROM sessions WHERE card_id = ? AND state = 'upcoming' "
+                       "ORDER BY starts_at, id", (card_id,))
 
 
 def upcoming_for_scope(conn: sqlite3.Connection, card_id: int, scope_sub_id: int | None) -> list[Session]:
-    return _rows(conn, f"SELECT {_COLUMNS} FROM sessions WHERE card_id = ? AND state = 'upcoming' AND scope_sub_id IS ? ORDER BY starts_at, id",
-                 (card_id, scope_sub_id))
+    return _rows(conn, f"SELECT {_COLUMNS} FROM sessions WHERE card_id = ? AND state = 'upcoming' "
+                       "AND scope_sub_id IS ? ORDER BY starts_at, id", (card_id, scope_sub_id))
 
 
 def next_for_scope(conn: sqlite3.Connection, card_id: int, scope_sub_id: int | None, now: int) -> Session | None:
     """The soonest upcoming session of one scope of the card that has not yet ended."""
-    rows = _rows(conn, f"SELECT {_COLUMNS} FROM sessions WHERE card_id = ? AND state = 'upcoming' AND ends_at > ? AND scope_sub_id IS ? "
-                       "ORDER BY starts_at, id LIMIT 1", (card_id, now, scope_sub_id))
+    rows = _rows(conn, f"SELECT {_COLUMNS} FROM sessions WHERE card_id = ? AND state = 'upcoming' "
+                       "AND ends_at > ? AND scope_sub_id IS ? ORDER BY starts_at, id LIMIT 1",
+                 (card_id, now, scope_sub_id))
     return rows[0] if rows else None
 
 
 def next_for_card(conn: sqlite3.Connection, card_id: int, now: int) -> Session | None:
-    """The soonest upcoming home session of the card that has not yet ended. A subscription's session never shows here."""
+    """The soonest upcoming home session of the card that has not yet ended. A subscription's session never shows
+    here."""
     return next_for_scope(conn, card_id, None, now)
 
 
@@ -218,7 +222,8 @@ def upcoming_with_titles(conn: sqlite3.Connection) -> list[tuple[Session, str]]:
 
 def due_to_end(conn: sqlite3.Connection, now: int) -> list[Session]:
     """Upcoming sessions whose end time has passed."""
-    return _rows(conn, f"SELECT {_COLUMNS} FROM sessions WHERE state = 'upcoming' AND ends_at <= ? ORDER BY ends_at, id", (now,))
+    return _rows(conn, f"SELECT {_COLUMNS} FROM sessions WHERE state = 'upcoming' AND ends_at <= ? "
+                       "ORDER BY ends_at, id", (now,))
 
 
 # A closed session the retention purge may delete, with one parameter: the cutoff. The strict `<` keeps a session
@@ -237,23 +242,24 @@ def closed_before(conn: sqlite3.Connection, cutoff: int) -> list[Session]:
 def recurrence_due(conn: sqlite3.Connection, now: int) -> list[Session]:
     """Weekly occurrences whose successor is not posted yet and is due. Any state: a cancelled or ended occurrence
     still spawns its successor."""
-    return _rows(conn, f"SELECT {_COLUMNS} FROM sessions WHERE recurrence = 'weekly' AND next_posted = 0 AND starts_at + ? <= ? ORDER BY starts_at, id",
-                 (RECURRENCE_LEAD, now))
+    return _rows(conn, f"SELECT {_COLUMNS} FROM sessions WHERE recurrence = 'weekly' AND next_posted = 0 "
+                       "AND starts_at + ? <= ? ORDER BY starts_at, id", (RECURRENCE_LEAD, now))
 
 
 def headsup_candidates(conn: sqlite3.Connection, now: int) -> list[Session]:
     """Upcoming sessions that have not started and are inside their heads-up window, and have not had one yet."""
-    return _rows(conn, f"SELECT {_COLUMNS} FROM sessions WHERE state = 'upcoming' AND headsup_sent = 0 AND starts_at > ? AND starts_at - ? <= ? "
-                       "ORDER BY starts_at, id", (now, HEADSUP_WINDOW, now))
+    return _rows(conn, f"SELECT {_COLUMNS} FROM sessions WHERE state = 'upcoming' AND headsup_sent = 0 "
+                       "AND starts_at > ? AND starts_at - ? <= ? ORDER BY starts_at, id", (now, HEADSUP_WINDOW, now))
 
 
 def next_times(conn: sqlite3.Connection, now: int) -> list[int]:
     """The soonest future time of each pending job: an end, a recurrence and a heads-up. Work that is already due but
-    still pending is never a wake time, so the poller cannot spin on it. Each query ignores NULLs and the times <= now."""
+    still pending is never a wake time, so the poller cannot spin on it. Each query ignores NULLs and the times
+    <= now."""
     queries = (
         ("SELECT MIN(ends_at) FROM sessions WHERE state = 'upcoming' AND ends_at > ?", (now,)),
-        ("SELECT MIN(starts_at + ?) FROM sessions WHERE recurrence = 'weekly' AND next_posted = 0 AND starts_at + ? > ?",
-         (RECURRENCE_LEAD, RECURRENCE_LEAD, now)),
+        ("SELECT MIN(starts_at + ?) FROM sessions WHERE recurrence = 'weekly' AND next_posted = 0 "
+         "AND starts_at + ? > ?", (RECURRENCE_LEAD, RECURRENCE_LEAD, now)),
         ("SELECT MIN(starts_at - ?) FROM sessions WHERE state = 'upcoming' AND headsup_sent = 0 AND starts_at - ? > ?",
          (HEADSUP_WINDOW, HEADSUP_WINDOW, now)),
     )
@@ -461,11 +467,12 @@ def set_presence_via(conn: sqlite3.Connection, session_id: int, user_id: str, vi
 def reconcile_presence(conn: sqlite3.Connection, session: Session, actual: dict[rsvp.Choice, set[str]], now: int,
                        via: Mapping[str, int | None] | None = None,
                        kept: frozenset[tuple[str, str]] = frozenset()) -> bool:
-    """Makes the real (implicit = 0) presence rows match the reactions read from the message and its mirrors. A row whose
-    reaction is gone is deleted, and a reaction with no row is added. Each user who has any reaction on the message loses
-    their implicit row first (the proposer's going, or a voter's maybe), since it can share a key with a real row. Missing
-    rows go in the fixed order going, maybe, no, and ascending user id within a choice, so the seqs are deterministic.
-    `via` gives each user's origin (None for home): new rows take it, and the rows of users still reacting are set to it.
+    """Makes the real (implicit = 0) presence rows match the reactions read from the message and its mirrors. A row
+    whose reaction is gone is deleted, and a reaction with no row is added. Each user who has any reaction on the
+    message loses their implicit row first (the proposer's going, or a voter's maybe), since it can share a key with
+    a real row. Missing rows go in the fixed order going, maybe, no, and ascending user id within a choice, so the
+    seqs are deterministic. `via` gives each user's origin (None for home): new rows take it, and the rows of users
+    still reacting are set to it.
     `kept` lists the (user, choice) rows that are already stored and must stay as they are, with their origin: the
     reactions of a 403 mirror the bot cannot read. Neither their add nor their origin is changed. The order in which
     reactions were made while the bot was down is unknown, so this order is accepted. Returns whether a row changed (an
