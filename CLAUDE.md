@@ -400,6 +400,8 @@ a session message), `session_commands.py` (`!session`), `session_chat.py` (the c
   time and going count with no jump link (`render.next_session_for_render`), its edit is skipped, and the startup
   reconcile skips it (`session_reconcile_skipped`, reason `reactors_no_message`), so the next-session line shows the
   time and count only. A crash between the store and the show leaves exactly this state.
+  The adapter's `publish` kicks the poller after a `show_failed` refusal, so a tick that built the row's view before the
+  delete does not keep that line until its next interval.
 - Known behaviour, kept on purpose (do not change it without a decision):
   - Typed times and `!session move` refuse only times at or before now, while the 📅 poll schedule enforces the one-hour
     lead (`poll_count.LEAD_SECONDS`).
@@ -523,7 +525,9 @@ a session message), `session_commands.py` (`!session`), `session_chat.py` (the c
   `tests/migration_util.py`, which also takes `extra={component: N}` for a registered set. It pins to the version
   whose schema its assertions describe, never the latest, so later migrations do not change it. A test that needs a
   database but no particular migration uses `open_test_db(path)` from `tests/dbutil.py`, which opens every
-  registered migration set.
+  registered migration set. `tests/test_schema.py` and `tests/test_schema_bindings.py` are the exception: they run at
+  the latest schema and are exempt from pinning, because they are the latest-schema gates. A migration that adds a
+  column or a table must update their allowlists on purpose.
 - Primary codes READONLY, CANTOPEN, BUSY and PERM map to `DatabaseRefused("unavailable")` and leave the file alone.
   Only corruption codes quarantine. Quarantine moves files aside under new names and never overwrites.
 - Card slots (migration 0007): `card_voice`, `card_text_channel` and `card_address` are each keyed by
@@ -561,7 +565,8 @@ a session message), `session_commands.py` (`!session`), `session_chat.py` (the c
   id): core 13 drops `sessions.message_id` after this copy (`-- needs-extra-sets`, `-- foreign-keys: off`, 12-step
   rebuild). A session is stored first and shown second: a stored session with no binding is never shown, and a failed
   show removes its row. Until the show binds it, the session has no jump link, its edit is skipped, and reconcile skips
-  it (`reactors_no_message`), so the next-session line shows the time and count only.
+  it (`reactors_no_message`), so the next-session line shows the time and count only. Each migration script commits on
+  its own: a refused core 0013 leaves fluxer at 2 and core at 12, and a retry after the fix runs only 0013.
 - Reaction tables (migration 0006): `requests` is rebuilt with statuses `open`, `ready`, `expired` and `cleared`, and a
   partial unique index `requests_open_once` keeps one open row per card and requester. New tables: `wake_request_dm`
   (the admin DMs about a request), `card_follow_role` (`role_id` unique: a role follows one card), `card_play_now_channel`,
