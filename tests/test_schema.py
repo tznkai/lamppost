@@ -10,8 +10,8 @@ from pathlib import Path
 
 import pytest
 
-from tests.migration_util import open_at
 from lamppost.store.db import Database
+from tests.dbutil import open_test_db
 
 # Copied from the schema after src/lamppost/store/migrations/0002_cards.sql. Adding a column means updating this on purpose.
 ALLOWED_COLUMNS: dict[str, set[str]] = {
@@ -36,7 +36,7 @@ ALLOWED_COLUMNS: dict[str, set[str]] = {
                        "play_now_id"},
     "families": {"id", "created_at"},
     "family_members": {"family_id", "user_id", "relation"},
-    "sessions": {"id", "card_id", "guild_id", "channel_id", "message_id", "starts_at", "ends_at", "proposer_id",
+    "sessions": {"id", "card_id", "guild_id", "channel_id", "starts_at", "ends_at", "proposer_id",
                  "location_text", "seats", "recurrence", "series_id", "next_posted", "state", "closed_at", "moved",
                  "headsup_sent", "created_at", "scope_sub_id"},
     "rsvp_reaction": {"session_id", "user_id", "choice", "added_at", "seq", "implicit", "via_sub_id",
@@ -58,13 +58,15 @@ ALLOWED_COLUMNS: dict[str, set[str]] = {
     "poll_ballots": {"poll_id", "user_id", "dm_channel_id", "dm_message_id", "dm_failed", "answered", "reminded",
                      "via_sub_id"},
     "poll_votes": {"poll_id", "user_id", "option_id", "rank"},
+    "fluxer_session_message": {"session_id", "message_id"},
 }
 
 STRICT_TABLES = {"card_location", "card_voice", "card_text_channel", "card_address", "card_manager", "card_probe",
                  "card_subscription",
                  "card_runtime", "wake_request_dm", "card_follow_role", "card_play_now_channel",
                  "play_now", "interactions", "card_interactions_off", "reaction_degraded", "rsvp_reaction",
-                 "polls", "poll_options", "poll_ballots", "poll_votes", "subscription_follow_role", "mirror_message"}
+                 "polls", "poll_options", "poll_ballots", "poll_votes", "subscription_follow_role", "mirror_message",
+                 "fluxer_card_message", "fluxer_copy_message", "fluxer_board_message", "fluxer_session_message"}
 
 FORBIDDEN_TOKENS = {"nick", "nickname", "age", "birth", "birthday", "dob", "gender",
                     "member", "membership", "group"}
@@ -73,9 +75,10 @@ ALLOWED_GROUP_COLUMNS: set[str] = set()
 
 
 @pytest.fixture
-async def db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Database]:
-    # Pinned to core 12: core 13 drops sessions.message_id, and the session rows and allowlist here still describe 12.
-    database = open_at(tmp_path / "panel.db", monkeypatch, core=12, extra={"fluxer": 1})
+async def db(tmp_path: Path) -> AsyncIterator[Database]:
+    # The latest schema, with every registered set. This file is the latest-schema gate, so it is exempt from the
+    # pinning rule: a migration that adds a column or a table must update the allowlist here on purpose.
+    database = open_test_db(tmp_path / "panel.db")
     try:
         yield database
     finally:
@@ -91,8 +94,8 @@ async def _seed(db: Database) -> None:
     await _exec(db, "INSERT INTO families (id, created_at) VALUES (1, 1)")
     await _exec(db, "INSERT INTO cards (title, created_by, created_at, updated_at) "
                     "VALUES ('t', '1001', 1, 1)")
-    await _exec(db, "INSERT INTO sessions (card_id, guild_id, channel_id, message_id, starts_at, ends_at, "
-                    "proposer_id, created_at) VALUES (1, '3001', '3002', '3003', 10, 20, '1001', 1)")
+    await _exec(db, "INSERT INTO sessions (card_id, guild_id, channel_id, starts_at, ends_at, "
+                    "proposer_id, created_at) VALUES (1, '3001', '3002', 10, 20, '1001', 1)")
 
 
 @pytest.fixture
@@ -143,21 +146,21 @@ REJECTED: list[tuple[str, str, tuple[object, ...]]] = [
                                "VALUES (1,'1001','perhaps',1)", ()),
     ("family relation is unknown", "INSERT INTO family_members (family_id,user_id,relation) "
                                    "VALUES (1,'1001','cousin')", ()),
-    ("session ends equal starts", "INSERT INTO sessions (card_id,guild_id,channel_id,message_id,starts_at,ends_at,proposer_id,created_at) "
-                                  "VALUES (1,'3001','3002','3004',10,10,'1001',1)", ()),
-    ("session ends before starts", "INSERT INTO sessions (card_id,guild_id,channel_id,message_id,starts_at,ends_at,proposer_id,created_at) "
-                                   "VALUES (1,'3001','3002','3004',10,5,'1001',1)", ()),
+    ("session ends equal starts", "INSERT INTO sessions (card_id,guild_id,channel_id,starts_at,ends_at,proposer_id,created_at) "
+                                  "VALUES (1,'3001','3002',10,10,'1001',1)", ()),
+    ("session ends before starts", "INSERT INTO sessions (card_id,guild_id,channel_id,starts_at,ends_at,proposer_id,created_at) "
+                                   "VALUES (1,'3001','3002',10,5,'1001',1)", ()),
     ("card seats is zero", "INSERT INTO card_seats (card_id,seats) VALUES (1,0)", ()),
-    ("session seats is negative", "INSERT INTO sessions (card_id,guild_id,channel_id,message_id,starts_at,ends_at,seats,proposer_id,created_at) "
-                                  "VALUES (1,'3001','3002','3004',10,20,-1,'1001',1)", ()),
+    ("session seats is negative", "INSERT INTO sessions (card_id,guild_id,channel_id,starts_at,ends_at,seats,proposer_id,created_at) "
+                                  "VALUES (1,'3001','3002',10,20,-1,'1001',1)", ()),
     ("request kind is ping", "INSERT INTO requests (kind,card_id,requester_id,status,created_at) "
                              "VALUES ('ping',1,'1001','open',1)", ()),
     ("request status is new", "INSERT INTO requests (kind,card_id,requester_id,status,created_at) "
                               "VALUES ('wake',1,'1001','new',1)", ()),
     ("rsvp user id is a letter", "INSERT INTO rsvps (session_id,user_id,choice,responded_at) "
                                  "VALUES (1,'x','going',1)", ()),
-    ("session guild id has a dot", "INSERT INTO sessions (card_id,guild_id,channel_id,message_id,starts_at,ends_at,proposer_id,created_at) "
-                                   "VALUES (1,'1.5','3002','3004',10,20,'1001',1)", ()),
+    ("session guild id has a dot", "INSERT INTO sessions (card_id,guild_id,channel_id,starts_at,ends_at,proposer_id,created_at) "
+                                   "VALUES (1,'1.5','3002',10,20,'1001',1)", ()),
     ("location text is empty", "INSERT INTO card_location (card_id,location_text) VALUES (1,'')", ()),
     ("voice guild id has a letter", "INSERT INTO card_voice (card_id,slot,guild_id,channel_id,verified) "
                                     "VALUES (1,1,'12a','1002',1)", ()),
@@ -206,10 +209,12 @@ REJECTED: list[tuple[str, str, tuple[object, ...]]] = [
     ("card message id has a letter", "INSERT INTO fluxer_card_message (card_id,channel_id,message_id) "
                                      "VALUES (1,'3001','x1')", ()),
     ("board row is not id 1", "INSERT INTO fluxer_board_message (id,channel_id,message_id) VALUES (2,'3001','5001')", ()),
-    ("session channel id has a letter", "INSERT INTO sessions (card_id,guild_id,channel_id,message_id,starts_at,ends_at,proposer_id,created_at) "
-                                        "VALUES (1,'3001','x1','3004',10,20,'1001',1)", ()),
-    ("session message id has a letter", "INSERT INTO sessions (card_id,guild_id,channel_id,message_id,starts_at,ends_at,proposer_id,created_at) "
-                                        "VALUES (1,'3001','3002','x1',10,20,'1001',1)", ()),
+    ("session channel id has a letter", "INSERT INTO sessions (card_id,guild_id,channel_id,starts_at,ends_at,proposer_id,created_at) "
+                                        "VALUES (1,'3001','x1',10,20,'1001',1)", ()),
+    ("session binding message id has a letter", "INSERT INTO fluxer_session_message (session_id,message_id) "
+                                                "VALUES (1,'x1')", ()),
+    ("session binding message id is 26 digits", "INSERT INTO fluxer_session_message (session_id,message_id) "
+                                                "VALUES (1,?)", ("7" * 26,)),
     ("subscription guild id has a letter", "INSERT INTO card_subscription (card_id,guild_id,channel_id,paused) "
                                            "VALUES (1,'12a','2001',0)", ()),
     ("subscription guild id is 26 digits", "INSERT INTO card_subscription (card_id,guild_id,channel_id,paused) "
@@ -274,8 +279,8 @@ async def test_duplicate_slug_is_rejected(seeded: Database) -> None:
 
 async def test_strict_table_rejects_text_for_integer_column(seeded: Database) -> None:
     with pytest.raises(sqlite3.Error):
-        await _exec(seeded, "INSERT INTO sessions (card_id,guild_id,channel_id,message_id,starts_at,ends_at,proposer_id,created_at) "
-                            "VALUES (1,'3001','3002','3004','soon',20,'1001',1)")
+        await _exec(seeded, "INSERT INTO sessions (card_id,guild_id,channel_id,starts_at,ends_at,proposer_id,created_at) "
+                            "VALUES (1,'3001','3002','soon',20,'1001',1)")
 
 
 async def test_valid_base_rows_insert_and_null_approved_by_is_accepted(seeded: Database) -> None:
