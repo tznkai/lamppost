@@ -3,7 +3,7 @@
 
 # LampPost
 
-Last verified: 2026-11-27
+Last verified: 2026-11-29
 
 Standalone project. Its packages under `src/` are `lamppost` (the chat-neutral core), `lamppost_sources` (the game
 inputs), `fluxer_client` (a panel-agnostic Fluxer REST and gateway client) and `lamppost_fluxer` (the LampPost bot
@@ -45,19 +45,25 @@ Migrations: core migrations live in `src/lamppost/store/migrations/`. From core 
   card), `locks.py` (`CardLocks`, one lock per card), `card_fields.py` (the chat-neutral field validators),
   `resolver.py` (status from manager and probe results; the core decides the kind), `scope.py` (the scope a press or a
   row belongs to: home, or one local/both subscription; `resolve_scope` reads the mode again inside the caller's
-  transaction) and `policy.py` (`Admins`, the admin set).
+  transaction) and `policy.py` (`Admins`, the admin set). Session code: `domain/sessions.py` (the session store, caps,
+  presence and RSVP writes), `domain/rsvp.py` (the pure RSVP engine `apply`), `domain/session_time.py` (typed times and
+  slots), `usecases/sessions.py` (the session use cases and `view_by_id`), `jobs/session_jobs.py` (`SessionJobs`: ends,
+  weekly series, heads-up) and `jobs/purge.py` (the retention purge and its status file). `views.py` also holds
+  `SessionView`, and `ports.py` holds the `Scrubber` port.
 - `src/lamppost_sources/`: game inputs. `base.py` (result types re-exported from `lamppost.ports`, plus the probe
   helpers), `registry.py` (the kind-to-plugin map), `pterodactyl.py`, `minecraft.py`, `a2s.py`, `_probe_util.py`.
-- `src/lamppost_fluxer/`: `__main__.py` (`run|purge` entry point), `config.py`, `purge.py`, `admin.py`, `bot.py`. `bindings.py` is the only module that reads or writes the `fluxer_*` tables (where a card, a copy or the board is
+- `src/lamppost_fluxer/`: `__main__.py` (`run|purge` entry point), `config.py`, `admin.py`, `bot.py`. `bindings.py` is the only module that reads or writes the `fluxer_*` tables (where a card, a copy or the board is
   posted; migration set `fluxer`, `migrations/`). `chat.py` (`FluxerChat`, the `ChatAdapter` the core calls: it renders,
   posts, edits, reposts and seeds the messages it is given, and remembers their ids through `bindings`). Sessions:
   `scope.py` (the Fluxer scope targets and the checked play-now channel; its `resolve_scope` wraps the core's
   `domain/scope.py`), `scope_cleanup.py` (ends a scope and deletes its mirrors and rows, for a
-  mode change away from local/both and for unsubscribe), `lamppost/domain/sessions.py` (the session, presence and RSVP store, now core), `rsvp_reactions.py`
+  mode change away from local/both and for unsubscribe), `rsvp_reactions.py`
   (the RSVP emoji and `choice_for`; the pure engine is core `domain/rsvp.py`, and the typed-time parser and slots are core
   `domain/session_time.py`), `session_flow.py` (the 📅 DM flow;
-  in-memory drafts), `session_post.py` (every REST call on a session message; the games-channel guard),
-  `session_commands.py` (`!session`), `session_jobs.py` (end, recurrence, heads-up, draft expiry), `dm_router.py` (the
+  in-memory drafts; its `publish` calls `usecases/sessions.py` `propose_session`), `session_post.py` (every REST call on a session message; the games-channel guard),
+  `session_commands.py` (`!session`, calling the core use cases), `session_chat.py` (`SessionChat`: the session
+  surfaces and notices that `FluxerChat` delegates to, including the message binding), `session_jobs.py` (the facade:
+  draft expiry, then the core `SessionJobs` pass and the adapter work for each shown session), `dm_router.py` (the
   DM entry point; the non-admin path) and `dm_backoff.py` (the per-user DM-failure backoff). Polls: `polls.py` (the
   store for polls, options, ballots and votes, and the view a renderer reads), `poll_letters.py` (option letters from
   positions), `poll_reply.py` (the pure ballot-reply parser), `poll_count.py` (the pure approval and instant-runoff
@@ -299,7 +305,7 @@ Any change that moves referenced code must update `REVIEW.md` in the same change
 - Leaving a scope (a mode change away from `local` or `both`, or unsubscribe) goes through `scope_cleanup`: it ends
   the scope's upcoming sessions and open poll, clears every weekly series in the scope (ended occurrences included,
   through `cancel_card_sessions_locked`), expires its play-now posts, and deletes its mirrors. A series whose copy is
-  gone, or no longer local or both, is cleared by `session_jobs._plan_tx` and posts nothing. A paused copy's series is
+  gone, or no longer local or both, is cleared by `jobs/session_jobs.py` `_plan_tx` and posts nothing. A paused copy's series is
   kept and waits, posting again once `!card subscribe` resumes the copy. Unsubscribe then deletes the scope's rows, so
   `scope_sub_id ... ON DELETE RESTRICT` never blocks it.
 
@@ -326,49 +332,88 @@ Any change that moves referenced code must update `REVIEW.md` in the same change
 
 ## Sessions rules
 
-- Session caps are per scope (see Subscriptions and scopes).
-- Sessions are never posted to the games channel. `session_post.send_session` and `edit_session` raise
-  `GamesChannelRefused` before any REST call. The recurrence posts through `send_session` to the session's own
-  channel. `tests/test_games_channel_sessions.py` runs a full scenario and checks it.
-- Session messages come only from `render.session_message`, and their `allowed_mentions` is `{"parse": []}`. The
-  sender passes that field on unchanged.
-- RSVP reactions (✅ going, ❔ maybe, ❌ no) on a session message are state. `presses.on_reaction` hands them to
-  `Interactions.rsvp_changed` before the kill switch and the rate limit. They are never removed and never unseeded.
-- 📅 and 🔁 on a poll message are routed by message id to `Interactions.poll_reaction` in `presses.on_reaction`, before
-  the kill switch and the rate limit, as RSVPs are. Only an add counts. `PollFlow.on_poll_reaction` removes the
+Each session rule names its home. Core (`lamppost/`): `usecases/sessions.py` (the use cases and `view_by_id`),
+`domain/sessions.py` (the store, caps, presence and `write_rsvps`), `domain/rsvp.py` (the pure engine),
+`domain/session_time.py` (typed times and slots), `jobs/session_jobs.py` (ends, weekly series, heads-up) and
+`jobs/purge.py`. Adapter (`lamppost_fluxer/`): `session_flow.py` (the 📅 DM flow), `session_post.py` (every REST call on
+a session message), `session_commands.py` (`!session`), `session_chat.py` (the chat side the core calls),
+`session_jobs.py` (the facade), `rsvp_reactions.py` (the RSVP emoji), with `interactions.py`, `presses.py`,
+`dm_router.py` and `dm_backoff.py` around them.
+
+- Session caps are per scope (see Subscriptions and scopes). Core: `domain/sessions.py` `check_caps`, called from
+  `usecases/sessions.py` `propose_session` and from the weekly series in `jobs/session_jobs.py`.
+- Sessions are never posted to the games channel. Adapter: `session_post.send_session` and `edit_session` raise
+  `GamesChannelRefused` before any REST call. The recurrence posts through `send_session` to the session's own channel:
+  the core job asks for it through `chat.show`, and `session_chat.py` sends it there. `tests/test_games_channel_sessions.py`
+  runs a full scenario and checks it.
+- Session messages come only from `render.session_message` (adapter), and their `allowed_mentions` is `{"parse": []}`.
+  The sender (`session_post.py`) passes that field on unchanged.
+- RSVP reactions (✅ going, ❔ maybe, ❌ no) on a session message are state. Adapter: `presses.on_reaction` hands them to
+  `Interactions.rsvp_changed` before the kill switch and the rate limit, and that calls core `usecases/sessions.py`
+  `set_rsvp`. They are never removed and never unseeded.
+- 📅 and 🔁 on a poll message are routed by message id to `Interactions.poll_reaction` in `presses.on_reaction` (adapter),
+  before the kill switch and the rate limit, as RSVPs are. Only an add counts. `PollFlow.on_poll_reaction` removes the
   presser's reaction first, then acts only for the poll's starter or an admin (`admin.is_admin_id`).
-- The RSVP engine (`rsvp.apply`) decides every RSVP row. `sessions.write_rsvps` is the only code that rewrites `rsvps`
-  after a session exists. `sessions.add` writes the proposer's first going row when the session is created, and
-  `sessions.add_presence` replaces the implicit presence row of any user who reacts. Any user may hold an implicit row:
-  the proposer's going, and each maybe that `sessions.add(..., maybe=...)` writes for a scheduled poll's voters. The
-  reconcile drops the implicit row of every user with a reaction before it adds that user's real row. The startup
-  reconcile also carries a real row whose origin mirror is unreadable (403, dropped on 404, or no longer stored because
-  the copy left both or was unsubscribed): it stays with its origin, unless a readable message shows that user with the
-  same choice (`interactions._carry_unreadable`). A row made before its origin's current mirror was posted is carried
-  the same way, since that mirror cannot show it: the row's `via_message_id` is no longer the origin's current mirror
-  message (`sessions.predated_origin_rows`). A mirror reaction records the mirror message it was seen on, and a
-  re-reaction on a newer mirror updates only that id (`sessions.add_presence`), never the seq, so the effective choice
-  does not change. A removal the bot can see is read at the next startup.
-- The non-admin paths are `dm_router` with `help`/`!help` (the command heads; admin heads only when `admin.authorize`
-  passes; answered before a draft or ballot takes the reply), `!session` (`session_commands.py`), `!poll`, and ballot replies. `NonAdminLimiter.admit`
-  allows 5 DM commands, draft or ballot replies, or 📅 DM reactions per 60 seconds per non-admin user. Admins are exempt. A `!session`
-  change needs the session's proposer, a `!poll` sort, shown, extend or close needs the poll's starter, and either
-  may be done by `admin.authorize`. A guild message goes to `admin.handle` and never reaches the session path.
-- DM backoff (`dm_backoff.py`, in memory): a user whose DM failed gets no ordinary DM for `DM_BACKOFF_SECONDS`.
-  Promotion, cancel, move and series-stopped DMs, and the wake request close DMs (ready, expired and cleared), pass
-  `bypass=True`. Admin DMs (`notify.dm_admins`) never use the
-  backoff. A 📅 start is refused while the proposer is in backoff.
-- A reaction with no guild id (a DM reaction) goes to `SessionFlow.on_dm_reaction` and never to `presses`.
-- A `!session` change is one compare-and-set transaction under the card's lock that reads the session again; the
-  message edit and the DMs run after the lock is released. The exceptions are `cancel_card_sessions_locked` (called
-  by `!card archive` with the lock held) and `on_message_gone`, which takes no card lock. A 404 on a session edit
-  (its message was deleted) cancels an upcoming session through that hook (`SessionPost.set_on_gone`).
-- `session_jobs.SessionJobs.run` runs on every poller tick (session ends, the weekly series, the admins' heads-up
-  `sessions.HEADSUP_WINDOW` before a session with people going, draft expiry), and its next due time shortens the
-  poller's wait. A tick whose card pass did not finish runs it with `headsup=False`, because the heads-up reads the
-  cached statuses; that heads-up stays pending and goes out on the next tick whose card pass finishes. Each job lists
-  without a lock and acts under the card's lock. Known limitation: a weekly occurrence
-  is stored at most once, but a lost send response can post a second visible message, which has no row.
+- The RSVP engine decides every RSVP row. Core: `rsvp.apply` (`domain/rsvp.py`) decides it, and `sessions.write_rsvps`
+  (`domain/sessions.py`) is the only code that rewrites `rsvps` after a session exists. `sessions.add` writes the
+  proposer's first going row when the session is created, and `sessions.add_presence` replaces the implicit presence row
+  of any user who reacts. Any user may hold an implicit row: the proposer's going, and each maybe that
+  `sessions.add(..., maybe=...)` writes for a scheduled poll's voters. Adapter: the reconcile (`interactions.py`) drops
+  the implicit row of every user with a reaction before it adds that user's real row. The startup reconcile also carries
+  a real row whose origin mirror is unreadable (403, dropped on 404, or no longer stored because the copy left both or
+  was unsubscribed): it stays with its origin, unless a readable message shows that user with the same choice
+  (`interactions._carry_unreadable`). A row made before its origin's current mirror was posted is carried the same way,
+  since that mirror cannot show it: the row's `via_message_id` is no longer the origin's current mirror message
+  (core `sessions.predated_origin_rows`). A mirror reaction records the mirror message it was seen on, and a re-reaction
+  on a newer mirror updates only that id (core `sessions.add_presence`), never the seq, so the effective choice does not
+  change. A removal the bot can see is read at the next startup.
+- The non-admin paths are adapter code: `dm_router` with `help`/`!help` (the command heads; admin heads only when
+  `admin.authorize` passes; answered before a draft or ballot takes the reply), `!session` (`session_commands.py`), `!poll`,
+  and ballot replies. `NonAdminLimiter.admit` (`dm_router.py`) allows 5 DM commands, draft or ballot replies, or 📅 DM
+  reactions per 60 seconds per non-admin user. Admins are exempt. A `!session` change needs the session's proposer, a
+  `!poll` sort, shown, extend or close needs the poll's starter, and either may be done by `admin.authorize`. A guild
+  message goes to `admin.handle` and never reaches the session path.
+- DM backoff (adapter `dm_backoff.py`, in memory): a user whose DM failed gets no ordinary DM for `DM_BACKOFF_SECONDS`.
+  Promotion, cancel, move and series-stopped DMs pass `bypass=True`, which `session_chat.py` sets for the notices in
+  `BYPASS_NOTICES`. The wake request close DMs (ready, expired and cleared) pass `bypass=True` in `wake.py`. Admin DMs
+  (`notify.dm_admins`) never use the backoff. A 📅 start is refused while the proposer is in backoff (`session_flow.py`).
+- A reaction with no guild id (a DM reaction) goes to `session_flow.on_dm_reaction` (adapter) and never to `presses`.
+- A `!session` change is one compare-and-set transaction under the card's lock that reads the session again (core
+  `usecases/sessions.py`); the message edit and the DMs run after the lock is released. The exceptions are
+  `cancel_card_sessions_locked` (core; `!card archive` holds the lock) and `session_commands.on_message_gone` (adapter),
+  which takes no card lock. A 404 on a session edit (its message was deleted) cancels an upcoming session through that
+  hook (`SessionPost.set_on_gone`, wired to `session_commands.on_message_gone`).
+- Session jobs: core `SessionJobs.run` (`jobs/session_jobs.py`) runs on every poller tick (session ends, the weekly
+  series, the admins' heads-up `domain/sessions.HEADSUP_WINDOW` before a session with people going), and its next due
+  time shortens the poller's wait. The adapter facade (`lamppost_fluxer/session_jobs.py`) runs draft expiry first, then
+  the core pass. Draft expiry is adapter state and reaches the core's next due time through `extra_due`; `FluxerChat.due`
+  is the board repost only. A tick whose card pass did not finish runs the pass with `headsup=False`, because the
+  heads-up reads the cached statuses; that heads-up stays pending and goes out on the next tick whose card pass
+  finishes. Each job lists without a lock and acts under the card's lock. Known limitation: a weekly occurrence is stored
+  at most once, but a lost send response can post a second visible message, which has no row.
+- Store, then show. Core: `propose_session` stores the row, then calls `chat.show`, all under the card lock. A failed show
+  deletes the row and returns `Refused("show_failed")`. A weekly occurrence (`jobs/session_jobs.py` `_store_tx`) also
+  clears its predecessor's `next_posted` when its show fails (`_undo_tx`), so the next tick retries it. Adapter:
+  `session_chat.show` posts the message and binds it in `fluxer_session_message` (`bindings.set_session_message`); if the
+  bind fails, it deletes the message (`delete_unstored`) and the core then deletes the row. Between the store and the show,
+  or after a failed show and before its row is deleted, a stored session has no binding. Such a session renders as its
+  time and going count with no jump link (`render.next_session_for_render`), its edit is skipped, and the startup
+  reconcile skips it (`session_reconcile_skipped`, reason `reactors_no_message`), so the next-session line shows the
+  time and count only. A crash between the store and the show leaves exactly this state.
+- Known behaviour, kept on purpose (do not change it without a decision):
+  - Typed times and `!session move` refuse only times at or before now, while the 📅 poll schedule enforces the one-hour
+    lead (`poll_count.LEAD_SECONDS`).
+  - Lowering seats never demotes a going user (core `usecases/sessions.py` `_seats_tx`, `domain/sessions.py` `recompute`).
+  - `text.SESSION_CAP` and `text.SESSION_SERIES_STOPPED` hard-code the numbers 3 and 10 (adapter `text.py`), so a cap
+    change needs those strings changed too.
+  - The startup reconcile order is an integer sort of user ids (core `domain/sessions.py` `_arrival_key`). It preserves
+    today's order from the old snowflake sort; in the core, user ids are opaque strings.
+- Recorded deviations from the design:
+  - The draft expiry job stays in the adapter. It reaches the core jobs through `extra_due`, not `FluxerChat.due`.
+  - Admin notices (`session_headsup`) skip the DM backoff and go as one DM per admin (`session_chat.py` `_notify_admin`).
+  - `session_edit_failed` is logged by `session_chat.py`. It carries `status` for an HTTP error, and the exception type
+    otherwise.
+  - The `rsvp_changed` log comes from core `usecases/sessions.py`.
 
 ## Polls rules
 
@@ -565,28 +610,36 @@ Any change that moves referenced code must update `REVIEW.md` in the same change
 - `secure_delete = ON` is set, so purged rows do not survive in free pages. `.pre-v<N>` backups are not covered by that
   and keep rows purged before they were taken.
 
-## Retention purge (`purge.py`)
+## Retention purge (`lamppost/jobs/purge.py`)
+
+The purge is core code. `jobs/purge.py` holds `purge` (the scrub, then the delete), `_purge_tx`, `run_purge`, `purge_loop`
+and `write_status`. The due rule is `domain/sessions.py` `PURGE_DUE_SQL`: `closed_before` reads it, and the delete
+re-checks it. The scrub is the core `Scrubber` port (`ports.py`), which the adapter implements through `session_post.py`
+(`scrub`, and `_scrub_mirrors` for each stored mirror of the session). `lamppost_fluxer/__main__.py` passes `session_post`
+to the `run` purge and nothing to the `purge` subcommand.
 
 - A session is due when it has been ended or cancelled (`closed_at`) for more than `SESSION_RETENTION_SECONDS` (default
-  7 days), except a weekly occurrence whose successor isn't posted yet. In `run`, each due session's message is first
-  edited to its closed form without the location (the scrub). Then the rows are deleted, even if the edit failed
-  (`session_scrub_failed` is logged with the session id). The `purge` subcommand has no network, so it leaves due
-  sessions in place and reports `sessions_deferred` (status file schema 2). Upcoming sessions are never purged.
-  RSVP rows go with their session by `ON DELETE CASCADE`.
-- A request expires when `created_at` is more than 30 days ago, whatever its status.
-- A play-now post expires when `created_at` is more than 30 days ago, in either state.
+  7 days), except a weekly occurrence whose successor isn't posted yet (`PURGE_DUE_SQL`). In `run`, each due session's
+  message is first edited to its closed form without the location (the scrub, `session_post.py`). Then the rows are
+  deleted, even if the edit failed; core `purge.py` logs `session_scrub_failed` with the session id. The `purge`
+  subcommand has no network, so it leaves due sessions in place and reports `sessions_deferred` (status file schema 2).
+  Upcoming sessions are never purged. RSVP rows go with their session by `ON DELETE CASCADE`.
+- A request expires when `created_at` is more than 30 days ago, whatever its status (`jobs/purge.py`, `REQUEST_RETENTION`).
+- A play-now post expires when `created_at` is more than 30 days ago, in either state (`jobs/purge.py`).
 - A closed poll is deleted when it was closed more than `SESSION_RETENTION_SECONDS` ago, in the same transaction as the
-  sessions. Its options, ballots and votes go by cascade, with no REST call, so the `purge` subcommand deletes them too.
-  The count is `deleted.polls` in the status file.
-- Cutoffs are strict: a row exactly at a cutoff is kept. The due sessions are read first, in their own transaction. Each
-  due session is then scrubbed, outside any transaction. Every delete runs in one transaction that re-checks the due
-  rule (`sessions.PURGE_DUE_SQL`), and a WAL checkpoint follows.
-- `run` purges at startup and then every `PURGE_INTERVAL_SECONDS`. A failed purge logs `purge_failed`, is recorded
-  in the status file, and the bot keeps running.
-- The status file (`PURGE_STATUS_PATH`, default `DATA_DIR/purge-status.json`) is written atomically, mode 0644, and
-  holds only timestamps and counts. A checkpoint failure after the commit is reported as `ok: false` with zero counts,
-  though the rows may already be gone.
-- `purge` subcommand exit codes: 0 success, 1 purge failed, 2 config error, 3 database refused.
+  sessions (`_purge_tx`). Its options, ballots and votes go by cascade, with no REST call, so the `purge` subcommand
+  deletes them too. The count is `deleted.polls` in the status file.
+- Cutoffs are strict: a row exactly at a cutoff is kept. The due sessions are read first, in their own transaction
+  (`closed_before`). Each due session is then scrubbed, outside any transaction. Every delete runs in one transaction that
+  re-checks the due rule, and a WAL checkpoint follows.
+- `run` purges at startup and then every `PURGE_INTERVAL_SECONDS`: `lamppost_fluxer/__main__.py` starts the core
+  `purge_loop`. A failed purge logs `purge_failed` (core `run_purge`), is recorded in the status file, and the bot keeps
+  running.
+- The status file (`PURGE_STATUS_PATH`, default `DATA_DIR/purge-status.json`) is written by core `write_status`
+  atomically, mode 0644, and holds only timestamps and counts. A checkpoint failure after the commit is reported as
+  `ok: false` with zero counts, though the rows may already be gone.
+- `purge` subcommand exit codes (`lamppost_fluxer/__main__.py`): 0 success, 1 purge failed, 2 config error, 3 database
+  refused.
 
 ## Live tools (`tools/live/`)
 
