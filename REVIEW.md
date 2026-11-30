@@ -246,7 +246,7 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 - `src/lamppost_sources/_probe_util.py:48` `never let a library message escape` — the catch-all. A library's error text is never returned.
 - `tests/test_repo_hygiene.py:472` `def boundary_offenders(` — the import scan for the core and the sources, including imports under `if TYPE_CHECKING:`. It reports the path and module only.
 - `tests/test_repo_hygiene.py:526` `def test_core_never_imports_an_adapter_or_the_client(` — the core imports no adapter, client, Pillow or aiohttp.
-- `tests/test_repo_hygiene.py:532` `def test_sources_import_only_the_ports_logs_and_their_own_package(` — the sources import from the project only `lamppost.ports`, `lamppost.logs` and their own package.
+- `tests/test_repo_hygiene.py:545` `def test_sources_import_only_the_ports_logs_and_their_own_package(` — the sources import from the project only `lamppost.ports`, `lamppost.logs` and their own package.
 
 ## Card rendering
 
@@ -327,9 +327,9 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 
 ## Private denylist
 
-- `tests/test_repo_hygiene.py:580` `return Path(common).parent / DENYLIST_RELATIVE` — the denylist lives in the main checkout's `docs/private/`, found through the git common directory, so a worktree reads the same file. The path is computed and the file is not opened here.
-- `tests/test_repo_hygiene.py:608` `offenders.append(f"{path.relative_to(root)}:{number}")` — a finding is the path and the line only. The denylisted literal is never printed. Secret files are skipped before any read.
-- `tests/test_repo_hygiene.py:663` `pytest.skip("private denylist absent")` — where the denylist is absent, as in the published split repository, the test skips.
+- `tests/test_repo_hygiene.py:593` `return Path(common).parent / DENYLIST_RELATIVE` — the denylist lives in the main checkout's `docs/private/`, found through the git common directory, so a worktree reads the same file. The path is computed and the file is not opened here.
+- `tests/test_repo_hygiene.py:621` `offenders.append(f"{path.relative_to(root)}:{number}")` — a finding is the path and the line only. The denylisted literal is never printed. Secret files are skipped before any read.
+- `tests/test_repo_hygiene.py:676` `pytest.skip("private denylist absent")` — where the denylist is absent, as in the published split repository, the test skips.
 
 ## Session time parser
 

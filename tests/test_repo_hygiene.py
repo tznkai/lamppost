@@ -529,6 +529,19 @@ def test_core_never_imports_an_adapter_or_the_client():
     assert boundary_offenders(PROJECT / "src" / "lamppost", forbidden=CORE_FORBIDDEN) == []
 
 
+# The session use-case layer and its jobs and purge are core code. Each must exist, or the core-wide scans above
+# would still pass over a tree where they were moved away.
+SESSION_CORE_MODULES = ("usecases/sessions.py", "jobs/session_jobs.py", "jobs/purge.py")
+
+
+def test_session_core_modules_exist_and_stay_in_the_boundary():
+    # Guard against a vacuous pass: each named module must be present before the boundary is checked for it.
+    core = PROJECT / "src" / "lamppost"
+    for rel in SESSION_CORE_MODULES:
+        assert (core / rel).is_file(), f"lamppost core module is missing: {rel}"
+    assert boundary_offenders(core, forbidden=CORE_FORBIDDEN) == []
+
+
 def test_sources_import_only_the_ports_logs_and_their_own_package():
     # Guard against a vacuous pass: the sources package must exist before its imports can be checked.
     assert (PROJECT / "src" / "lamppost_sources" / "__init__.py").is_file(), "lamppost_sources package is missing"
