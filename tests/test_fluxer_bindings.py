@@ -5,12 +5,13 @@ compare-and-set writes that a MESSAGE_DELETE can race. These cases moved here fr
 
 from __future__ import annotations
 
+import sqlite3
 from collections.abc import AsyncIterator
 from pathlib import Path
 
 import pytest
 
-from lamppost.domain import cards, subscriptions
+from lamppost.domain import cards, sessions, subscriptions
 from lamppost.ports import SurfaceRef
 from lamppost.store.db import Database
 from lamppost_fluxer import bindings
@@ -228,3 +229,69 @@ async def test_subscription_for_message_finds_the_copy_holding_that_message(db: 
 
     assert found is not None and found.id == sub_id and found.card_id == card_id
     assert await db.run(lambda c: bindings.subscription_for_message(c, LATER_MESSAGE)) is None
+
+
+# Session messages ---------------------------------------------------------------------------------------------
+
+async def _session(db: Database, card_id: int) -> int:
+    return await db.run(lambda c: sessions.add(c, card_id=card_id, guild_id=GUILD, channel_id=CHANNEL,
+                                               starts_at=100, ends_at=200, proposer_id="1001", now=1))
+
+
+async def test_a_new_session_has_no_message_until_it_is_bound(db: Database, card_id: int) -> None:
+    session_id = await _session(db, card_id)
+
+    assert await db.run(lambda c: bindings.session_message(c, session_id)) is None
+    assert await db.run(lambda c: bindings.session_for_message(c, MESSAGE)) is None
+
+
+async def test_set_session_message_binds_the_message_both_ways(db: Database, card_id: int) -> None:
+    session_id = await _session(db, card_id)
+
+    await db.run(lambda c: bindings.set_session_message(c, session_id, MESSAGE))
+
+    assert await db.run(lambda c: bindings.session_message(c, session_id)) == MESSAGE
+    assert await db.run(lambda c: bindings.session_for_message(c, MESSAGE)) == session_id
+
+
+async def test_surface_for_a_session_message_names_the_session(db: Database, card_id: int) -> None:
+    session_id = await _session(db, card_id)
+    await db.run(lambda c: bindings.set_session_message(c, session_id, MESSAGE))
+
+    assert await db.run(lambda c: bindings.surface_for_message(c, MESSAGE)) == SurfaceRef("session", session_id)
+
+
+async def test_clear_session_message_if_leaves_the_row_for_a_different_message(db: Database, card_id: int) -> None:
+    session_id = await _session(db, card_id)
+    await db.run(lambda c: bindings.set_session_message(c, session_id, MESSAGE))
+
+    assert await db.run(lambda c: bindings.clear_session_message_if(c, session_id, LATER_MESSAGE)) is False
+    assert await db.run(lambda c: bindings.session_message(c, session_id)) == MESSAGE
+
+
+async def test_clear_session_message_if_removes_the_row_for_the_same_message(db: Database, card_id: int) -> None:
+    session_id = await _session(db, card_id)
+    await db.run(lambda c: bindings.set_session_message(c, session_id, MESSAGE))
+
+    assert await db.run(lambda c: bindings.clear_session_message_if(c, session_id, MESSAGE)) is True
+    assert await db.run(lambda c: bindings.session_message(c, session_id)) is None
+    assert await db.run(lambda c: bindings.surface_for_message(c, MESSAGE)) is None
+
+
+async def test_deleting_a_session_deletes_its_binding(db: Database, card_id: int) -> None:
+    session_id = await _session(db, card_id)
+    await db.run(lambda c: bindings.set_session_message(c, session_id, MESSAGE))
+
+    await db.run(lambda c: sessions.delete(c, session_id))
+
+    assert await db.run(lambda c: c.execute("SELECT COUNT(*) FROM fluxer_session_message").fetchone()[0]) == 0
+
+
+async def test_a_message_id_cannot_be_bound_to_two_sessions(db: Database, card_id: int) -> None:
+    first = await _session(db, card_id)
+    second = await _session(db, card_id)
+    await db.run(lambda c: bindings.set_session_message(c, first, MESSAGE))
+
+    with pytest.raises(sqlite3.IntegrityError, match="UNIQUE constraint failed"):
+        await db.run(lambda c: bindings.set_session_message(c, second, MESSAGE))
+    assert await db.run(lambda c: bindings.session_message(c, second)) is None
