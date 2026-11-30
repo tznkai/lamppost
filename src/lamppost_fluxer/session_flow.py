@@ -339,6 +339,9 @@ class SessionFlow:
                                        scope_sub_id=scope_sub_id, slot=slot, channel_id=channel_id,
                                        guild_id=guild_id, maybe=maybe)
         if isinstance(result, Refused):
+            if result.reason == "show_failed":
+                # The row was stored and deleted under the lock. A tick may have built its next-session view meanwhile.
+                self._kick()
             return published_for_refusal(result, card.title)
         session_id = result.object_id
         message_id = await self._db.run(lambda c: bindings.session_message(c, session_id))

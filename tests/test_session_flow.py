@@ -681,6 +681,19 @@ async def test_a_failed_session_post_tells_the_proposer_and_stores_nothing(build
     assert await world.db.run(lambda c: sessions.upcoming_for_card(c, world.card_id)) == []
 
 
+async def test_a_failed_show_kicks_the_poller_so_no_tick_keeps_the_deleted_row(build: Any) -> None:
+    # A tick may build its next-session views while the row is stored, then wait on the card lock. Once the show fails
+    # and the row is deleted, the poller must run again, or that view keeps the phantom line for a whole tick.
+    world = await build()
+    confirm = await confirm_slot(world, 1)
+    world.state.overrides[f"POST {PLAY_NOW_POSTS}"] = Override(status=500, body=SERVER_ERROR)
+
+    await world.flow.on_dm_reaction(dm_reaction(PROPOSER, dm_channel_of(world), confirm, rsvp_reactions.GOING_EMOJI))
+
+    assert await world.db.run(lambda c: sessions.upcoming_for_card(c, world.card_id)) == []
+    assert world.kicks == [1]
+
+
 async def test_a_failed_store_posts_nothing_and_tells_the_proposer(build: Any,
                                                                    monkeypatch: pytest.MonkeyPatch) -> None:
     # Store first, then show: a refused store means no message is sent at all.
