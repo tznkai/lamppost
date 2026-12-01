@@ -478,6 +478,32 @@ async def test_a_failed_binding_store_deletes_the_posted_occurrence_and_the_next
     assert [s.starts_at for s in await world.db.run(sessions.all_upcoming)] == [NEXT]
 
 
+async def test_an_unbound_weekly_occurrence_is_cleared_at_startup_and_the_next_run_posts_it_once(world: World) -> None:
+    sid = await add_session(world, recurrence="weekly")
+
+    def store_without_show(conn: Any) -> int:
+        # The store half of a successor, then a crash before its show: marked and stored, never bound.
+        old = sessions.get(conn, sid)
+        assert old is not None
+        assert sessions.mark_next_posted_if(conn, sid)
+        return sessions.add(conn, card_id=world.card_id, guild_id=GUILD, channel_id=SESSION_CH, starts_at=NEXT,
+                            ends_at=NEXT + HOUR, proposer_id=PROPOSER, now=1, recurrence="weekly",
+                            series_id=old.series_id, proposer_cap=False)
+
+    orphan = await world.db.run(store_without_show)
+    assert await world.db.run(bindings.clear_unbound_upcoming) == [orphan]
+    assert not (await row(world, sid)).next_posted
+    assert await world.db.run(lambda c: sessions.get(c, orphan)) is None
+
+    world.clock.now = S + DAY
+    await world.jobs.run()
+    [sent] = posts(world)
+    assert sent.path == SESSION_POSTS
+    new = await row_by_message(world, _posted_id(world))
+    assert new.starts_at == NEXT
+    assert [s.id for s in await world.db.run(sessions.all_upcoming)] == [new.id]
+
+
 async def test_a_posted_occurrence_kicks_the_poller_once(world: World) -> None:
     await add_session(world, ends=S + 2 * DAY, recurrence="weekly")   # still running when its successor is posted
     world.clock.now = S + DAY

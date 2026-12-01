@@ -20,6 +20,7 @@ import aiohttp
 from fluxer_client.gateway import FatalGatewayError, Gateway
 from fluxer_client.rest import FluxerREST, resolve_endpoints
 from fluxer_client.roles import RoleCache
+from lamppost_fluxer import bindings
 from lamppost_fluxer.bot import Bot
 from lamppost_fluxer.card_commands import CardContext
 from lamppost_fluxer.config import Config, ConfigError
@@ -167,6 +168,9 @@ async def run(config: Config, db: Database) -> None:
                       on_message_delete=poller.on_message_delete, presses=presses, identity=identity,
                       on_games_message=poller.on_games_message, dm_router=dm_router,
                       on_dm_reaction=session_flow.on_dm_reaction)
+            # Before the gateway connects: no DM flow or show can be in flight, so any upcoming session with no home message
+            # is residue from an earlier run, and it is removed before the reconcile and the poller's first tick see it.
+            await clear_unbound_sessions(db)
             gateway = Gateway(session, gateway_url, config.token, bot.on_dispatch, properties=IDENTIFY_PROPERTIES)
             gw_task = asyncio.create_task(gateway.run())
             # Started only now: a stop that won discovery above never starts a purge or the poller. The purge loop
@@ -207,6 +211,19 @@ async def run(config: Config, db: Database) -> None:
                                 await purge_task
     finally:
         stop_task.cancel()
+
+
+async def clear_unbound_sessions(db: Database) -> None:
+    """Once per start, before the gateway connects: removes the upcoming sessions stored but never shown, so each is gone
+    before the reconcile and the session jobs run. Logs the session ids only. A failure is logged and startup goes on; the
+    rows stay until the next start."""
+    try:
+        removed = await db.run(bindings.clear_unbound_upcoming)
+    except Exception as exc:  # noqa: BLE001 - the rows stay for the next start; the bot still runs
+        log_event(log, "session_unbound_clear_failed", level=logging.WARNING, reason=type(exc).__name__)
+        return
+    for session_id in removed:
+        log_event(log, "session_unbound_cleared", session_id=session_id)
 
 
 def purge_once(config: Config, db: Database) -> int:

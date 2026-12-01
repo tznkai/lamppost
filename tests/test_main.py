@@ -26,9 +26,11 @@ import pytest
 from aiohttp import web
 
 from tests.dbutil import open_test_db
+from tests.session_util import shown_session
 import lamppost_fluxer.__main__ as panel_main
 from fluxer_client.gateway import FatalGatewayError
-from lamppost.domain import cards
+from lamppost.domain import cards, sessions
+from lamppost_fluxer import bindings
 from lamppost_fluxer import text as panel_text
 from lamppost_fluxer.__main__ import IDENTIFY_PROPERTIES, purge_once, run
 from lamppost_fluxer.config import Config
@@ -657,6 +659,43 @@ async def test_run_hands_the_session_scrubber_and_the_retention_to_the_purge_loo
         db.close()
     assert isinstance(probe.kwargs["scrubber"], SessionPost)   # the session post is the scrubber, as the port names it
     assert probe.kwargs["retention"] == 120
+
+
+async def test_startup_clears_unbound_sessions_before_the_gateway_connects(aiohttp_server, tmp_path, monkeypatch):
+    _probe_poller(monkeypatch)
+    events: list[str] = []
+    original = bindings.clear_unbound_upcoming
+
+    def spy(conn: sqlite3.Connection) -> list[int]:
+        events.append("cleanup")
+        return original(conn)
+
+    monkeypatch.setattr(bindings, "clear_unbound_upcoming", spy)
+
+    async def gateway_script(ws, index, state):
+        events.append("gateway")
+        await send(ws, 10, {"heartbeat_interval": 30000})
+        await expect(ws, 2)
+        await ws.close(code=4004)
+
+    config, db = await _in_process_panel(aiohttp_server, tmp_path, gateway_script)
+
+    def seed(conn: sqlite3.Connection) -> int:
+        card = cards.create_card(conn, slug="lobby", title="Lobby", author_id="1001", now=1)
+        cards.set_state(conn, card, "live", 1)
+        sessions.add(conn, card_id=card, guild_id="2001", channel_id="3200", starts_at=1_800_000_000,
+                     ends_at=1_800_003_600, proposer_id="6201", now=1, proposer_cap=False)
+        return shown_session(conn, message_id="7001", card_id=card, guild_id="2001", channel_id="3200",
+                             starts_at=1_800_010_000, ends_at=1_800_013_600, proposer_id="6201", now=1)
+
+    try:
+        await db.run(seed)
+        with pytest.raises(FatalGatewayError):
+            await run(config, db)
+        assert events.index("cleanup") < events.index("gateway")
+        assert [s.starts_at for s in await db.run(sessions.all_upcoming)] == [1_800_010_000]
+    finally:
+        db.close()
 
 
 class _PollerProbe:

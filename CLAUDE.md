@@ -399,7 +399,10 @@ a session message), `session_commands.py` (`!session`), `session_chat.py` (the c
   or after a failed show and before its row is deleted, a stored session has no binding. Such a session renders as its
   time and going count with no jump link (`render.next_session_for_render`), its edit is skipped, and the startup
   reconcile skips it (`session_reconcile_skipped`, reason `reactors_no_message`), so the next-session line shows the
-  time and count only. A crash between the store and the show leaves exactly this state.
+  time and count only. An unbound upcoming session can exist only between a store and its show, or until the next
+  start: `__main__.clear_unbound_sessions` runs before the gateway connects and deletes every such row
+  (`bindings.clear_unbound_upcoming`, core `sessions.delete_unshown`), and a weekly occurrence's predecessor is unmarked
+  so the next session-jobs run posts it again.
   The adapter's `publish` kicks the poller after a `show_failed` refusal, so a tick that built the row's view before the
   delete does not keep that line until its next interval.
 - Known behaviour, kept on purpose (do not change it without a decision):

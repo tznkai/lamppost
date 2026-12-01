@@ -13,7 +13,7 @@ from __future__ import annotations
 import sqlite3
 from dataclasses import dataclass
 
-from lamppost.domain import cards, subscriptions
+from lamppost.domain import cards, sessions, subscriptions
 from lamppost.ports import SurfaceRef
 
 
@@ -165,6 +165,17 @@ def clear_session_message_if(conn: sqlite3.Connection, session_id: int, message_
     cur = conn.execute("DELETE FROM fluxer_session_message WHERE session_id = ? AND message_id = ?",
                        (session_id, message_id))
     return cur.rowcount == 1
+
+
+def clear_unbound_upcoming(conn: sqlite3.Connection) -> list[int]:
+    """Removes every upcoming session that has no home message: one stored and never shown, left by a crash between the
+    store and the bind, or by a failed undo. Only startup calls it, before the gateway and the poller start, so no show is
+    in flight. The candidates are read and the core deletes them in this one transaction, and the core deletes each only
+    while it is still upcoming. Returns the removed session ids."""
+    rows = conn.execute(
+        "SELECT s.id FROM sessions s WHERE s.state = 'upcoming' "
+        "AND NOT EXISTS (SELECT 1 FROM fluxer_session_message m WHERE m.session_id = s.id) ORDER BY s.id").fetchall()
+    return sessions.delete_unshown(conn, [row[0] for row in rows])
 
 
 def session_for_message(conn: sqlite3.Connection, message_id: str) -> int | None:

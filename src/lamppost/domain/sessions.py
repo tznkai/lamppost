@@ -317,6 +317,29 @@ def delete(conn: sqlite3.Connection, session_id: int) -> None:
     conn.execute("DELETE FROM sessions WHERE id = ?", (session_id,))
 
 
+def delete_unshown(conn: sqlite3.Connection, session_ids: list[int]) -> list[int]:
+    """Removes upcoming sessions that were stored and never shown, at startup, before anything can show one. The caller
+    found them unbound in this same transaction. Each row is deleted only while it is still upcoming. A weekly
+    occurrence's predecessor is the latest earlier row of its series that marks its successor posted: that mark is
+    cleared as `_undo_tx` clears it, so the next session-jobs run posts the occurrence again. Returns the ids removed."""
+    removed: list[int] = []
+    for session_id in session_ids:
+        session = get(conn, session_id)
+        if session is None or session.state != "upcoming":
+            continue
+        cur = conn.execute("DELETE FROM sessions WHERE id = ? AND state = 'upcoming'", (session_id,))
+        if cur.rowcount != 1:
+            continue
+        if session.recurrence == "weekly":
+            predecessor = conn.execute(
+                "SELECT id FROM sessions WHERE series_id = ? AND id < ? AND next_posted = 1 ORDER BY id DESC LIMIT 1",
+                (session.series_id, session_id)).fetchone()
+            if predecessor is not None:
+                unmark_next_posted(conn, predecessor[0])
+        removed.append(session_id)
+    return removed
+
+
 def mark_headsup_if(conn: sqlite3.Connection, session_id: int) -> bool:
     cur = conn.execute("UPDATE sessions SET headsup_sent = 1 WHERE id = ? AND headsup_sent = 0 AND state = 'upcoming'",
                        (session_id,))
