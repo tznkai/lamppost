@@ -269,26 +269,19 @@ class SessionPost:
             return None
         return render.jump_link(text.SESSION_LINK_LABEL, self._config.instance_url, *jump)
 
-    async def dm_attendees_linked(self, session: Session, *, exclude: str | None,
-                                  content_for: Callable[[str | None], str]) -> int:
-        """Like `dm_attendees`, but each attendee's DM is built from the link it carries: `content_for` gets the user's
-        `link_for` (None when there is none). Bypasses the DM backoff (AC7.2). Returns how many DMs were attempted."""
-        attendees = await self._db.run(lambda c: sessions.attendees(c, session.id))
-        targets = [user_id for user_id in attendees if user_id != exclude]
-        for user_id in targets:
-            link = await self.link_for(session, user_id)
-            await notify.dm_user(self._rest, user_id, content_for(link), backoff=self._backoff, bypass=True)
-        return len(targets)
-
     async def dm_promoted(self, session: Session, card: Card, user_ids: list[str]) -> None:
         """One promotion DM per user, in order, each with the jump link its user is given (`link_for`): the home message,
-        or the mirror for a far user. Shared by the RSVP path, the reconcile and the seats command. A promotion DM never
-        consults the DM backoff (AC7.2)."""
-        title = render.escape(card.title)
+        or the mirror for a far user. Used by the startup reconcile; the live RSVP and seats paths reach the same wording
+        through `SessionChat`. A promotion DM never consults the DM backoff (AC7.2)."""
         for user_id in user_ids:
             link = await self.link_for(session, user_id)
-            if link is None:
-                content = text.SESSION_PROMOTED_NO_LINK.format(card=title)
-            else:
-                content = text.SESSION_PROMOTED.format(card=title, link=link)
-            await notify.dm_user(self._rest, user_id, content, backoff=self._backoff, bypass=True)
+            await notify.dm_user(self._rest, user_id, promotion_content(card, link), backoff=self._backoff, bypass=True)
+
+
+def promotion_content(card: Card, link: str | None) -> str:
+    """The promotion DM's wording: the card's title, then the jump link when the user has one. The one place this text
+    is built, shared by the live promotion notice (`SessionChat`) and the startup reconcile (`SessionPost.dm_promoted`)."""
+    title = render.escape(card.title)
+    if link is None:
+        return text.SESSION_PROMOTED_NO_LINK.format(card=title)
+    return text.SESSION_PROMOTED.format(card=title, link=link)

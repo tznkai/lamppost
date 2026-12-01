@@ -26,7 +26,7 @@ from lamppost_fluxer import bindings, notify, render, text
 from lamppost_fluxer.config import Config
 from lamppost_fluxer.dm_backoff import DmBackoff
 from lamppost_fluxer.scope import scope_target
-from lamppost_fluxer.session_post import SessionPost
+from lamppost_fluxer.session_post import SessionPost, promotion_content
 
 log = logging.getLogger(__name__)
 
@@ -156,10 +156,7 @@ class SessionChat:
                 return text.SESSION_MOVED_DM_NO_LINK.format(card=title, ts=session.starts_at)
             return text.SESSION_MOVED_DM.format(card=title, ts=session.starts_at, link=link)
         if reason == "session_promoted":
-            link = await self._post.link_for(session, user_id)
-            if link is None:
-                return text.SESSION_PROMOTED_NO_LINK.format(card=title)
-            return text.SESSION_PROMOTED.format(card=title, link=link)
+            return promotion_content(card, await self._post.link_for(session, user_id))
         return None
 
     def _render(self, view: SessionView) -> dict[str, Any]:

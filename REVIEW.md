@@ -367,7 +367,7 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 - `src/lamppost/domain/rsvp.py:59` `while waiting and (seats is None or len(going) < seats):` — the promotion loop fills free seats from the front of the waiting list.
 - `src/lamppost/domain/rsvp.py:62` `if state[u] == "waiting":` — `promoted` lists only users who were waiting before this run. A newcomer who takes a free seat is not reported as promoted.
 - `src/lamppost/domain/sessions.py:421` `DELETE FROM rsvp_reaction WHERE session_id` — a user's first real reaction replaces their implicit row (the proposer's going, or a poll voter's maybe), so both rows never coexist.
-- `src/lamppost_fluxer/session_post.py:283` `async def dm_promoted(` — one promotion DM per promoted user. It bypasses the DM backoff.
+- `src/lamppost_fluxer/session_post.py:272` `async def dm_promoted(` — one promotion DM per promoted user. It bypasses the DM backoff.
 - `src/lamppost/usecases/sessions.py:173` `async with deps.locks.get(card_id):` — the propose's store and show run under the card lock, and the target is checked again inside it.
 - `src/lamppost/usecases/sessions.py:102` `if not sessions.cancel_if(conn, session_id, now):` — the cancel is a compare-and-set: it changes only an upcoming session, so a cancel that lost a race is refused.
 - `src/lamppost/usecases/sessions.py:199` `await deps.db.run(lambda c: sessions.delete(c, session_id))` — a session whose show failed is removed in the same use case, so nothing stays stored without a message.
