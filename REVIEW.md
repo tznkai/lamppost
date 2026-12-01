@@ -17,10 +17,10 @@ Paths are relative to this directory.
 - `src/fluxer_client/rest.py:102` `self._headers = {"Authorization": f"Bot {token}"}` — the only place REST sends the token. It goes in a header, never in a URL or a log line.
 - `src/fluxer_client/gateway.py:135` `"token": self.token, "session_id"` — the resume frame (op 6) carries the token.
 - `src/fluxer_client/gateway.py:173` `"token": self.token,` — the identify frame (op 2) carries the token.
-- `src/lamppost_fluxer/__main__.py:246` `print(f"Configuration error: {exc}"` — one of the two panel prints (the other is the usage line below). It writes to stderr a configuration message, which names variables and never values.
-- `src/lamppost_fluxer/__main__.py:241` `print(USAGE, file=sys.stderr)` — the second panel print, for a bad command line. It writes the fixed `USAGE` text to stderr, which names no values.
-- `src/lamppost_fluxer/__main__.py:248` `setup_logging(config.log_level, [s for s in (config.token, config.pterodactyl_api_key) if s])` — the token and the Pterodactyl key are handed to the redaction filter before anything can log.
-- `src/lamppost_fluxer/__main__.py:265` `last resort: log (redacted) and exit 1` — the last-resort catch-all logs through the redacting handler and returns 1. No raw traceback reaches stderr.
+- `src/lamppost_fluxer/__main__.py:249` `print(f"Configuration error: {exc}"` — one of the two panel prints (the other is the usage line below). It writes to stderr a configuration message, which names variables and never values.
+- `src/lamppost_fluxer/__main__.py:244` `print(USAGE, file=sys.stderr)` — the second panel print, for a bad command line. It writes the fixed `USAGE` text to stderr, which names no values.
+- `src/lamppost_fluxer/__main__.py:251` `setup_logging(config.log_level, [s for s in (config.token, config.pterodactyl_api_key) if s])` — the token and the Pterodactyl key are handed to the redaction filter before anything can log.
+- `src/lamppost_fluxer/__main__.py:268` `last resort: log (redacted) and exit 1` — the last-resort catch-all logs through the redacting handler and returns 1. No raw traceback reaches stderr.
 
 ## Logging
 
@@ -349,7 +349,7 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 - `src/lamppost/jobs/purge.py:83` `"session_scrub_failed"` — a failed scrub is logged with the session id and the exception type only.
 - `src/lamppost/jobs/purge.py:86` `_purge_tx(conn, now, session_ids=session_ids` — the delete runs for every due id after the loop, even when a scrub failed. The delete re-checks the due rule, so a row that changed since it was read is kept.
 - `src/lamppost_fluxer/__main__.py:179` `scrubber=session_post,` — the `run` purge is the only caller that gets the scrubber.
-- `src/lamppost_fluxer/__main__.py:232` `scrubber=None,` — the `purge` subcommand passes no scrubber, so due sessions stay in place and are reported as deferred.
+- `src/lamppost_fluxer/__main__.py:235` `scrubber=None,` — the `purge` subcommand passes no scrubber, so due sessions stay in place and are reported as deferred.
 
 ## Session jobs (core)
 
@@ -358,7 +358,7 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 - `src/lamppost/jobs/session_jobs.py:120` `if not sessions.mark_next_posted_if(conn, session.id):` — the compare-and-set that stops a second writer from storing the same weekly successor.
 - `src/lamppost/jobs/session_jobs.py:148` `if not sessions.mark_headsup_if(conn, session.id):` — the compare-and-set that marks the heads-up sent, so a second run sends none.
 - `src/lamppost/jobs/session_jobs.py:271` `async with deps.locks.get(card_id):` — the heads-up reads the server status and marks the heads-up under the card's lock.
-- `src/lamppost/domain/sessions.py:330` `DELETE FROM sessions WHERE id = ? AND state = 'upcoming'` — the startup cleanup deletes a stored-but-never-shown upcoming session only while it is still upcoming. It runs once, before the gateway connects, in the same transaction that found the row unbound, so no show can bind it in between.
+- `src/lamppost/domain/sessions.py:341` `DELETE FROM sessions WHERE id = ? AND state = 'upcoming'` — the startup cleanup deletes a stored-but-never-shown upcoming session only while it is still upcoming. It runs once, before the gateway connects, in the same transaction that found the row unbound, so no show can bind it in between.
 
 ## Waitlist promotion
 
@@ -366,7 +366,7 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 - `src/lamppost/domain/rsvp.py:51` `newcomers = sorted(` — a new reaction is queued by the order it was added. A newcomer who finds the seats full joins the back of the waiting list.
 - `src/lamppost/domain/rsvp.py:59` `while waiting and (seats is None or len(going) < seats):` — the promotion loop fills free seats from the front of the waiting list.
 - `src/lamppost/domain/rsvp.py:62` `if state[u] == "waiting":` — `promoted` lists only users who were waiting before this run. A newcomer who takes a free seat is not reported as promoted.
-- `src/lamppost/domain/sessions.py:408` `DELETE FROM rsvp_reaction WHERE session_id` — a user's first real reaction replaces their implicit row (the proposer's going, or a poll voter's maybe), so both rows never coexist.
+- `src/lamppost/domain/sessions.py:421` `DELETE FROM rsvp_reaction WHERE session_id` — a user's first real reaction replaces their implicit row (the proposer's going, or a poll voter's maybe), so both rows never coexist.
 - `src/lamppost_fluxer/session_post.py:283` `async def dm_promoted(` — one promotion DM per promoted user. It bypasses the DM backoff.
 - `src/lamppost/usecases/sessions.py:173` `async with deps.locks.get(card_id):` — the propose's store and show run under the card lock, and the target is checked again inside it.
 - `src/lamppost/usecases/sessions.py:102` `if not sessions.cancel_if(conn, session_id, now):` — the cancel is a compare-and-set: it changes only an upcoming session, so a cancel that lost a race is refused.

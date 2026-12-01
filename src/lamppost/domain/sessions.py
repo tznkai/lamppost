@@ -317,12 +317,23 @@ def delete(conn: sqlite3.Connection, session_id: int) -> None:
     conn.execute("DELETE FROM sessions WHERE id = ?", (session_id,))
 
 
-def delete_unshown(conn: sqlite3.Connection, session_ids: list[int]) -> list[int]:
+@dataclass(frozen=True)
+class Unshown:
+    """What `delete_unshown` did: the ids it deleted, and the ids of the cleared weekly occurrences whose series ended
+    because their predecessor was gone (purged)."""
+    removed: list[int]
+    series_ended: list[int]
+
+
+def delete_unshown(conn: sqlite3.Connection, session_ids: list[int]) -> Unshown:
     """Removes upcoming sessions that were stored and never shown, at startup, before anything can show one. The caller
     found them unbound in this same transaction. Each row is deleted only while it is still upcoming. A weekly
-    occurrence's predecessor is the latest earlier row of its series that marks its successor posted: that mark is
-    cleared as `_undo_tx` clears it, so the next session-jobs run posts the occurrence again. Returns the ids removed."""
+    occurrence that has not posted its successor unmarks its predecessor, the latest earlier row of its series that marks
+    its successor posted, as `_undo_tx` does, so the next session-jobs run posts the occurrence again. An occurrence that
+    already posted its successor leaves its predecessor marked, because that successor carries the series on. When the
+    predecessor is gone, the series ends with the occurrence and is reported in `series_ended`."""
     removed: list[int] = []
+    series_ended: list[int] = []
     for session_id in session_ids:
         session = get(conn, session_id)
         if session is None or session.state != "upcoming":
@@ -330,14 +341,16 @@ def delete_unshown(conn: sqlite3.Connection, session_ids: list[int]) -> list[int
         cur = conn.execute("DELETE FROM sessions WHERE id = ? AND state = 'upcoming'", (session_id,))
         if cur.rowcount != 1:
             continue
-        if session.recurrence == "weekly":
+        if session.recurrence == "weekly" and not session.next_posted:
             predecessor = conn.execute(
                 "SELECT id FROM sessions WHERE series_id = ? AND id < ? AND next_posted = 1 ORDER BY id DESC LIMIT 1",
                 (session.series_id, session_id)).fetchone()
             if predecessor is not None:
                 unmark_next_posted(conn, predecessor[0])
+            elif session.series_id != session_id:
+                series_ended.append(session_id)
         removed.append(session_id)
-    return removed
+    return Unshown(removed=removed, series_ended=series_ended)
 
 
 def mark_headsup_if(conn: sqlite3.Connection, session_id: int) -> bool:

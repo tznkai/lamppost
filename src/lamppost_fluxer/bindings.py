@@ -167,11 +167,11 @@ def clear_session_message_if(conn: sqlite3.Connection, session_id: int, message_
     return cur.rowcount == 1
 
 
-def clear_unbound_upcoming(conn: sqlite3.Connection) -> list[int]:
+def clear_unbound_upcoming(conn: sqlite3.Connection) -> sessions.Unshown:
     """Removes every upcoming session that has no home message: one stored and never shown, left by a crash between the
     store and the bind, or by a failed undo. Only startup calls it, before the gateway and the poller start, so no show is
     in flight. The candidates are read and the core deletes them in this one transaction, and the core deletes each only
-    while it is still upcoming. Returns the removed session ids."""
+    while it is still upcoming. Returns the core's result: the removed session ids and the ids whose series ended."""
     rows = conn.execute(
         "SELECT s.id FROM sessions s WHERE s.state = 'upcoming' "
         "AND NOT EXISTS (SELECT 1 FROM fluxer_session_message m WHERE m.session_id = s.id) ORDER BY s.id").fetchall()

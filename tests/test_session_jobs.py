@@ -491,7 +491,7 @@ async def test_an_unbound_weekly_occurrence_is_cleared_at_startup_and_the_next_r
                             series_id=old.series_id, proposer_cap=False)
 
     orphan = await world.db.run(store_without_show)
-    assert await world.db.run(bindings.clear_unbound_upcoming) == [orphan]
+    assert (await world.db.run(bindings.clear_unbound_upcoming)).removed == [orphan]
     assert not (await row(world, sid)).next_posted
     assert await world.db.run(lambda c: sessions.get(c, orphan)) is None
 

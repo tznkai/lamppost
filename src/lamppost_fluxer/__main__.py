@@ -215,15 +215,18 @@ async def run(config: Config, db: Database) -> None:
 
 async def clear_unbound_sessions(db: Database) -> None:
     """Once per start, before the gateway connects: removes the upcoming sessions stored but never shown, so each is gone
-    before the reconcile and the session jobs run. Logs the session ids only. A failure is logged and startup goes on; the
-    rows stay until the next start."""
+    before the reconcile and the session jobs run. Logs the session ids only: `session_unbound_cleared` for each removed
+    session, and `session_unbound_series_ended` for each cleared weekly occurrence whose series ended because its
+    predecessor was gone. A failure is logged and startup goes on; the rows stay until the next start."""
     try:
-        removed = await db.run(bindings.clear_unbound_upcoming)
+        result = await db.run(bindings.clear_unbound_upcoming)
     except Exception as exc:  # noqa: BLE001 - the rows stay for the next start; the bot still runs
         log_event(log, "session_unbound_clear_failed", level=logging.WARNING, reason=type(exc).__name__)
         return
-    for session_id in removed:
+    for session_id in result.removed:
         log_event(log, "session_unbound_cleared", session_id=session_id)
+    for session_id in result.series_ended:
+        log_event(log, "session_unbound_series_ended", session_id=session_id)
 
 
 def purge_once(config: Config, db: Database) -> int:

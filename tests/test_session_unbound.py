@@ -63,7 +63,7 @@ async def test_an_unbound_upcoming_session_is_deleted_and_a_bound_one_is_kept(db
     unbound, bound = await db.run(seed)
     cleared = await db.run(bindings.clear_unbound_upcoming)
 
-    assert cleared == [unbound]
+    assert cleared.removed == [unbound]
     assert await db.run(lambda c: sessions.get(c, unbound)) is None
     kept = await db.run(lambda c: sessions.get(c, bound))
     assert kept is not None and kept.state == "upcoming"
@@ -81,7 +81,7 @@ async def test_an_unbound_session_that_ended_or_was_cancelled_is_left_alone(db: 
 
     ended, cancelled = await db.run(seed)
 
-    assert await db.run(bindings.clear_unbound_upcoming) == []
+    assert (await db.run(bindings.clear_unbound_upcoming)).removed == []
     assert (await db.run(lambda c: sessions.get(c, ended))).state == "ended"          # type: ignore[union-attr]
     assert (await db.run(lambda c: sessions.get(c, cancelled))).state == "cancelled"  # type: ignore[union-attr]
 
@@ -89,8 +89,8 @@ async def test_an_unbound_session_that_ended_or_was_cancelled_is_left_alone(db: 
 async def test_clearing_again_finds_nothing_to_delete(db: Database) -> None:
     await db.run(lambda c: store_unshown(c, seed_card(c), STARTS))
 
-    assert len(await db.run(bindings.clear_unbound_upcoming)) == 1
-    assert await db.run(bindings.clear_unbound_upcoming) == []
+    assert len((await db.run(bindings.clear_unbound_upcoming)).removed) == 1
+    assert (await db.run(bindings.clear_unbound_upcoming)).removed == []
 
 
 async def test_the_startup_log_names_session_ids_and_never_a_user(db: Database,
@@ -120,3 +120,26 @@ async def test_a_failed_cleanup_is_logged_and_startup_goes_on(db: Database, capl
 
     names = [r.getMessage() for r in caplog.records]
     assert "session_unbound_clear_failed" in names
+
+
+async def test_a_cleared_weekly_occurrence_whose_predecessor_is_gone_logs_its_series_ended(
+        db: Database, caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.INFO)
+
+    def seed(conn: Any) -> int:
+        card = seed_card(conn)
+        predecessor = store_unshown(conn, card, STARTS, recurrence="weekly")
+        assert sessions.mark_next_posted_if(conn, predecessor)
+        occurrence = store_unshown(conn, card, STARTS + 7 * 24 * HOUR, recurrence="weekly", series_id=predecessor)
+        # Stand in for the retention purge, which deletes a closed predecessor that has posted its successor.
+        conn.execute("DELETE FROM sessions WHERE id = ?", (predecessor,))
+        return occurrence
+
+    occurrence = await db.run(seed)
+
+    await panel_main.clear_unbound_sessions(db)
+
+    ended = [getattr(r, FIELDS_ATTR, {}) for r in caplog.records if r.getMessage() == "session_unbound_series_ended"]
+    assert ended == [{"session_id": occurrence}]
+    logged = repr([(r.getMessage(), getattr(r, FIELDS_ATTR, {})) for r in caplog.records])
+    assert PROPOSER not in logged

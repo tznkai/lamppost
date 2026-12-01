@@ -666,7 +666,7 @@ async def test_startup_clears_unbound_sessions_before_the_gateway_connects(aioht
     events: list[str] = []
     original = bindings.clear_unbound_upcoming
 
-    def spy(conn: sqlite3.Connection) -> list[int]:
+    def spy(conn: sqlite3.Connection) -> sessions.Unshown:
         events.append("cleanup")
         return original(conn)
 
