@@ -105,27 +105,10 @@ class SessionChat:
         return ShowOutcome.OK
 
     async def retire(self, surface: SurfaceRef) -> ShowOutcome:
-        """Deletes the bound message. A message already gone counts as retired, and its binding is forgotten."""
-        if surface.kind != "session":
-            return ShowOutcome.FAILED
-        found = await self._db.run(lambda c: (bindings.session_message(c, surface.object_id),
-                                              sessions.get(c, surface.object_id)))
-        message_id, session = found
-        if message_id is None or session is None:
-            return ShowOutcome.OK
-        try:
-            await self._post.delete_message(session.channel_id, message_id)
-        except FluxerHTTPError as exc:
-            if exc.status != 404:
-                log_event(log, "session_retire_failed", level=logging.WARNING, session_id=session.id,
-                          **_failure_fields(exc))
-                return ShowOutcome.FAILED
-        except Exception as exc:  # noqa: BLE001 - a refused or failed delete leaves the message and its binding
-            log_event(log, "session_retire_failed", level=logging.WARNING, session_id=session.id,
-                      **_failure_fields(exc))
-            return ShowOutcome.FAILED
-        await self._db.run(lambda c: bindings.clear_session_message_if(c, session.id, message_id))
-        return ShowOutcome.OK
+        """Not supported for a session yet. Clearing the home binding would cut off the mirror edits and the row's
+        startup cleanup, so this returns FAILED and touches neither the binding nor the message. Phase 5 defines retire
+        semantics for sessions."""
+        return ShowOutcome.FAILED
 
     async def notify(self, actor: ActorRef, notice: Notice) -> Delivery:
         """One DM to exactly this actor with the session notice's wording. Player notices bypass the DM backoff. An admin

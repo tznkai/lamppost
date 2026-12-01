@@ -340,6 +340,7 @@ a session message), `session_commands.py` (`!session`), `session_chat.py` (the c
 `session_jobs.py` (the facade), `rsvp_reactions.py` (the RSVP emoji), with `interactions.py`, `presses.py`,
 `dm_router.py` and `dm_backoff.py` around them.
 
+- A session has no retire yet: `SessionChat.retire` returns `FAILED` and touches no binding or message, until Phase 5 defines retire semantics for sessions.
 - Session caps are per scope (see Subscriptions and scopes). Core: `domain/sessions.py` `check_caps`, called from
   `usecases/sessions.py` `propose_session` and from the weekly series in `jobs/session_jobs.py`.
 - Sessions are never posted to the games channel. Adapter: `session_post.send_session` and `edit_session` raise

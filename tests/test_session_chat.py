@@ -72,25 +72,27 @@ async def _world(tmp_path: Path, rest: FakeRest) -> tuple[Any, SessionPost, Sess
     return db, post, SessionChat(db=db, rest=rest, config=config, session_post=post)  # type: ignore[arg-type]
 
 
-async def test_retire_deletes_the_bound_message_and_forgets_its_binding(tmp_path: Path) -> None:
+async def test_retire_is_unsupported_for_a_session_and_deletes_nothing(tmp_path: Path) -> None:
     rest = FakeRest()
     db, _post, chat = await _world(tmp_path, rest)
-    assert await chat.retire(SurfaceRef("session", 1)) is ShowOutcome.OK
-    assert rest.deleted == [(CHANNEL, MESSAGE)]
-    assert await db.run(lambda c: bindings.session_message(c, 1)) is None
+    assert await chat.retire(SurfaceRef("session", 1)) is ShowOutcome.FAILED
+    assert rest.deleted == []
+    assert await db.run(lambda c: bindings.session_message(c, 1)) == MESSAGE
 
 
-async def test_retire_counts_a_message_already_gone_as_retired(tmp_path: Path) -> None:
+async def test_retire_of_a_session_keeps_its_binding_even_when_the_message_is_gone(tmp_path: Path) -> None:
     rest = FakeRest(fail_delete=404)
     db, _post, chat = await _world(tmp_path, rest)
-    assert await chat.retire(SurfaceRef("session", 1)) is ShowOutcome.OK
-    assert await db.run(lambda c: bindings.session_message(c, 1)) is None
+    assert await chat.retire(SurfaceRef("session", 1)) is ShowOutcome.FAILED
+    assert rest.deleted == []
+    assert await db.run(lambda c: bindings.session_message(c, 1)) == MESSAGE
 
 
-async def test_a_failed_retire_keeps_the_message_and_its_binding(tmp_path: Path) -> None:
+async def test_retire_of_a_session_keeps_its_binding_when_a_delete_would_fail(tmp_path: Path) -> None:
     rest = FakeRest(fail_delete=500)
     db, _post, chat = await _world(tmp_path, rest)
     assert await chat.retire(SurfaceRef("session", 1)) is ShowOutcome.FAILED
+    assert rest.deleted == []
     assert await db.run(lambda c: bindings.session_message(c, 1)) == MESSAGE
 
 
