@@ -43,14 +43,14 @@ class SessionSurfaces(Protocol):
     async def notify(self, actor: ActorRef, notice: Notice) -> Delivery: ...
 
 
-class _AllScopes:
+class AllScopes:
     """The type of ALL_SCOPES: every scope of a card, for the archive's cancel."""
 
     def __repr__(self) -> str:
         return "ALL_SCOPES"
 
 
-ALL_SCOPES = _AllScopes()
+ALL_SCOPES = AllScopes()
 
 
 class Tickets:
@@ -371,7 +371,7 @@ async def set_seats(deps: Deps, *, actor: ActorRef, session_id: int, seats: int 
 # The card-wide cancel ----------------------------------------------------------------------------------------------
 
 async def cancel_card_sessions_locked(deps: Deps, *, card_id: int, actor: ActorRef,
-                                      scope: int | None | _AllScopes = ALL_SCOPES) -> int:
+                                      scope: int | None | AllScopes = ALL_SCOPES) -> int:
     """Cancels the card's upcoming sessions and stops their series, then edits each message and tells its attendees
     except `actor`. `scope` limits it to one scope (None is the home card, an id a subscription). The caller holds the
     card's lock, and nothing here takes it."""
@@ -383,7 +383,7 @@ async def cancel_card_sessions_locked(deps: Deps, *, card_id: int, actor: ActorR
             return []
         # The series stop with the cancel: an occurrence that has already ended is not upcoming, but its successor is
         # still due, so every weekly series in the scope is cleared whatever each occurrence's state.
-        if isinstance(scope, _AllScopes):
+        if isinstance(scope, AllScopes):
             upcoming = sessions.upcoming_for_card(conn, card_id)
             cleared = sessions.clear_card_series(conn, card_id)
             reason = "card_cancelled"

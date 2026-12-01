@@ -6,8 +6,8 @@ with people going.
 
 Each job lists what is due without a lock, then acts on each item under the card's lock. Every state change is one
 transaction that reads the session again, so a move, a cancel or a repeat change made since the listing is respected, and
-a write refuses when the row has changed. No chat call is made while the lock is held, and each message edit runs after
-it. `due` is the soonest time anything is still to happen, so the poller's wait ends there and never passes it.
+a write refuses when the row has changed. Only the show of a new occurrence runs under the lock; edits and notices run
+after it. `due` is the soonest time anything is still to happen, so the poller's wait ends there and never passes it.
 
 A weekly occurrence is stored before it is shown. A failed show removes the stored row and clears the predecessor's
 mark, so the next tick retries it. Known limitation (AC5.4): a weekly occurrence is stored at most once, but its message
@@ -41,7 +41,8 @@ from lamppost.usecases.sessions import Deps, view_by_id
 log = logging.getLogger(__name__)
 
 # (step, session id): called after the step has ended or shown that session, and after the card lock is released.
-# `step` is "end" or "recur". A raising hook is logged as that step's failure.
+# `step` is "end" or "recur". A raising hook is logged as session_job_hook_failed, and the step's other sessions
+# still run.
 ShownHook = Callable[[str, int], Awaitable[None]]
 
 
@@ -182,8 +183,15 @@ class SessionJobs:
             log_event(log, "session_job_failed", level=logging.WARNING, kind="due", reason=type(exc).__name__)
 
     async def _after(self, step: str, session_id: int) -> None:
-        if self._shown is not None:
+        """Runs the hook for one session. A raising hook is logged by its session id and exception type, and the step
+        goes on to its next session."""
+        if self._shown is None:
+            return
+        try:
             await self._shown(step, session_id)
+        except Exception as exc:  # noqa: BLE001 - one session's follow-up must not stop the step's other sessions
+            log_event(log, "session_job_hook_failed", level=logging.WARNING, kind=step, session_id=session_id,
+                      reason=type(exc).__name__)
 
     async def _end(self) -> None:
         deps = self._deps

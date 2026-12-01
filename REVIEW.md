@@ -353,11 +353,11 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 
 ## Session jobs (core)
 
-- `src/lamppost/jobs/session_jobs.py:193` `async with deps.locks.get(candidate.card_id):` — the end job takes the card's lock before it reads the session again.
-- `src/lamppost/jobs/session_jobs.py:77` `return sessions.end_if(conn, session_id, now)` — the compare-and-set that ends a session, made in the same transaction as the re-read.
-- `src/lamppost/jobs/session_jobs.py:120` `if not sessions.mark_next_posted_if(conn, session.id):` — the compare-and-set that stops a second writer from storing the same weekly successor.
-- `src/lamppost/jobs/session_jobs.py:148` `if not sessions.mark_headsup_if(conn, session.id):` — the compare-and-set that marks the heads-up sent, so a second run sends none.
-- `src/lamppost/jobs/session_jobs.py:271` `async with deps.locks.get(card_id):` — the heads-up reads the server status and marks the heads-up under the card's lock.
+- `src/lamppost/jobs/session_jobs.py:201` `async with deps.locks.get(candidate.card_id):` — the end job takes the card's lock before it reads the session again.
+- `src/lamppost/jobs/session_jobs.py:78` `return sessions.end_if(conn, session_id, now)` — the compare-and-set that ends a session, made in the same transaction as the re-read.
+- `src/lamppost/jobs/session_jobs.py:121` `if not sessions.mark_next_posted_if(conn, session.id):` — the compare-and-set that stops a second writer from storing the same weekly successor.
+- `src/lamppost/jobs/session_jobs.py:149` `if not sessions.mark_headsup_if(conn, session.id):` — the compare-and-set that marks the heads-up sent, so a second run sends none.
+- `src/lamppost/jobs/session_jobs.py:279` `async with deps.locks.get(card_id):` — the heads-up reads the server status and marks the heads-up under the card's lock.
 - `src/lamppost/domain/sessions.py:341` `DELETE FROM sessions WHERE id = ? AND state = 'upcoming'` — the startup cleanup deletes a stored-but-never-shown upcoming session only while it is still upcoming. It runs once, before the gateway connects, in the same transaction that found the row unbound, so no show can bind it in between.
 
 ## Waitlist promotion

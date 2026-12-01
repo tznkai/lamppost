@@ -39,6 +39,8 @@ from lamppost_fluxer.pacer import ChannelPacer
 from lamppost.domain.resolver import CardStatus, StatusKind
 from lamppost_fluxer.seeding import Seeder
 from lamppost_fluxer.session_flow import SessionFlow
+from lamppost.jobs.session_jobs import SessionJobs as CoreSessionJobs
+from lamppost_fluxer.session_chat import SessionChat, make_deps
 from lamppost_fluxer.session_jobs import SessionJobs
 from lamppost_fluxer.session_post import SessionPost
 from lamppost.domain.sessions import Session
@@ -510,6 +512,31 @@ async def test_a_posted_occurrence_kicks_the_poller_once(world: World) -> None:
     await world.jobs.run()
     assert len(posts(world)) == 1
     assert world.kicks == [1]
+
+
+async def test_a_raising_shown_hook_for_one_session_leaves_the_others_to_run(
+        world: World, caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.WARNING, logger="lamppost.jobs.session_jobs")
+    first = await add_session(world, starts=S)
+    second = await add_session(world, starts=S + 2 * HOUR)
+    world.clock.now = S + 4 * HOUR            # both have ended
+    calls: list[int] = []
+
+    async def hook(step: str, session_id: int) -> None:
+        calls.append(session_id)
+        if len(calls) == 1:
+            raise RuntimeError("the hook fails for the first session")
+
+    chat = SessionChat(db=world.db, rest=world.rest, config=world.config, session_post=world.post, backoff=world.backoff)
+    deps = make_deps(db=world.db, locks=world.locks, chat=chat, config=world.config, clock=world.clock)
+    core = CoreSessionJobs(deps=deps, zone=ZONE, status_of=world.statuses.get, shown=hook)
+    await core.run(headsup=False)
+
+    assert sorted(calls) == sorted([first, second])
+    assert (await row(world, first)).state == "ended"
+    assert (await row(world, second)).state == "ended"
+    [failure] = [r for r in caplog.records if r.getMessage() == "session_job_hook_failed"]
+    assert getattr(failure, FIELDS_ATTR, {}) == {"kind": "end", "session_id": calls[0], "reason": "RuntimeError"}
 
 
 async def test_an_occurrence_of_an_archived_card_clears_the_series_and_posts_nothing(

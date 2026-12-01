@@ -30,7 +30,7 @@ from lamppost.store.db import Database
 from lamppost.logs import log_event
 from lamppost.ports import ActorRef, Refused
 from lamppost.usecases import sessions as uc
-from lamppost.usecases.sessions import ALL_SCOPES, SessionSurfaces
+from lamppost.usecases.sessions import ALL_SCOPES, AllScopes, SessionSurfaces
 from lamppost_fluxer.session_chat import SessionChat, make_deps
 from lamppost_fluxer.session_post import SessionPost
 from lamppost.domain.sessions import Session
@@ -267,7 +267,7 @@ class SessionCommands:
         log_event(log, "session_message_gone", session_id=session_id)
 
     async def cancel_card_sessions_locked(self, card_id: int, actor: str, *,
-                                          scope: int | None | object = ALL_SCOPES) -> int:
+                                          scope: int | None | AllScopes = ALL_SCOPES) -> int:
         """Cancels the card's upcoming sessions and stops their series, then edits each message and DMs its attendees
         except `actor`. `scope` limits the cancel to one scope (None is the home card, an id a subscription). The caller
         holds the card's lock: the use case takes none, and nothing it calls may take one."""
