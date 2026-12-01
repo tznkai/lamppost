@@ -161,7 +161,8 @@ def set_session_message(conn: sqlite3.Connection, session_id: int, message_id: s
 
 
 def clear_session_message_if(conn: sqlite3.Connection, session_id: int, message_id: str) -> bool:
-    """Forgets a session's message only if it is still this one. Returns whether it was forgotten."""
+    """Forgets a session's message only if it is still this one. Returns whether it was forgotten. Kept for the Phase 5
+    session retire; no production caller yet."""
     cur = conn.execute("DELETE FROM fluxer_session_message WHERE session_id = ? AND message_id = ?",
                        (session_id, message_id))
     return cur.rowcount == 1

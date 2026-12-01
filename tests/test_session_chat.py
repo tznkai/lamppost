@@ -8,7 +8,6 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from fluxer_client.rest import FluxerHTTPError
 from lamppost.domain import cards, sessions
 from lamppost.domain.locks import CardLocks
 from lamppost.ports import ActorRef, Delivery, Done, Notice, ShowOutcome, SurfaceRef
@@ -33,18 +32,15 @@ NOW = 1_900_000_000
 
 
 class FakeRest:
-    """Records the calls the session surfaces make. `fail_delete` is the status a delete raises, if set."""
+    """Records the calls the session surfaces make."""
 
-    def __init__(self, fail_delete: int | None = None) -> None:
-        self.fail_delete = fail_delete
+    def __init__(self) -> None:
         self.deleted: list[tuple[str, str]] = []
         self.sent: list[tuple[str, str]] = []
         self.edited: list[tuple[str, str]] = []
 
     async def delete_message(self, channel_id: str, message_id: str) -> None:
         self.deleted.append((channel_id, message_id))
-        if self.fail_delete is not None:
-            raise FluxerHTTPError(self.fail_delete, None, "fake")
 
     async def edit_message(self, channel_id: str, message_id: str, **kwargs: Any) -> dict[str, str]:
         self.edited.append((channel_id, message_id))
@@ -84,22 +80,6 @@ async def _world(tmp_path: Path, rest: FakeRest, backoff: DmBackoff | None = Non
 
 async def test_retire_is_unsupported_for_a_session_and_deletes_nothing(tmp_path: Path) -> None:
     rest = FakeRest()
-    db, _post, chat = await _world(tmp_path, rest)
-    assert await chat.retire(SurfaceRef("session", 1)) is ShowOutcome.FAILED
-    assert rest.deleted == []
-    assert await db.run(lambda c: bindings.session_message(c, 1)) == MESSAGE
-
-
-async def test_retire_of_a_session_keeps_its_binding_even_when_the_message_is_gone(tmp_path: Path) -> None:
-    rest = FakeRest(fail_delete=404)
-    db, _post, chat = await _world(tmp_path, rest)
-    assert await chat.retire(SurfaceRef("session", 1)) is ShowOutcome.FAILED
-    assert rest.deleted == []
-    assert await db.run(lambda c: bindings.session_message(c, 1)) == MESSAGE
-
-
-async def test_retire_of_a_session_keeps_its_binding_when_a_delete_would_fail(tmp_path: Path) -> None:
-    rest = FakeRest(fail_delete=500)
     db, _post, chat = await _world(tmp_path, rest)
     assert await chat.retire(SurfaceRef("session", 1)) is ShowOutcome.FAILED
     assert rest.deleted == []
