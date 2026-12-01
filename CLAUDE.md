@@ -3,7 +3,7 @@
 
 # LampPost
 
-Last verified: 2026-11-29
+Last verified: 2026-12-01
 
 Standalone project. Its packages under `src/` are `lamppost` (the chat-neutral core), `lamppost_sources` (the game
 inputs), `fluxer_client` (a panel-agnostic Fluxer REST and gateway client) and `lamppost_fluxer` (the LampPost bot
@@ -341,6 +341,8 @@ a session message), `session_commands.py` (`!session`), `session_chat.py` (the c
 `dm_router.py` and `dm_backoff.py` around them.
 
 - A session has no retire yet: `SessionChat.retire` returns `FAILED` and touches no binding or message, until Phase 5 defines retire semantics for sessions.
+- The core's session permission check (`usecases/sessions.py` `_may_change`) is looser than `admin.authorize`: it accepts any configured admin id without the DM-only and non-bot rules. It relies on the adapter's session commands calling `admin.authorize` first; a new caller of the core must do the same.
+- A raising `shown` hook in `SessionJobs` is logged as `session_job_hook_failed` (session id and exception type) and does not stop the other sessions of its step.
 - Session caps are per scope (see Subscriptions and scopes). Core: `domain/sessions.py` `check_caps`, called from
   `usecases/sessions.py` `propose_session` and from the weekly series in `jobs/session_jobs.py`.
 - Sessions are never posted to the games channel. Adapter: `session_post.send_session` and `edit_session` raise

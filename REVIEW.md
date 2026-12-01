@@ -53,6 +53,7 @@ Paths are relative to this directory.
 - `src/lamppost_fluxer/admin.py:62` `log_event(log, "admin_denied"` — a refusal is logged with the user and channel ids only.
 - `src/lamppost_fluxer/bot.py:65` `if msg.author_id == self.user_id:` — the bot skips its own messages, so its replies cannot loop. Every other message goes to `DmRouter.route`. Guild messages, bot or non-snowflake authors and admin heads still reach `admin.handle`, where `authorize` refuses a command from a bot or a guild channel.
 - `src/lamppost_fluxer/poll_commands.py:167` `return event.author_id == poll.starter_id or admin.authorize(event, self._config)` — a poll change (sort, shown, extend, close) needs the poll's starter or an admin. A `!poll vote` is a ballot reply and needs neither.
+- `src/lamppost/usecases/sessions.py:159` `return actor.id == session.proposer_id or deps.admins.is_admin(actor)` — the core's session permission check. It accepts any configured admin id and skips `admin.authorize`'s DM-only, non-bot and snowflake rules, so it is looser than `authorize`. It relies on the adapter's session commands calling `admin.authorize` first.
 
 ## Role assignment
 
@@ -358,6 +359,14 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 - `src/lamppost/jobs/session_jobs.py:121` `if not sessions.mark_next_posted_if(conn, session.id):` — the compare-and-set that stops a second writer from storing the same weekly successor.
 - `src/lamppost/jobs/session_jobs.py:149` `if not sessions.mark_headsup_if(conn, session.id):` — the compare-and-set that marks the heads-up sent, so a second run sends none.
 - `src/lamppost/jobs/session_jobs.py:279` `async with deps.locks.get(card_id):` — the heads-up reads the server status and marks the heads-up under the card's lock.
+- `src/lamppost/jobs/session_jobs.py:215` `async with self._deps.locks.get(candidate.card_id):` — the recurrence takes the card lock, reads the occurrence again, and under it stores the successor and shows it. This is the one chat call made under a card lock, by design; the edits and notices run after it.
+
+## Session changes (core)
+
+- `src/lamppost/usecases/sessions.py:231` `async with deps.locks.get(found.card_id):` — an RSVP change takes the card lock, and the change is one transaction that reads the session again, so a state read before the lock is not trusted.
+- `src/lamppost/usecases/sessions.py:271` `if not sessions.move_if(conn, session_id, starts_at=starts, ends_at=starts + length):` — the move is a compare-and-set that changes only an upcoming session, so a move that lost a race is refused.
+- `src/lamppost/usecases/sessions.py:329` `changed = await deps.db.run(lambda c: sessions.set_location_if(c, session_id, location))` — the location write is a compare-and-set on an upcoming session.
+- `src/lamppost/usecases/sessions.py:343` `if not sessions.set_seats_if(conn, session_id, seats):` — the seats write is a compare-and-set on an upcoming session, so a seats change that lost a race is refused.
 - `src/lamppost/domain/sessions.py:341` `DELETE FROM sessions WHERE id = ? AND state = 'upcoming'` — the startup cleanup deletes a stored-but-never-shown upcoming session only while it is still upcoming. It runs once, before the gateway connects, in the same transaction that found the row unbound, so no show can bind it in between.
 
 ## Waitlist promotion
@@ -445,6 +454,8 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 - `src/lamppost_fluxer/notify.py:28` `bypass: bool = False)` — the promotion, cancel, move and series-stopped DMs, and the wake request close DMs (ready, expired and cleared), pass `bypass`, so they go out even while the user is in backoff.
 - `src/lamppost_fluxer/notify.py:18` `async def dm_admins(` — admin DMs never take the backoff path, so an admin is always told.
 - `src/lamppost_fluxer/session_flow.py:173` `if self._backoff.blocked(user):` — a 📅 start is refused while the proposer is in backoff, before any DM is sent.
+- `src/lamppost_fluxer/session_chat.py:35` `BYPASS_NOTICES = frozenset(` — the session notices that go out during a backoff: promotion, cancel, move and series-stopped. Adding a reason here changes who is DMed while in backoff. The exact set is pinned by a test.
+- `src/lamppost_fluxer/session_chat.py:37` `ADMIN_NOTICES = frozenset(` — the admin heads-up. It is one DM per admin through the admin path, which never consults the backoff, so an admin in backoff still gets it. The exact set is pinned by a test.
 
 ## What the polls prompt got wrong
 
