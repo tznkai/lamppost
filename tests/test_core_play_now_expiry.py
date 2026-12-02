@@ -171,3 +171,48 @@ async def test_reaction_targets_are_read_under_the_lock_and_cleared_after_it(tmp
     await uc_play_now.expire_play_now(deps)
     assert seen_locked == [True, False]
     assert cleared == [[("1001", "9001")]]
+
+
+async def test_a_count_that_raises_for_one_row_does_not_stop_the_next_due_row(tmp_path: Path) -> None:
+    db, card_id = await _card(tmp_path, "expire_isolated.db")
+    bad = await _add_call(db, card_id, expires_at=NOW - 1, message="9001")
+    good = await _add_call(db, card_id, expires_at=NOW - 1, message="9002")
+    chat = FakeChatAdapter()
+    base = _deps(db, chat, CardLocks())
+
+    async def count_playing(row: PlayNow) -> int | None:
+        if row.id == bad:
+            raise RuntimeError("count failed")
+        return 4
+
+    deps = uc_play_now.PlayNowEndDeps(db=db, clock=base.clock, chat=chat, locks=base.locks,
+                                      count_playing=count_playing, targets_locked=base.targets_locked,
+                                      clear_after_lock=base.clear_after_lock)
+    await uc_play_now.expire_play_now(deps)
+    assert (await db.run(lambda c: play_now.get_by_id(c, good))).state == "expired"
+    updates = chat.updates_for(SurfaceRef("play_now", card_id, None))
+    assert [view.play_now_id for view in updates] == [good]
+
+
+async def test_an_update_that_raises_for_one_row_does_not_stop_the_other_rows_from_ending(tmp_path: Path) -> None:
+    db, card_id = await _card(tmp_path, "end_isolated.db")
+    first = await _add_call(db, card_id, expires_at=NOW - 1, message="9001")
+    second = await _add_call(db, card_id, expires_at=NOW - 1, message="9002")
+    rows = [await db.run(lambda c, row_id=row_id: play_now.get_by_id(c, row_id)) for row_id in (first, second)]
+    chat = FakeChatAdapter()
+    real_update = chat.update
+    failed: list[bool] = []
+
+    async def update_failing_first(surface: SurfaceRef, view: PlayNowCall) -> object:
+        if not failed:
+            failed.append(True)
+            raise RuntimeError("update failed")
+        return await real_update(surface, view)
+
+    chat.update = update_failing_first
+    ended = await uc_play_now.end_play_now_locked(_deps(db, chat, CardLocks()), rows,
+                                                  {first: 2, second: 2})
+    assert [pn.id for pn in ended] == [first, second]
+    assert (await db.run(lambda c: play_now.get_by_id(c, second))).state == "expired"
+    updates = chat.updates_for(SurfaceRef("play_now", card_id, None))
+    assert [view.play_now_id for view in updates] == [second]
