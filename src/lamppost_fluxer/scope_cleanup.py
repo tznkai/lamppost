@@ -18,10 +18,9 @@ from typing import TYPE_CHECKING, Any
 
 from lamppost.domain import sessions, subscriptions
 from lamppost.logs import log_event
-from lamppost.ports import ActorRef
 from lamppost.usecases import scopes
 from lamppost.usecases.scopes import ScopeEnded
-from lamppost_fluxer import bindings
+from lamppost_fluxer import bindings, notify
 
 if TYPE_CHECKING:   # type-only: card_commands imports this module to end a scope, so it is not imported at run time
     from lamppost_fluxer.card_commands import CardContext
@@ -77,7 +76,7 @@ async def end_scope_locked(ctx: CardContext, card_id: int, sub_id: int, actor: s
     `counts` maps the scope's live play-now ids to the reactor counts the caller read before taking the lock."""
     _require_wiring(ctx)
     return await scopes.end_scope_locked(scope_deps(ctx), card_id=card_id, sub_id=sub_id,
-                                         actor=ActorRef("fluxer", actor), counts=counts)
+                                         actor=notify.actor_of(actor), counts=counts)
 
 
 async def end_scope_after_lock(ctx: CardContext, ended: ScopeEnded) -> None:

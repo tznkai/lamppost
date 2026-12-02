@@ -27,10 +27,9 @@ from lamppost.domain.resolver import CardStatus
 from lamppost.jobs.loop import next_wait, run_ticks
 from lamppost.jobs.server_tick import ServerTick, TickSettings
 from lamppost.logs import log_event
-from lamppost.ports import ActorRef
 from lamppost.store.db import Database
 from lamppost.domain import wake_requests
-from lamppost_fluxer import bindings
+from lamppost_fluxer import bindings, notify
 from lamppost.domain import sessions
 from lamppost_fluxer.chat import _DELETED_CAP, FluxerChat, _board_state, clear_posted  # noqa: F401 - the tests' names
 from lamppost_fluxer.config import Config
@@ -77,7 +76,7 @@ class Poller:
                                   probe_timeout_seconds=config.probe_timeout_seconds,
                                   probe_grace_seconds=config.probe_grace_seconds,
                                   schedule_refresh_seconds=config.schedule_refresh_seconds),
-            admins=Admins(frozenset(ActorRef("fluxer", user_id) for user_id in config.admin_user_ids)),
+            admins=Admins(frozenset(notify.actor_of(user_id) for user_id in config.admin_user_ids)),
             next_sessions=sessions.tick_views, board_enabled=config.games_channel_id is not None)
 
     @property

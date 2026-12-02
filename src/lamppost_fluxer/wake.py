@@ -33,7 +33,7 @@ from lamppost_sources.registry import Sources
 
 log = logging.getLogger(__name__)
 NO_MENTIONS = {"parse": []}
-NAME = "fluxer"
+NAME = notify.CHAT
 # The requester DM for each close notice. A close of any other kind has no wording and is not sent.
 _REQUESTER_TEXT = {"wake_ready": text.WAKE_READY, "wake_expired": text.WAKE_GAVE_UP, "wake_cleared": text.WAKE_GAVE_UP}
 

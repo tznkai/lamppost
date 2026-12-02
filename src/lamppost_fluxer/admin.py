@@ -9,7 +9,7 @@ import logging
 from fluxer_client.events import MessageCreate
 from fluxer_client.ids import is_snowflake
 from fluxer_client.rest import FluxerREST
-from lamppost_fluxer import card_commands, request_commands
+from lamppost_fluxer import card_commands, notify, request_commands
 from lamppost_fluxer.card_commands import CardContext
 from lamppost_fluxer.config import Config
 from lamppost.domain.policy import Admins
@@ -20,7 +20,7 @@ from lamppost.usecases.admin import admin_command
 log = logging.getLogger(__name__)
 SUBCOMMANDS = ("ping",)
 HEADS = ("admin", "card", "request")
-CHAT = "fluxer"
+CHAT = notify.CHAT
 
 
 def admins_of(config: Config) -> Admins:

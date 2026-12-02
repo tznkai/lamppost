@@ -733,7 +733,7 @@ class Interactions:
             return                                            # the recheck could not read: keep the RSVP
         # A removal that another message still holds is ignored, and only the origin moves (set_rsvp's holder).
         holder = Holder(holds.origin) if holds is not None and holds.elsewhere else None
-        await uc.set_rsvp(self._session_deps, actor=ActorRef("fluxer", user_id), session_id=session_id, choice=choice,
+        await uc.set_rsvp(self._session_deps, actor=notify.actor_of(user_id), session_id=session_id, choice=choice,
                           present=added, via_sub_id=via_sub_id, holder=holder)
 
     async def _remove_recheck(self, session: Session, user_id: str, choice: rsvp.Choice,

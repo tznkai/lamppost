@@ -18,7 +18,7 @@ from fluxer_client.events import MessageCreate
 from fluxer_client.rest import FluxerHTTPError, FluxerREST
 from fluxer_client.roles import RoleCache
 from lamppost.domain import interaction_settings, play_now
-from lamppost_fluxer import bindings, card_fields, follow_roles, render, scope_cleanup, text
+from lamppost_fluxer import bindings, card_fields, follow_roles, notify, render, scope_cleanup, text
 from lamppost.domain import sessions
 from lamppost.domain import cards, subscriptions
 from lamppost.domain.cards import SHOW_ITEMS, CardFieldError, ChannelLink
@@ -27,7 +27,6 @@ from lamppost.domain.locks import CardLocks
 from lamppost.store.db import Database
 from lamppost_fluxer.games import BotIdentity, GamesGuild
 from lamppost.logs import log_event
-from lamppost.ports import ActorRef
 from lamppost.usecases import scopes
 from lamppost_fluxer.presses import FOLLOW_EMOJI, PLAY_NOW_EMOJI, POLL_EMOJI, SESSION_EMOJI, WAKE_EMOJI
 from lamppost_fluxer.seeding import Seeder, follow_for, has_play_now_target, has_session_channel, wanted_emoji
@@ -597,7 +596,7 @@ async def _archive(event: MessageCreate, ctx: CardContext, rest: str) -> _Result
     counts = await ctx.play_now_ender.count_play_now(live_now) if live_now and ctx.play_now_ender is not None else {}
     async with ctx.locks.get(card_id):
         result = await scopes.archive_server_locked(scope_cleanup.scope_deps(ctx), card_id=card_id,
-                                                    actor=ActorRef("fluxer", event.author_id), counts=counts)
+                                                    actor=notify.actor_of(event.author_id), counts=counts)
     # The reactions of the ended play-now posts and their mirrors come off after the lock, whatever the outcome.
     if result.clears and ctx.play_now_ender is not None:
         await ctx.play_now_ender.clear_reactions(result.clears)

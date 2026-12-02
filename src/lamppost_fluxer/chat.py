@@ -23,7 +23,7 @@ from lamppost.logs import log_event
 from lamppost.ports import ActorRef, Delivery, Notice, PlaceRef, RoleRef, ShowOutcome, SurfaceRef
 from lamppost.store.db import Database
 from lamppost.views import Board, ServerCard, SessionView
-from lamppost_fluxer import bindings, mirrors, render, text
+from lamppost_fluxer import bindings, mirrors, notify, render, text
 from lamppost_fluxer.card_commands import TEXT_CHANNEL_TYPE, VOICE_CHANNEL_TYPE, Delete, channel_name, delete_posted
 from lamppost_fluxer.config import Config
 from lamppost_fluxer.games import GamesGuild
@@ -57,7 +57,7 @@ class _BoardState:
 class FluxerChat:
     """The Fluxer adapter behind `lamppost.ports.ChatAdapter`: the server cards and copies, and the summary board."""
 
-    name = "fluxer"
+    name = notify.CHAT
     # The notices that go to an admin as a plain DM each, with no DM backoff. The session wording lives in `SessionChat`.
     ADMIN_NOTICES = session_chat.ADMIN_NOTICES
 

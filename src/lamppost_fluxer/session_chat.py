@@ -31,7 +31,7 @@ from lamppost_fluxer.session_presence import PresenceOrigins
 
 log = logging.getLogger(__name__)
 
-NAME = "fluxer"
+NAME = notify.CHAT
 # The notices to an admin: one DM per admin, with no DM backoff, as `notify.dm_admins` has always sent them. The core
 # sends no admin notice for a wake request: `wake.py` builds and edits that DM itself (it needs the message id).
 ADMIN_NOTICES = frozenset({"session_headsup"})

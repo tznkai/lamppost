@@ -41,7 +41,7 @@ from lamppost_fluxer.presses import Press
 from lamppost_fluxer.session_chat import SessionChat, make_deps
 from lamppost_fluxer.session_post import SessionPost
 
-NAME = "fluxer"
+NAME = notify.CHAT
 
 log = logging.getLogger(__name__)
 
@@ -234,7 +234,7 @@ class SessionFlow:
         user = event.user_id
         if user == self._identity.user_id or event.emoji.id is not None or user not in self._drafts:
             return
-        if not self._limiter.admit(ActorRef("fluxer", user)):
+        if not self._limiter.admit(notify.actor_of(user)):
             return
         async with self._lock(user):
             draft = self._drafts.get(user)

@@ -21,7 +21,7 @@ from fluxer_client.rest import FluxerREST
 from tests.dbutil import open_test_db
 from lamppost.domain import polls
 from lamppost.usecases import polls as uc
-from lamppost_fluxer import render, text
+from lamppost_fluxer import notify, render, text
 from lamppost.domain import cards
 from lamppost.domain.locks import CardLocks
 from lamppost_fluxer.config import Config
@@ -32,9 +32,10 @@ from lamppost_fluxer.games import BotIdentity
 from lamppost.logs import FIELDS_ATTR
 from lamppost_fluxer.pacer import ChannelPacer
 from lamppost_fluxer.poll_close import PollCloser
+from lamppost_fluxer.poll_deps import make_deps
 from lamppost_fluxer.poll_jobs import PollJobs
 from lamppost_fluxer.poll_post import POLL_RUNOFF_EMOJI, POLL_SCHEDULE_EMOJI, PollPost
-from tests.fakes import FakeFluxerState, Recorded, make_rest_app
+from tests.fakes import FakeFluxerState, Override, Recorded, make_rest_app
 
 TOKEN = "SENTINEL-TOKEN-poll-jobs"
 URL = "https://fluxer.invalid"
@@ -348,6 +349,29 @@ async def test_a_recipient_whose_ballot_dm_failed_is_reminded_too(world: World) 
     world.clock.now = HALFWAY
     await world.jobs.run()
 
+    assert reminders_to(world, VOTERS[2], poll_id) == 1
+
+
+async def test_a_failed_dm_through_notify_blocks_the_user_for_a_poll_start_and_a_reminder_alike(world: World) -> None:
+    """One user is one backoff key: the key a failed `notify.dm_user` starts is the key the poll start and the reminder
+    check. A start refuses with the backoff reason, and the reminder is skipped and left unmarked."""
+    poll_id = await store(world, starts=[ONE])
+    await send_ballots(world, poll_id)
+    world.clock.now = HALFWAY
+    dm_open = "POST /api/v1/users/@me/channels"
+    world.state.overrides[dm_open] = Override(403, b'{"code": "CANNOT", "message": "no"}')
+    assert await notify.dm_user(world.rest, VOTERS[1], "hello", backoff=world.backoff) is None
+    del world.state.overrides[dm_open]
+    assert notify.actor_of(VOTERS[1]) == ActorRef(world.post.name, VOTERS[1])
+
+    deps = make_deps(db=world.db, locks=CardLocks(), chat=world.post, clock=world.clock, backoff=world.backoff)
+    refused = await uc.start_poll(deps, actor=ActorRef(world.post.name, VOTERS[1]), card_id=world.card_id,
+                                  scope_sub_id=None, starts=[ONE])
+    assert refused == uc.Refused("backoff")
+
+    await world.jobs.run()
+    assert reminders_to(world, VOTERS[1], poll_id) == 0
+    assert (await ballot_of(world, poll_id, VOTERS[1])).reminded is False
     assert reminders_to(world, VOTERS[2], poll_id) == 1
 
 

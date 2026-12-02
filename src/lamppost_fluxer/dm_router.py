@@ -18,12 +18,11 @@ from typing import Protocol
 from fluxer_client.events import MessageCreate
 from fluxer_client.ids import is_snowflake
 from fluxer_client.rest import FluxerREST
-from lamppost_fluxer import admin, text
+from lamppost_fluxer import admin, notify, text
 from lamppost_fluxer.card_commands import CardContext
 from lamppost_fluxer.config import Config
 from lamppost.domain.policy import NonAdminLimiter
 from lamppost.logs import log_event
-from lamppost.ports import ActorRef
 from lamppost.domain.polls import Poll
 
 log = logging.getLogger(__name__)
@@ -100,20 +99,20 @@ class DmRouter:
             await admin.handle(event, self._config, self._rest, self._card_ctx)   # refused and logged, as before
             return
         if _is_help(event.content, self._config.prefix):
-            if not self._limiter.admit(ActorRef("fluxer", event.author_id)):
+            if not self._limiter.admit(notify.actor_of(event.author_id)):
                 return
             await self._help(event)
             return
         head = _head(event.content, self._config.prefix, "session")
         if head is not None:
-            if not self._limiter.admit(ActorRef("fluxer", event.author_id)):
+            if not self._limiter.admit(notify.actor_of(event.author_id)):
                 return
             if self._session_commands is not None:
                 await self._session_commands(head, event)
             return
         poll_head = _head(event.content, self._config.prefix, "poll")
         if poll_head is not None:
-            if not self._limiter.admit(ActorRef("fluxer", event.author_id)):
+            if not self._limiter.admit(notify.actor_of(event.author_id)):
                 return
             if self._poll_commands is not None:
                 await self._poll_commands(poll_head, event)
@@ -123,7 +122,7 @@ class DmRouter:
             return
         flow = self._session_flow
         if flow is not None and flow.has_draft(event.author_id):
-            if not self._limiter.admit(ActorRef("fluxer", event.author_id)):
+            if not self._limiter.admit(notify.actor_of(event.author_id)):
                 return
             await flow.on_reply(event)
             return
@@ -131,6 +130,6 @@ class DmRouter:
         if polls is not None:
             open_polls = await polls.open_ballots(event.author_id)
             if open_polls:
-                if not self._limiter.admit(ActorRef("fluxer", event.author_id)):
+                if not self._limiter.admit(notify.actor_of(event.author_id)):
                     return
                 await polls.on_reply(event, open_polls)

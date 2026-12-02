@@ -159,7 +159,7 @@ class PollPost:
     """The Fluxer side of the poll use cases (`lamppost.usecases.polls.PollChat`): it shows, edits and notifies the poll
     surfaces, reads the follow-role holders, and makes every REST call on a poll message or ballot."""
 
-    name = "fluxer"
+    name = notify.CHAT
 
     def __init__(self, *, db: Database, rest: FluxerREST, config: Config, pacer: ChannelPacer,
                  identity: BotIdentity, backoff: DmBackoff | None = None, edit_delay: float = 5.0,

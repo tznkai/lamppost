@@ -19,7 +19,7 @@ from zoneinfo import ZoneInfo
 
 from fluxer_client.events import MessageCreate
 from fluxer_client.rest import FluxerREST
-from lamppost_fluxer import admin, bindings, card_fields, render, text
+from lamppost_fluxer import admin, bindings, card_fields, notify, render, text
 from lamppost.domain import sessions
 from lamppost.domain import rsvp, session_time
 from lamppost_fluxer.card_commands import chunks
@@ -186,7 +186,7 @@ class SessionCommands:
     # Changes. Each one calls its core use case, and maps a refusal to the reply and outcome for it.
 
     def _actor(self, event: MessageCreate) -> ActorRef:
-        return ActorRef("fluxer", event.author_id)
+        return notify.actor_of(event.author_id)
 
     async def _cancel(self, event: MessageCreate, session: Session, _value: str) -> _Reply:
         result = await uc.cancel_session(self._deps, actor=self._actor(event), session_id=session.id)
@@ -277,5 +277,5 @@ class SessionCommands:
         """Cancels the card's upcoming sessions and stops their series, then edits each message and DMs its attendees
         except `actor`. `scope` limits the cancel to one scope (None is the home card, an id a subscription). The caller
         holds the card's lock: the use case takes none, and nothing it calls may take one."""
-        return await uc.cancel_card_sessions_locked(self._deps, card_id=card_id, actor=ActorRef("fluxer", actor),
+        return await uc.cancel_card_sessions_locked(self._deps, card_id=card_id, actor=notify.actor_of(actor),
                                                     scope=scope)

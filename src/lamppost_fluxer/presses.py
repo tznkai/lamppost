@@ -30,7 +30,7 @@ from lamppost_fluxer.config import Config
 from lamppost.domain.actions import Action
 from lamppost.domain.policy import PressLimiter
 from lamppost.usecases.presses import PressDeps, press_gate
-from lamppost.ports import ActorRef, Refused
+from lamppost.ports import Refused
 from lamppost.store.db import Database
 from lamppost.domain.dm_backoff import DmBackoff
 from lamppost_fluxer.games import BotIdentity, GamesGuild
@@ -247,7 +247,7 @@ class Presses:
             return
         # 7. Rate limits.
         now = self._clock()
-        outcome = await press_gate(self._gate, actor=ActorRef("fluxer", event.user_id), card_id=found.card_id,
+        outcome = await press_gate(self._gate, actor=notify.actor_of(event.user_id), card_id=found.card_id,
                                    action=action, now=now)
         reason = outcome.reason if isinstance(outcome, Refused) else None
         if reason is not None:
