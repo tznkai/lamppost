@@ -263,7 +263,8 @@ Any change that moves referenced code must update `REVIEW.md` in the same change
   and the reply names each channel left: `text.CARD_ARCHIVED_SOME_LEFT` with one `text.ARCHIVE_LEFT_LINE` per channel,
   split into several messages when long (`card_commands._archive_reply`). `text.CARD_ARCHIVED` is used only when nothing
   is left. Any other failure on a copy or the card's own message stops the archive while the card stays live, and the
-  copies it already deleted are forgotten so the poller posts them again. `!card unsubscribe` removes the row whatever
+  copies it already deleted are forgotten so the poller posts them again. A copy with no stored message is skipped: it is
+  not deleted, forgotten or counted, so it never kicks the poller. `!card unsubscribe` removes the row whatever
   the delete outcome, and says so when the copy is left. Copies log ids and exception types only.
 - Summary board (`render.board_message`, `bindings.py`, `jobs/server_tick.py`, `chat.py`): one message, always on when `GAMES_CHANNEL_ID` is
   set. It is posted to that channel when none is stored, and then it stays in the channel it was posted in: a changed
@@ -587,11 +588,14 @@ that now names a different place.
 
 - The poll log event `poll_reaction` is now `poll_action` (core `usecases/polls.py`). The poll and scope loggers moved:
   core poll logs come from `lamppost.usecases.polls` and the scope plan's from `lamppost.usecases.scopes`.
+- The `mirror_delete_failed` log moved from `lamppost_fluxer.scope_cleanup` to `lamppost_fluxer.chat` (`chat.py`, the
+  mirror delete the core's scope plan calls through `retire`). It carries the same keys.
 - `subscription_paused` logs `place_id` where it logged `channel_id` (Task 12). The value is the same channel id.
 - Scheduling a poll winner keeps the proposer cap: the core passes the publish through the session port, and a
   `cap_proposer` refusal is kept (the presser who is not the starter is sent `poll_starter_at_cap`).
-- Archive replies are sent after the card lock is released (`card_commands._archive_reply`, after
-  `scopes.archive_server_locked` returns).
+- Archive replies are sent after the card lock is released. The no_such_card, already_archived and retry replies, and
+  the stop path's kick, moved out of the lock (`card_commands._archive`). The success reply (`_archive_reply`, after
+  `scopes.archive_server_locked` returns) was already sent after the lock at b7a0932.
 - A mode change keeps the scope rows, and unsubscribe deletes them (`scope_cleanup.delete_scope_rows_locked`, called only
   by unsubscribe in `card_commands.py`).
 - A play-now row and its message binding are stored in one transaction (`interactions._store_play_now`).
