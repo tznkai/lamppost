@@ -16,7 +16,6 @@ import logging
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from enum import Enum
 from typing import Literal, Protocol
 
 from fluxer_client import events
@@ -28,8 +27,10 @@ from lamppost.domain import rsvp
 from lamppost.domain import cards
 from lamppost.domain.subscriptions import Subscription
 from lamppost_fluxer.config import Config
+from lamppost.domain.actions import Action
 from lamppost.domain.policy import PressLimiter
-from lamppost.ports import ActorRef
+from lamppost.usecases.presses import PressDeps, press_gate
+from lamppost.ports import ActorRef, Refused
 from lamppost.store.db import Database
 from lamppost.domain.dm_backoff import DmBackoff
 from lamppost_fluxer.games import BotIdentity, GamesGuild
@@ -50,14 +51,6 @@ RUNOFF_EMOJI = "\U0001F501"        # the repeat button: starts a runoff on a clo
 POLL_ACTION_EMOJI = frozenset({SESSION_EMOJI, RUNOFF_EMOJI})
 
 SurfaceKind = Literal["card", "copy", "play_now", "session"]
-
-
-class Action(Enum):
-    WAKE = "wake"
-    FOLLOW = "follow"
-    PLAY_NOW = "play_now"
-    SESSION = "session"
-    POLL = "poll"
 
 
 _BY_NAME = {"\u25b6": Action.WAKE, "\U0001F514": Action.FOLLOW, "\U0001F64B": Action.PLAY_NOW,
@@ -198,6 +191,7 @@ class Presses:
         self._limiter = PressLimiter(user_window=config.press_user_window_seconds,
                                      card_window=config.press_card_window_seconds,
                                      card_burst=config.press_card_burst)
+        self._gate = PressDeps(db=db, limiter=self._limiter)
 
     async def on_reaction(self, event: events.ReactionAdd | events.ReactionRemove) -> None:
         # 1. The bot's own reactions, another bot's, and anything in a DM never reach the adapter.
@@ -252,7 +246,9 @@ class Presses:
             return
         # 7. Rate limits.
         now = self._clock()
-        reason = self._limiter.refusal(ActorRef("fluxer", event.user_id), found.card_id, now, action)
+        outcome = await press_gate(self._gate, actor=ActorRef("fluxer", event.user_id), card_id=found.card_id,
+                                   action=action, now=now)
+        reason = outcome.reason if isinstance(outcome, Refused) else None
         if reason is not None:
             log_event(log, "press_absorbed", card_id=found.card_id, action=action.value,
                       user_id=event.user_id, reason=reason)

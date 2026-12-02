@@ -5,10 +5,18 @@ these imports a chat adapter."""
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
+from pathlib import Path
+
+import pytest
+
+from lamppost.domain.actions import Action
 from lamppost.domain.dm_backoff import DmBackoff
 from lamppost.domain.policy import NON_ADMIN_LIMIT, NON_ADMIN_WINDOW, Admins, NonAdminLimiter, PressLimiter
 from lamppost.ports import ActorRef, Done, Refused
+from lamppost.store.db import Database
 from lamppost.usecases.admin import admin_command
+from tests.dbutil import open_test_db
 
 ADMIN = ActorRef("fluxer", "1001")
 USER = ActorRef("fluxer", "2001")
@@ -153,3 +161,76 @@ def test_dm_backoff_lifts_when_the_window_has_passed():
     backoff.failed(USER)
     clock.now += DM_BACKOFF_SECONDS
     assert not backoff.blocked(USER)
+
+
+# AC3.6 presses: the core gate, on a real database and a stub clock
+
+
+@pytest.fixture
+async def gate_db(tmp_path: Path) -> AsyncIterator[Database]:
+    database = open_test_db(tmp_path / "panel.db")
+    try:
+        yield database
+    finally:
+        database.close()
+
+
+async def test_press_gate_refuses_when_interactions_are_off_globally(gate_db) -> None:
+    from lamppost.domain import interaction_settings
+    from lamppost.usecases.presses import PressDeps, press_gate
+
+    db = gate_db
+    await db.run(lambda c: interaction_settings.set_enabled(c, False))
+    deps = PressDeps(db=db, limiter=PressLimiter(user_window=USER_WINDOW, card_window=CARD_WINDOW, card_burst=CARD_BURST))
+    outcome = await press_gate(deps, actor=USER, card_id=7, action=Action.WAKE, now=1000.0)
+    assert outcome == Refused("interactions_off")
+
+
+async def test_press_gate_refuses_when_the_card_is_switched_off(gate_db) -> None:
+    from lamppost.domain import interaction_settings
+    from lamppost.usecases.presses import PressDeps, press_gate
+
+    db = gate_db
+    card_id = await _card(db)
+    await db.run(lambda c: interaction_settings.set_card_off(c, card_id, True))
+    deps = PressDeps(db=db, limiter=PressLimiter(user_window=USER_WINDOW, card_window=CARD_WINDOW, card_burst=CARD_BURST))
+    assert await press_gate(deps, actor=USER, card_id=card_id, action=Action.WAKE, now=1000.0) == Refused("interactions_off")
+    other = await _card(db, slug="other")
+    assert await press_gate(deps, actor=USER, card_id=other, action=Action.WAKE, now=1000.0) == Done()
+
+
+async def test_press_gate_refuses_past_the_limiter_with_its_reason(gate_db) -> None:
+    from lamppost.usecases.presses import PressDeps, press_gate
+
+    db = gate_db
+    deps = PressDeps(db=db, limiter=PressLimiter(user_window=USER_WINDOW, card_window=CARD_WINDOW, card_burst=CARD_BURST))
+    first = await press_gate(deps, actor=USER, card_id=7, action=Action.WAKE, now=1000.0)
+    again = await press_gate(deps, actor=USER, card_id=7, action=Action.WAKE, now=1001.0)
+    assert (first, again) == (Done(), Refused("user_window"))
+
+
+async def test_press_gate_limits_a_poll_action_like_any_other_press(gate_db) -> None:
+    # Today's presses limit 🗳️ and 📅 on a card the same as the others. Poll-message actions never reach the gate:
+    # the adapter routes them first.
+    from lamppost.usecases.presses import PressDeps, press_gate
+
+    db = gate_db
+    deps = PressDeps(db=db, limiter=PressLimiter(user_window=USER_WINDOW, card_window=CARD_WINDOW, card_burst=CARD_BURST))
+    assert await press_gate(deps, actor=USER, card_id=7, action=Action.POLL, now=1000.0) == Done()
+    assert await press_gate(deps, actor=USER, card_id=7, action=Action.POLL, now=1001.0) == Refused("user_window")
+
+
+async def test_press_gate_absorbs_the_burst_on_a_card(gate_db) -> None:
+    from lamppost.usecases.presses import PressDeps, press_gate
+
+    db = gate_db
+    deps = PressDeps(db=db, limiter=PressLimiter(user_window=USER_WINDOW, card_window=CARD_WINDOW, card_burst=CARD_BURST))
+    outcomes = [await press_gate(deps, actor=ActorRef("fluxer", str(2001 + i)), card_id=7, action=Action.FOLLOW,
+                                 now=1000.0 + i) for i in range(CARD_BURST + 1)]
+    assert outcomes == [Done()] * CARD_BURST + [Refused("card_burst")]
+
+
+async def _card(db, slug: str = "mc") -> int:
+    from lamppost.domain import cards
+
+    return await db.run(lambda c: cards.create_card(c, slug=slug, title="Minecraft", author_id="1001", now=1))
