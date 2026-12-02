@@ -106,13 +106,16 @@ async def end_scope_locked(deps: ScopeDeps, *, card_id: int, sub_id: int, actor:
 
 
 async def retire_mirrors_locked(deps: ScopeDeps, sub_id: int) -> tuple[str, ...]:
-    """Retires every mirror of one copy with a single call. Returns the copy's channel when a mirror was left behind:
-    a copy's mirrors all live in its own local channel, which a channel change moves before it stores the new one."""
+    """Retires every mirror of one copy with a single call. Returns the channel the copy's mirrors are posted to, the
+    scope target (its local channel, else its own channel), when a mirror was left behind. The core cannot read the
+    mirror rows, so it names that channel: every mirror of a copy is in its scope target, because a channel change
+    deletes the mirrors before it stores the new local channel, and a redirect clears the local channel only after the
+    end."""
     outcome = await deps.chat.retire(SurfaceRef("mirror", object_id=sub_id))
     if outcome in (ShowOutcome.OK, ShowOutcome.GONE):
         return ()
     sub = await deps.db.run(lambda c: subscriptions.get_by_id(c, sub_id))
-    return () if sub is None else (sub.channel_id,)
+    return () if sub is None else (sub.local_channel_id or sub.channel_id,)
 
 
 async def archive_server_locked(deps: ScopeDeps, *, card_id: int, actor: ActorRef,

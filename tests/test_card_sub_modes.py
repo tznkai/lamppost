@@ -755,6 +755,50 @@ async def test_a_mirror_refused_on_the_move_is_named_in_the_reply(modes_world: W
     assert new is not None and new.channel_id == FAR_LOCAL
 
 
+async def moved_mirror_refused(world: World) -> None:
+    """A both copy whose mirror now sits in its local channel (FAR_LOCAL, not its own FAR_COPY), and that channel refuses
+    the mirror's delete with a 403."""
+    _card, sub, session_id = await enter_both_with_home_objects(world)
+    await world.run(f"!card subscribe mc {FAR} {FAR_COPY} channel={FAR_LOCAL}")
+    moved = await world.db.run(lambda c: mirrors.get(c, "session", session_id, sub.id))
+    assert moved is not None and moved.channel_id == FAR_LOCAL
+    world.state.overrides[f"DELETE /api/v1/channels/{FAR_LOCAL}/messages/{moved.message_id}"] = Override(403, FORBIDDEN)
+
+
+def last_reply(world: World) -> str:
+    return world.state.requests_to(DM_MESSAGES)[-1].payload["content"]
+
+
+async def test_a_refused_mirror_is_named_by_its_local_channel_when_a_both_copy_goes_redirect(modes_world: World) -> None:
+    await moved_mirror_refused(modes_world)
+
+    await modes_world.run(f"!card subscribe mc {FAR} {FAR_COPY} mode=redirect")
+
+    reply = last_reply(modes_world)
+    assert card_commands._mirrors_left_line((FAR_LOCAL,)) in reply
+    assert card_commands._mirrors_left_line((FAR_COPY,)) not in reply
+
+
+async def test_a_refused_mirror_is_named_by_its_local_channel_when_a_both_copy_goes_local(modes_world: World) -> None:
+    await moved_mirror_refused(modes_world)
+
+    await modes_world.run(f"!card subscribe mc {FAR} {FAR_COPY} mode=local")
+
+    reply = last_reply(modes_world)
+    assert card_commands._mirrors_left_line((FAR_LOCAL,)) in reply
+    assert card_commands._mirrors_left_line((FAR_COPY,)) not in reply
+
+
+async def test_a_refused_mirror_is_named_by_its_local_channel_when_a_both_copy_is_unsubscribed(modes_world: World) -> None:
+    await moved_mirror_refused(modes_world)
+
+    await modes_world.run(f"!card unsubscribe mc {FAR} {FAR_COPY}")
+
+    reply = last_reply(modes_world)
+    assert card_commands._mirrors_left_line((FAR_LOCAL,)) in reply
+    assert card_commands._mirrors_left_line((FAR_COPY,)) not in reply
+
+
 # A far vote and a far RSVP made through a both copy keep their home roster and tally when the copy goes local ---
 
 HOME_PLAY = "2101"          # the home play-now channel: the home poll and the home session are posted here

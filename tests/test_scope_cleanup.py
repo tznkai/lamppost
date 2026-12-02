@@ -71,6 +71,8 @@ PLAY_NOW_MSG = "5301"
 MIRROR_OK = "5401"
 MIRROR_FORBIDDEN = "5402"
 MIRROR_PLAY_NOW = "5403"
+MIRROR_LOCAL = "5404"
+LOCAL_CH = "2104"               # a both copy's local channel, not its own channel
 LOCATION = "Hall B"
 FORBIDDEN_DELETE = f"DELETE /api/v1/channels/{FAR_CH}/messages/{MIRROR_FORBIDDEN}"
 
@@ -283,6 +285,25 @@ async def test_end_scope_deletes_the_mirrors_and_keeps_a_forbidden_one_in_mirror
     assert (FAR_CH, MIRROR_OK) in world.state.deleted
     assert (FAR_CH, MIRROR_FORBIDDEN) not in world.state.deleted
     assert ended.mirrors_left == (FAR_CH,)
+    assert await world.db.run(lambda c: mirrors.for_sub(c, world.sub_id)) == []
+
+
+async def test_a_refused_mirror_in_a_both_copys_local_channel_is_named_by_that_local_channel(world: World) -> None:
+    """A both copy's mirrors live in its local channel, which is not its own channel. The channel the refused mirror was
+    in is the one the caller names, so the reply cannot point at the copy's own channel."""
+    def local_both(conn: Any) -> None:
+        assert subscriptions.set_mode_if(conn, world.sub_id, "local", "both")
+        subscriptions.set_local_channel(conn, world.sub_id, LOCAL_CH)
+        mirrors.delete_for_sub(conn, world.sub_id)
+        mirrors.add(conn, sub_id=world.sub_id, channel_id=LOCAL_CH, message_id=MIRROR_LOCAL, kind="session",
+                    object_id=world.home_session, content_hash=None)
+    await world.db.run(local_both)
+    world.state.overrides[f"DELETE /api/v1/channels/{LOCAL_CH}/messages/{MIRROR_LOCAL}"] = Override(
+        403, b'{"code":"MISSING_PERMISSIONS","message":"no"}')
+
+    ended = await end_scope(world)
+
+    assert ended.mirrors_left == (LOCAL_CH,)
     assert await world.db.run(lambda c: mirrors.for_sub(c, world.sub_id)) == []
 
 

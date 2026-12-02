@@ -62,6 +62,8 @@ MIRROR_SESSION_MSG = "5121"
 MIRROR_POLL_MSG = "5122"
 MIRROR_PLAY_NOW_MSG = "5123"
 REDIRECT_CH = "2131"
+BOTH_LOCAL_CH = "2124"          # a both copy's local channel: its mirrors are here, not in its own channel
+BOTH_LOCAL_MSG = "5124"
 REDIRECT_SESSION_MSG = "5131"
 REDIRECT_POLL_MSG = "5132"
 
@@ -275,6 +277,22 @@ async def test_archive_reply_names_a_mirror_the_bot_is_refused_and_says_nothing_
 
     assert world.last_reply() == text.CARD_ARCHIVED_SOME_LEFT + "\n" + text.ARCHIVE_LEFT_LINE.format(channel_id=BOTH_CH)
     assert await world.db.run(lambda c: mirrors.for_sub(c, scenario.both_sub)) == []
+
+
+async def test_archive_names_a_refused_mirror_by_the_local_channel_it_is_in_not_the_copys_own(scenario: Scenario) -> None:
+    world = scenario.world
+
+    def move_mirror_to_local(conn: Any) -> None:
+        subscriptions.set_local_channel(conn, scenario.both_sub, BOTH_LOCAL_CH)
+        mirrors.delete_for_sub(conn, scenario.both_sub)
+        mirrors.add(conn, sub_id=scenario.both_sub, channel_id=BOTH_LOCAL_CH, message_id=BOTH_LOCAL_MSG, kind="poll",
+                    object_id=scenario.home_poll, content_hash=None)
+    await world.db.run(move_mirror_to_local)
+    refuse_delete(world, BOTH_LOCAL_CH, BOTH_LOCAL_MSG)
+
+    await world.run("!card archive mc")
+
+    assert world.last_reply() == text.CARD_ARCHIVED_SOME_LEFT + "\n" + text.ARCHIVE_LEFT_LINE.format(channel_id=BOTH_LOCAL_CH)
 
 
 async def test_archive_keeps_subscriptions_modes_and_roles_as_they_were(scenario: Scenario) -> None:
