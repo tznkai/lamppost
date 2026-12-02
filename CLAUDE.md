@@ -482,8 +482,8 @@ the poll's mirrors), `poll_close.py` (`PollCloser`), `poll_commands.py` (`!poll`
   `open_poll`, and by the `poll_id is None` branch). The adapter checks `bindings.is_bound_poll` in the DM reply lookup
   (`open_ballots`), in `!poll` by number or link (`poll_commands._shown_poll`), in the poll list (`_listing`) and in the
   mirror back-fill (`mirror_backfill._poll_mirror`). A second press waits for the card lock and then links the bound
-  poll. A press on a scope held by an unbound leftover (a failed undo) is refused with `poll_try_later`, since there is
-  no message to link, until the next start removes the leftover.
+  poll. A press on a scope held by an unbound leftover (a failed undo) is refused with `poll_post_failed` (the earlier post
+  failed; there is no message to link) until the next start removes the leftover.
 - Startup cleanup of unbound polls: once per start, before the gateway connects, `__main__.clear_unbound_polls` deletes
   every open poll with no `fluxer_poll_message` row (`bindings.clear_unbound_open_polls`, which calls the core
   `polls.delete_open`). No post is in flight at that point. It logs `poll_unbound_cleared` with the poll id only. A removed

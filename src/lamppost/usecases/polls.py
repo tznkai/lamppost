@@ -346,8 +346,8 @@ async def open_poll(deps: Deps, *, card_id: int, starter_id: str, presser_id: st
             stored = await deps.db.run(lambda c: _shown_open(c, deps, card.id, scope_sub_id))
             if stored is not None:
                 await _notify(deps, presser_id, "poll_already_open", poll_id=stored.id)
-            else:   # the leftover has no message to link; startup removes it, so the presser can try again later
-                await _notify(deps, presser_id, "poll_try_later")
+            else:   # the leftover has no message to link: its post failed, and startup removes it
+                await _notify(deps, presser_id, "poll_post_failed")
             return _refuse(card.id, "open")
         view = await deps.db.run(lambda c: view_by_id(c, poll_id))
         shown = ShowOutcome.FAILED if view is None else await deps.chat.show(

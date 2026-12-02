@@ -458,7 +458,7 @@ async def test_the_halfway_reminder_skips_a_stored_poll_with_no_message_and_leav
     assert all(ballot is not None and ballot.reminded is False for ballot in ballots)
 
 
-async def test_a_start_is_refused_quietly_while_an_unbound_leftover_of_a_failed_undo_holds_the_scope(
+async def test_a_start_gets_the_post_failed_reply_while_an_unbound_leftover_of_a_failed_undo_holds_the_scope(
         tmp_path: Path) -> None:
     world = await _world(tmp_path)
     await _stored_unbound(world)
@@ -467,4 +467,4 @@ async def test_a_start_is_refused_quietly_while_an_unbound_leftover_of_a_failed_
     assert result == Refused("open")   # the leftover holds the scope until startup removes it
     reasons = [notice.reason for _, notice in world.fake.notices]
     assert "poll_already_open" not in reasons   # it has no message to link
-    assert reasons.count("poll_try_later") == 1   # but the presser is told to try again later
+    assert reasons.count("poll_post_failed") == 1   # the earlier post failed; the presser can try again later
