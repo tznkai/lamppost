@@ -13,16 +13,13 @@ user-facing description, the purge status file format and the "Exit 3" recovery 
 
 ## Purpose and boundary
 
-- `lamppost` (the core, `src/lamppost/`) is chat-neutral. It holds the domain ports and their views, the card domain, logging, the store, the job loop and
-  the server tick. It imports no adapter: not `lamppost_fluxer`, `lamppost_sources`, `lamppost_web`, `lamppost_draw`,
-  `fluxer_panel`, `fluxer_client`, PIL, aiohttp, yarl, mcstatus or a2s.
-- `lamppost_sources` (`src/lamppost_sources/`) holds the game inputs: host managers and probes. It imports from the
-  project only `lamppost.ports`, `lamppost.logs` and its own package. It never imports `lamppost_fluxer` or
-  `fluxer_client`.
-- `fluxer_client` never imports `lamppost_fluxer`. `lamppost_fluxer` (the Fluxer adapter) may import the core and
-  `fluxer_client`'s public modules.
-- No code here imports the source bot package. `tests/test_repo_hygiene.py` enforces all of these with
-  `boundary_offenders`, which also scans imports under `if TYPE_CHECKING:`.
+- `lamppost` (the core, `src/lamppost/`) is chat-neutral. It holds the domain ports and their views, the card domain, logging, the store, the job loop, the server tick, and the poll, wake, play-now, follow, admin, press, scope and limiter decisions (`usecases/`). It imports no adapter: not `lamppost_fluxer`, `lamppost_sources`, `lamppost_web`, `lamppost_draw`, `fluxer_panel`, `fluxer_client`, PIL, aiohttp, yarl, mcstatus or a2s.
+- `lamppost_sources` (`src/lamppost_sources/`) holds the game inputs: host managers and probes. It imports from the project only `lamppost.ports` and `lamppost.logs`, and its own package. It never imports `lamppost_fluxer` or `fluxer_client`.
+- `fluxer_client` never imports `lamppost_fluxer`. `lamppost_fluxer` (the Fluxer adapter) may import the core's public modules and `fluxer_client`'s public modules. It never imports a `_`-prefixed core name or module, and never `lamppost_web` or `lamppost_draw`.
+- No code here imports the source bot package. `tests/test_repo_hygiene.py` enforces all of these with `boundary_offenders` (which also scans imports under `if TYPE_CHECKING:`) and `adapter_boundary_offenders`.
+- Core vocabulary: the core's Python code (strings and comments included) and its migrations numbered 0011 and up name no chat vocabulary. That means no `snowflake`, `emoji`, `embed`, `reaction`, `allowed_mentions` or `webhook` in any case, and no emoji or symbol character (U+1F000-U+1FAFF, U+2600-U+27BF, U+FE0F). `guild` is allowed, because guild ids are opaque place ids. The one exemption is the legacy SQL names `rsvp_reaction` and `reaction_degraded` in migration files (`LEGACY_SQL_NAMES`). `core_vocabulary_offenders` in `tests/test_repo_hygiene.py` enforces it, with planted-violation tests.
+- Log keys: the core logs only its own keys (`OTHER_KEYS` and the id keys `actor_id`, `place_id` and `role_ref_id`). `lamppost_fluxer` registers `guild_id`, `channel_id`, `message_id`, `user_id` and `role_id` when it is imported (`logs.register_id_keys`), and a registered key is kept only when its value is a decimal id. A core `log_event` call may not pass one of the five Fluxer keys as a keyword (`core_fluxer_log_offenders`, `tests/test_repo_hygiene.py`).
+- Adapter imports: `lamppost_sources` imports only `lamppost.ports` and `lamppost.logs` from the core. The adapter's core imports are limited to the public modules, as `adapter_boundary_offenders` checks.
 
 Migrations: core migrations live in `src/lamppost/store/migrations/`. From core 11 on, versions are kept in the
 `schema_versions` table, with `PRAGMA user_version` mirrored for core. Other components' versions live only in
@@ -45,13 +42,20 @@ Migrations: core migrations live in `src/lamppost/store/migrations/`. From core 
   card), `locks.py` (`CardLocks`, one lock per card), `card_fields.py` (the chat-neutral field validators),
   `resolver.py` (status from manager and probe results; the core decides the kind), `scope.py` (the scope a press or a
   row belongs to: home, or one local/both subscription; `resolve_scope` reads the mode again inside the caller's
-  transaction) and `policy.py` (`Admins`, the admin set), and the pure poll, wake, play-now and
-  reaction-setting stores: `polls.py`, `poll_count.py`, `poll_reply.py`, `poll_letters.py`, `wake_requests.py`,
-  `play_now.py`, `dm_backoff.py`, `interaction_settings.py` and `games_guard.py`. Session code: `domain/sessions.py` (the session store, caps,
+  transaction) and `policy.py` (`Admins`, the admin set, and the `NonAdminLimiter` and `PressLimiter`), and the pure poll, wake,
+  play-now and reaction-setting stores: `polls.py`, `poll_count.py`, `poll_reply.py`, `poll_letters.py`,
+  `poll_recipients.py`, `wake_requests.py`, `play_now.py`, `dm_backoff.py`, `interaction_settings.py`,
+  `games_guard.py` and `actions.py`. Session code: `domain/sessions.py` (the session store, caps,
   presence and RSVP writes), `domain/rsvp.py` (the pure RSVP engine `apply`), `domain/session_time.py` (typed times and
   slots), `usecases/sessions.py` (the session use cases and `view_by_id`), `jobs/session_jobs.py` (`SessionJobs`: ends,
   weekly series, heads-up) and `jobs/purge.py` (the retention purge and its status file). `views.py` also holds
   `SessionView`, and `ports.py` holds the `Scrubber` port.
+- `src/lamppost/usecases/`: the core decisions, each over the ports. `polls.py` (`start_poll`, `vote`, `poll_action`
+  with its `_schedule` and `_runoff` paths, `close_poll`, `close_poll_locked`, `sort_poll`, `extend_poll`, and the
+  recipient read in `open_poll`), `wake.py` (`press_wake`, `close_requests`), `play_now.py` (`press_play_now`,
+  `mention_role`, `expire_play_now`), `follow.py` (`toggle_follow`), `admin.py` (`admin_command`), `presses.py`
+  (`press_gate`), `scopes.py` (`end_scope_locked`, `archive_server_locked`, the scope plan) and `sessions.py` (the
+  session use cases). `jobs/poll_jobs.py` (`PollJobs`: due closes and halfway reminders) is core too.
 - `src/lamppost_sources/`: game inputs. `base.py` (result types re-exported from `lamppost.ports`, plus the probe
   helpers), `registry.py` (the kind-to-plugin map), `pterodactyl.py`, `minecraft.py`, `a2s.py`, `_probe_util.py`.
 - `src/lamppost_fluxer/`: `__main__.py` (`run|purge` entry point), `config.py`, `admin.py`, `bot.py`. `bindings.py` holds the card, copy, board, session, poll, ballot, play-now and wake DM bindings (where each is
@@ -68,7 +72,7 @@ Migrations: core migrations live in `src/lamppost/store/migrations/`. From core 
   draft expiry, then the core `SessionJobs` pass and the adapter work for each shown session), `dm_router.py` (the
   DM entry point; the non-admin path). Polls: core `domain/polls.py` (the store for polls, options, ballots and votes),
   core `domain/poll_letters.py` (option letters from positions), core `domain/poll_reply.py` (the pure ballot-reply
-  parser), core `domain/poll_count.py` (the pure approval and instant-runoff counts), `poll_view.py` (the view a
+  parser), core `domain/poll_count.py` (the pure approval and instant-runoff counts), `poll_deps.py` (the adapter's wiring of the core poll use cases), `poll_view.py` (the view a
   renderer reads, with the linked session's message id), `poll_members.py` (the follow-role holders from the member list, and the recipient cap), `poll_post.py`
   (every REST call on a poll message and a ballot DM, with debounced edits), `poll_flow.py` (🗳️ starts a poll, 📅 and 🔁
   on a closed poll, ballot replies, runoffs), `poll_close.py` (the one close path), `poll_commands.py` (`!poll`) and
@@ -152,7 +156,8 @@ Any change that moves referenced code must update `REVIEW.md` in the same change
   card text, locations, addresses, hosts, probe details, user names, channel names or URLs. The database stores a
   verified voice channel's display name (`card_voice.channel_name`) and a verified text channel's display name
   (`card_text_channel.channel_name`). Those are channel names, not people's, and they are never logged.
-  `clean_fields` allowlists fields: id keys must be snowflakes, other keys must be numbers, bools or
+  `clean_fields` allowlists fields: id keys (the core's `actor_id`, `place_id` and `role_ref_id`, and the Fluxer keys
+  `lamppost_fluxer` registers) must be decimal ids, the snowflake rule, and other keys must be numbers, bools or
   identifier-like strings. Known exception: `__main__.main` calls `log.exception("fatal_error")`,
   and no code enforces the no-URL rule for traceback text there. `fluxer_client` records are plain text that only
   get token redaction and may contain URLs.
@@ -161,8 +166,10 @@ Any change that moves referenced code must update `REVIEW.md` in the same change
   is not covered. It also calls `logging.captureWarnings(True)`.
 - Token handling: the token is `repr=False` in `Config`, config errors name the variable and never its value, and
   the token goes only in the `Authorization` header or the gateway identify/resume frames.
-- Admin: `admin.authorize` is the single check for DM commands: DM only (no guild id), non-bot author, author id a valid snowflake, author id in
-  `ADMIN_USER_IDS`. Every admin command goes through `handle`, which calls `authorize` first. Denials log `admin_denied`.
+- Admin: `admin.authorize` (adapter `admin.py`) is the single check for DM commands: DM only (no guild id), non-bot author, author id a valid snowflake, author id in
+  `ADMIN_USER_IDS`. The adapter checks the id is a snowflake and calls core `usecases/admin.py` `admin_command`, which
+  decides the DM, bot and admin rules (`Refused` reasons `not_direct`, `bot` and `not_admin`; the admin set is
+  `domain/policy.py` `Admins`). Every admin command goes through `handle`, which calls `authorize` first. Denials log `admin_denied`.
   `admin.is_admin_id` (the same id rule, with no DM requirement) is the only other check, used for 📅 and 🔁 on a poll message.
   The bot skips its own messages only. Every other message goes to `DmRouter.route` (`dm_router.py`), which sends guild
   messages, bot or non-snowflake authors and admin heads to `handle`. `handle` ignores anything that is not a command.
@@ -212,7 +219,8 @@ Any change that moves referenced code must update `REVIEW.md` in the same change
   the bell seeds that follow from it.
 - `!request list` and `!request clear <slug>` are the admin head `request`, routed by `admin.handle` after `authorize`
   to `request_commands.handle`, and documented in `README.md`. `clear` closes the card's open rows as `cleared` through
-  `WakeRequests.close`, so each requester gets one close DM.
+  `WakeRequests.close` (adapter `wake.py`), which calls core `usecases/wake.py` `close_requests(status="cleared")`, so
+  each requester gets one close DM.
 - `!card help` lists the subcommands; `!card help fields` lists every field with limits, ranges and kinds taken from
   the code that enforces them (`card_fields`, `lamppost_sources/registry.py`). `tests/test_card_help.py` checks they match and
   that each reply fits one message, so a new field or limit needs no hand edit of the help numbers but a new field
@@ -245,7 +253,7 @@ Any change that moves referenced code must update `REVIEW.md` in the same change
   of the card in one `cancel_card_sessions_locked` call, every scope included, and clears every weekly series of the
   card, ended occurrences included (their successors would still post). Their messages are edited and their
   attendees DMed); it closes every open poll of the card with no winner (`polls.open_for_card_any`, one
-  `close_poll_locked(..., outcome_override="none")` per poll in `usecases/scopes.py` (`_close_open_polls_locked`); a failed close is logged as
+  `close_poll_locked(..., outcome_override="none")` per poll in `usecases/polls.py`, called from `usecases/scopes.py` (`_close_open_polls_locked`); a failed close is logged as
   `poll_archive_failed` and the archive goes on); and it expires every live play-now post of every scope
   (`play_now.live_for_card`). Before the mirror rows are deleted, `reaction_targets` lists each expired post's message
   and its mirrors, and their reactions are cleared after the lock (`clear_reactions`), so a mirror whose delete fails
@@ -323,7 +331,7 @@ Any change that moves referenced code must update `REVIEW.md` in the same change
 - A mirror row is stored only while its copy is `both` and active (`mirrors.py` checks the copy in the insert's
   `WHERE EXISTS`).
 - A home session, poll or play-now call is mirrored when it is published (`SessionPost.sync_mirrors`,
-  `PollFlow._mirror_new_poll`, `Interactions._post_mirrors`); later edits update only the stored mirrors.
+  `PollPost` (the poll's mirror sync in `poll_post.py`), `Interactions._post_mirrors`); later edits update only the stored mirrors.
   An RSVP on a mirror counts for the home session (`rsvp_presence.via_sub_id`), and a far user's DM links to that mirror.
 - The poller never back-fills a mirror. Back-fill runs only when a copy enters `both` (`mirror_backfill.py`), under the
   card lock, and a mirror the copy lost on a 404 stays gone until it enters `both` again.
@@ -374,7 +382,7 @@ a session message), `session_commands.py` (`!session`), `session_chat.py` (the c
   change. A removal the bot can see is read at the next startup.
 - The non-admin paths are adapter code: `dm_router` with `help`/`!help` (the command heads; admin heads only when
   `admin.authorize` passes; answered before a draft or ballot takes the reply), `!session` (`session_commands.py`), `!poll`,
-  and ballot replies. `NonAdminLimiter.admit` (`dm_router.py`) allows 5 DM commands, draft or ballot replies, or 📅 DM
+  and ballot replies. `NonAdminLimiter.admit` (core `domain/policy.py`, called by `dm_router.py` and `session_flow.py`) allows 5 DM commands, draft or ballot replies, or 📅 DM
   reactions per 60 seconds per non-admin user. Admins are exempt. A `!session` change needs the session's proposer, a
   `!poll` sort, shown, extend or close needs the poll's starter, and either may be done by `admin.authorize`. A guild
   message goes to `admin.handle` and never reaches the session path.
@@ -430,35 +438,47 @@ a session message), `session_commands.py` (`!session`), `session_chat.py` (the c
 
 ## Polls rules
 
-- Poll caps: a poll has at most `polls.MAX_OPTIONS` (702) options, and one open poll per scope.
-- Poll content is never posted to the games channel: `PollPost.send_poll`, `flush` and the closed-poll reactions
-  (`seed_closed`, `unseed_closed`, `remove_reaction`) refuse it before any REST call. `tests/test_games_channel_polls.py`
-  runs a full scenario and checks it.
+Core (`lamppost/`): `usecases/polls.py` (`start_poll`, `vote`, `poll_action` with its `_schedule` and `_runoff` paths,
+`close_poll` and `close_poll_locked`, `sort_poll`, `extend_poll`, and `open_poll`, which reads the recipients),
+`domain/polls.py` (the store), `domain/poll_count.py`, `domain/poll_reply.py`, `domain/poll_letters.py`,
+`domain/poll_recipients.py`, and `jobs/poll_jobs.py` (`PollJobs`: due closes and halfway reminders). Adapter
+(`lamppost_fluxer/`): `poll_flow.py` (the 🗳️, 📅 and 🔁 presses and ballot replies, mapped to the core), `poll_post.py`
+(the `poll` surface's `FluxerChat` backend: every REST call on a poll message and a ballot DM, the debounced edits and
+the poll's mirrors), `poll_close.py` (`PollCloser`), `poll_commands.py` (`!poll`), `poll_jobs.py` (the facade),
+`poll_members.py`, `poll_view.py` and `poll_deps.py` (the wiring), with `bindings.py` for the bound message ids.
+
+- Poll caps: a poll has at most `polls.MAX_OPTIONS` (702) options, and one open poll per scope. Core: `usecases/polls.py`
+  `start_poll` refuses a second open poll in a scope (`already_open`); the `polls_open_once` index is the backstop.
+- Poll content is never posted to the games channel. Adapter: `PollPost.send_poll`, `flush` and the closed-poll reactions
+  (`seed_closed`, `unseed_closed`, `remove_reaction`) refuse it through `games_guard.GamesChannelRefused` before any REST
+  call. `tests/test_games_channel_polls.py` runs a full scenario and checks it.
 - `poll_post.py` makes every REST call on the poll message (send, edit, delete, reactions) and sends each ballot DM
-  through `notify.dm_user`. Every poll send and edit uses `allowed_mentions={"parse": []}`. Other poll DMs (reminders,
-  scheduling links, refusals) go through `notify.dm_user`. `!poll` replies and vote answers go to the reply channel.
-- Poll state is in the database. A change to a poll is one compare-and-set statement, guarded on the poll still being
-  open or on the value it expects, in one transaction. A vote is parsed and written in the same transaction
-  (`_vote_tx`).
-- `poll_reply`, `poll_count` and `poll_letters` are pure (no database, REST or logging).
-- A poll posts to the channel from `scope.scope_target`, the rule sessions share: home is the card's verified
+  through `notify.dm_user`. Core: `start_poll` sends each ballot as `Notice("poll_ballot")` through `chat.notify`, and the
+  adapter delivers it through `notify.dm_user`. Every poll send and edit uses `allowed_mentions={"parse": []}`. Other poll
+  DMs (reminders, scheduling links, refusals) go through `notify.dm_user`. `!poll` replies and vote answers go to the
+  reply channel.
+- Poll state is in the database. Core: a change to a poll is one compare-and-set statement, guarded on the poll still
+  being open or on the value it expects, in one transaction. A vote is parsed and written in the same transaction
+  (`usecases/polls.py` `_vote_tx`, called by `vote`).
+- `domain/poll_reply.py`, `domain/poll_count.py` and `domain/poll_letters.py` are pure (no database, chat or logging).
+- A poll posts to the channel from `scope.scope_target` (adapter), the rule sessions share: home is the card's verified
   play-now channel, else `PLAY_NOW_CHANNEL_ID`; a local or both scope is its local channel, else its copy's channel.
-  `PollPost` requires the bot `identity`, because unseeding removes the
-  bot's own reactions.
-- Letters come from positions; only `!poll sort` moves positions; votes point at option ids. A poll has at most 702
-  options (`polls.MAX_OPTIONS`), and a typed time that would exceed that refuses the whole reply (`POLL_FULL`).
-- The member list is read once per poll start and once per runoff, in ids only. A failed read refuses the start
-  (`poll_members.MembersUnavailable`).
-- A scope has at most one open poll: the home scope (NULL `scope_sub_id`) or one subscription's scope (the
-  `polls_open_once` index).
+  `PollPost` requires the bot `identity`, because unseeding removes the bot's own reactions.
+- Letters come from positions; only `!poll sort` moves positions (core `sort_poll`); votes point at option ids. A typed
+  time that would take a poll past 702 options refuses the whole reply (`POLL_FULL`, adapter `poll_flow.py`).
+- The member list is read once per poll the core opens, a start or a runoff, in ids only (core `open_poll`, through
+  `chat.followers`, capped by the recipient limit). A failed read refuses the start (`members_unavailable`): the adapter
+  raises `FollowersUnavailable` for a `poll_members.MembersUnavailable` read.
 - Store, then show. A new poll (🗳️ or a runoff) is stored under the card lock first: the poll, its options and its
-  ballots, from `polls.create`. Then its message is posted (`PollFlow._show_poll`), then bound (`bindings.set_poll_message`),
-  all under that same lock. A failed post, or a reply with no valid message id, deletes the stored poll (`_undo`) and DMs
-  the presser `POLL_POST_FAILED`, so nothing is left behind and no message is posted for a failed store. A failed bind
-  deletes the posted message (`delete_unstored`) and the poll. A stored poll with no binding is not reachable: a vote
+  ballots, from `polls.create` in `usecases/polls.py`. The core then shows it through `chat.show`. The adapter posts it
+  and binds its message (`bindings.set_poll_message`), all under that same lock, and ballot DMs go out only after the
+  bind, so no ballot reaches a user before the poll is shown. A failed show deletes the stored poll (`_undo`), so nothing
+  is left behind and no message is posted for a failed store. A failed bind deletes the posted message
+  (`delete_unstored`) and the poll. A failed post, or a reply with no valid message id, is the same path, and the
+  adapter DMs the presser `POLL_POST_FAILED` (`poll_post.py`). A stored poll with no binding is not reachable: a vote
   (`_vote_tx`), the DM reply lookup (`open_ballots`), the close job, the reminders, `!poll` (by number or link) and the
-  poll list each check `bindings.is_bound_poll` first. Ballot DMs are sent after the bind, so no ballot reaches a user
-  before the poll is shown. A second press waits for the card lock and then links the bound poll.
+  poll list each check `bindings.is_bound_poll` first. A second press waits for the card lock and then links the bound
+  poll.
 - Startup cleanup of unbound polls: once per start, before the gateway connects, `__main__.clear_unbound_polls` deletes
   every open poll with no `fluxer_poll_message` row (`bindings.clear_unbound_open_polls`, which calls the core
   `polls.delete_open`). No post is in flight at that point. It logs `poll_unbound_cleared` with the poll id only. A removed
@@ -466,38 +486,47 @@ a session message), `session_commands.py` (`!session`), `session_chat.py` (the c
   child, so the parent can start a new runoff. A message posted by a crash between the post and the bind stays in the
   channel as an orphan. Poll ids are not AUTOINCREMENT, as before, so a removed newest poll's id can be reused; nothing
   references a removed poll, so reuse is safe.
-- A runoff closes at min(now + `POLL_LENGTH_SECONDS`, earliest candidate time - 1 h - 10 min). With under 15 minutes
-  left, 🔁 is refused (`POLL_RUNOFF_TOO_SOON`) and the presser is told to use 📅. A runoff keeps the parent's starter,
-  and its candidates are the top three usable times that have votes; fewer than two is refused. The README's `### Polls`
-  states the same rule.
-- 📅 and 🔁 exclude each other on one poll. `_schedule` refuses when `polls.child_of` finds a runoff (`reason=runoff_exists`), and
-  `_runoff` refuses when `poll.session_id` is set (`reason=scheduled`). Each check runs under the poll's lock after the re-read,
-  and each refusal DMs the presser a link to the other (the `_NO_LINK` text when the instance URL is unset or, for 🔁, the session row is gone). A runoff's own 📅 is unaffected.
+- A runoff closes at min(now + `POLL_LENGTH_SECONDS`, earliest candidate time - 1 h - 10 min) (core `_runoff`, with
+  `RUNOFF_CLOSE_MARGIN`). With under 15 minutes left (`MIN_RUNOFF_SECONDS`), 🔁 is refused (`too_soon`, text
+  `POLL_RUNOFF_TOO_SOON`) and the presser is told to use 📅. A runoff keeps the parent's starter, and its candidates are
+  the top three usable times that have votes; fewer than two is refused. The README's `### Polls` states the same rule.
+- 📅 and 🔁 exclude each other on one poll. Core `poll_action` runs both under the poll's lock, after the re-read:
+  `_schedule` refuses when `polls.child_of` finds a runoff (`runoff_exists`), and `_runoff` refuses when
+  `poll.session_id` is set (`scheduled`). Each refusal DMs the presser a link to the other (adapter `poll_flow.py`: the
+  `_NO_LINK` text when the instance URL is unset or, for 🔁, the session row is gone). A runoff's own 📅 is unaffected.
   Once a runoff exists for a poll, that poll is never scheduled or re-run again (`child_of` stays set even when the runoff
   has no winner or its message is gone), so a new poll is the recovery.
-- `!poll extend` on a runoff is capped too: `_extend_tx` refuses, and changes nothing, when the new close is past
-  `min(option starts_at) - poll_count.LEAD_SECONDS - poll_flow.RUNOFF_CLOSE_MARGIN`. The reply is `text.POLL_EXTEND_RUNOFF_CAP`.
+- `!poll extend` on a runoff is capped too: core `_extend_tx` refuses, and changes nothing, when the new close is past
+  `min(option starts_at) - poll_count.LEAD_SECONDS - RUNOFF_CLOSE_MARGIN`. The reply is `text.POLL_EXTEND_RUNOFF_CAP`.
   Approval polls keep only the creation cap (`POLL_MAX_LENGTH_SECONDS`), which applies to runoffs as well.
-- Poll logs carry `poll_id`, `card_id`, counts and reason keys only, never typed text, names or user ids.
+- Poll logs carry `poll_id`, `card_id`, counts and reason keys only, never typed text, names or user ids. Core poll logs
+  come from `lamppost.usecases.polls`; the 📅 and 🔁 press is `poll_action`.
 - The card lock covers the post and insert of a poll, the close transaction and the `!poll` changes; DMs and edits run
-  after it. `PollCloser.close_locked` is only for a caller that holds the card lock (archive). The 404 hook
-  (`PollPost.set_on_gone`) runs after the poll's lock is released and ignores a poll that is not open.
-- Ballot DMs and reminders obey `DmBackoff`. A reminder is marked before its DM goes out, so it is never sent twice, and
-  a recipient in backoff is skipped without being marked. `polls.mark_reminded_if` also requires the poll to be open, so a
-  close that commits first stops the reminder. Close-time changes are edits, not new DMs.
+  after it. `PollCloser.close_locked` (adapter `poll_close.py`) is only for a caller that holds the card lock (archive).
+  The 404 hook (`PollPost.set_on_gone`) runs after the poll's lock is released and ignores a poll that is not open.
+- Ballot DMs and reminders obey `DmBackoff`. Core `jobs/poll_jobs.py` skips a recipient in backoff before it marks the
+  reminder, so a skipped reminder is not marked. It marks the reminder (`polls.mark_reminded_if`) before its
+  `Notice("poll_reminder")` goes out, so it is never sent twice, and `mark_reminded_if` also requires the poll to be
+  open, so a close that commits first stops the reminder. The reminder is not a bypass reason. Close-time changes are
+  edits, not new DMs.
 - A voter's maybe on a scheduled session is an implicit RSVP row, replaced by any real reaction.
-- 📅 on a closed poll schedules the winner through `SessionFlow.publish` (the starter is the proposer, each voter for
-  the winner a `maybe`, `notify_proposer=False`), so every session post still goes through `SessionPost`. It is refused
-  under `poll_count.LEAD_SECONDS` before the winning time, and `polls.set_session_if_unset` links one session only.
-- `PollJobs.run` (due closes, halfway reminders) runs on every poller tick after the session jobs, even when the tick
-  raised (`Poller.set_poll_jobs`), and its `due` shortens the poller's wait. It never raises.
+- 📅 on a closed poll schedules the winner. Core `_schedule` calls the adapter's session publish port: the starter is the
+  proposer, each voter for the winner a `maybe`, and `notify_proposer=False` is passed by `poll_flow.py`, so every session
+  post still goes through `SessionPost`. It keeps the proposer cap (`cap_proposer`; a presser who is not the starter is
+  sent `poll_starter_at_cap`). It is refused under `poll_count.LEAD_SECONDS` before the winning time, and
+  `polls.set_session_if_unset` links one session only.
+- `PollJobs.run` (`jobs/poll_jobs.py`: due closes, halfway reminders) runs on every poller tick after the session jobs,
+  even when the tick raised (`Poller.set_poll_jobs`), and its `due` shortens the poller's wait. It never raises.
 
 ## Reactions rules
 
-- `presses.py` is the only code that knows presses are reactions.
+- `presses.py` is the only code that knows presses are reactions. Core `usecases/presses.py` `press_gate` checks a
+  chat-neutral `Action` (`domain/actions.py`): the global switch and the per-card switch (`Refused("interactions_off")`,
+  `domain/interaction_settings.py`), then `PressLimiter` (`Refused("rate_limited")`, `domain/policy.py`), which is
+  skipped for `SESSION`, `POLL` and `RUNOFF`. The adapter keeps the emoji, the filters and the removals.
 - Every reaction REST call in `lamppost_fluxer` goes through `ChannelPacer.wait()`, so each channel's reaction calls share
   one budget.
-- Seeding (`seeding.py`; `FluxerChat._post` queues each seed, `FluxerChat.after_publish` runs it through
+- Seeding (core switches in `domain/interaction_settings.py`; adapter `seeding.py`; `FluxerChat._post` queues each seed, `FluxerChat.after_publish` runs it through
   `seed_surface`): the adapter seeds a card's message or a copy after posting it, never after an edit, and on reconcile
   (`Poller.reconcile`) it checks each stored card message and copy. It adds only the
   emoji that are missing and never removes one. Wanted: the wake emoji (U+25B6 U+FE0F) always; the follow emoji (bell,
@@ -516,26 +545,53 @@ a session message), `session_commands.py` (`!session`), `session_chat.py` (the c
 - The ballot box (🗳️, U+1F5F3 U+FE0F) is wanted after the calendar, on the same surfaces (`seeding.has_session_channel`).
   A poll message gets only 📅 and 🔁, from `PollPost.seed_closed`: both on a closed approval poll with a winner, and 📅
   alone on a closed runoff.
-- `!card interactions on|off [slug]` (the kill switch, `interaction_settings`): off removes all reactions of the wake,
+- `!card interactions on|off [slug]` (the kill switch, core `domain/interaction_settings.py`, with the adapter's `Seeder.unseed`): off removes all reactions of the wake,
   follow, play-now, calendar and ballot-box emoji (`Seeder.unseed`: the bot's seeds and any users' left over) from every card message and
   active copy in scope; on re-seeds them. It never touches a poll message, and it closes no poll. It runs with
   no card lock held. Unseeding is the only place the bot removes its own seeded reactions.
+- Follow presses: core `usecases/follow.py` `toggle_follow` decides the role (the scope's subscription role, else the
+  card's follow role; `Refused("elsewhere")` and `Refused("no_role")` refuse). The adapter's `follow_roles.toggle_follow`
+  makes the change and stays the only role caller (`tests/test_role_callers.py`).
+- Wake presses: core `usecases/wake.py` `press_wake` opens one request per card and requester, for an ASLEEP,
+  wake-capable card. The adapter `wake.py` keeps the admin DM binding (`fluxer_wake_dm`).
 - Press logs: a `press` log carries `event_type`, `card_id`, `action` and `surface`, and never a `user_id`. `user_id` is
   logged only on `press_absorbed`. Me Too on a play-now post is a state change, so it is never rate limited or removed.
-- Play-now targets (`interactions._play_now_targets`): a press on the card posts once, in the card's target (its
+- Play-now targets (core `usecases/play_now.py` `press_play_now` for the cooldown and `offers_wake`; adapter
+  `interactions._play_now_targets` for the targets): a press on the card posts once, in the card's target (its
   verified `play_now_channel`, else `PLAY_NOW_CHANNEL_ID`). A press on a home copy posts in the copy's channel and, when
   the card's target is another channel, in that too. Each post gets its own play-now row and seeds, and both count as
   one press for the cooldown. A press that resolves to a subscription's scope posts once, in that scope's target
   (`scope.checked_target`), never at home. The cooldown is per scope (`play_now.latest_for_scope`). Only a home call
   is mirrored, into each active both copy, under the card lock. One failed post is logged (ids and status only) and
   the other is kept; the presser is DMed only when no post succeeds.
-- Play-now posts are sent only by `interactions.send_play_now`, which refuses a games-channel target before any REST
+- Play-now posts are sent only by `interactions.send_play_now` (the adapter's one sender of a `PlayNowCall` view), which refuses a games-channel target before any REST
   call (`GamesChannelRefused`). `PLAY_NOW_CHANNEL_ID` must differ from `GAMES_CHANNEL_ID`, or the bot refuses to start.
 - The one mention rule: only a play-now post, or a play-now mirror's first post, may mention anyone, and only the
   follow role of its own scope (the card's for a home post). Session and poll mirrors mention nobody.
+  Core decides the role (`usecases/play_now.py` `mention_role`, the view's `PlayNowCall.mention_role`). The adapter's
   `interactions.play_now_mentions` allows that role only when it belongs to the target's community (`_scope_role_in`);
   otherwise `{"parse": []}`. An edit never re-pings. Never users, `@everyone` or another role. `REVIEW.md` anchors these
   lines.
+
+## Recorded deviations (Phase 5)
+
+Phase 5 moved these decisions into the core. Each entry is an operator-visible detail that changed or a rule's wording
+that now names a different place.
+
+- The poll log event `poll_reaction` is now `poll_action` (core `usecases/polls.py`). The poll and scope loggers moved:
+  core poll logs come from `lamppost.usecases.polls` and the scope plan's from `lamppost.usecases.scopes`.
+- `subscription_paused` logs `place_id` where it logged `channel_id` (Task 12). The value is the same channel id.
+- Scheduling a poll winner keeps the proposer cap: the core passes the publish through the session port, and a
+  `cap_proposer` refusal is kept (the presser who is not the starter is sent `poll_starter_at_cap`).
+- Archive replies are sent after the card lock is released (`card_commands._archive_reply`, after
+  `scopes.archive_server_locked` returns).
+- A mode change keeps the scope rows, and unsubscribe deletes them (`scope_cleanup.delete_scope_rows_locked`, called only
+  by unsubscribe in `card_commands.py`).
+- A play-now row and its message binding are stored in one transaction (`interactions._store_play_now`).
+- The admin wake DM stays in the adapter. The core sends one `Notice("wake_request")` per admin, and the adapter's
+  edit-or-new DM is the `fluxer_wake_dm` binding (`bindings.put_wake_dm`).
+- The DM backoff bypass is decided from the notice's reason key, against one definition, `domain/dm_backoff.BYPASS_NOTICES`.
+- The `rsvp_reaction` table is `rsvp_presence` from core 0015 (the schema section says so).
 
 ## Database
 

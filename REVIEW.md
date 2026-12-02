@@ -248,6 +248,10 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 - `tests/test_repo_hygiene.py:472` `def boundary_offenders(` — the import scan for the core and the sources, including imports under `if TYPE_CHECKING:`. It reports the path and module only.
 - `tests/test_repo_hygiene.py:526` `def test_core_never_imports_an_adapter_or_the_client(` — the core imports no adapter, client, Pillow or aiohttp.
 - `tests/test_repo_hygiene.py:545` `def test_sources_import_only_the_ports_logs_and_their_own_package(` — the sources import from the project only `lamppost.ports`, `lamppost.logs` and their own package.
+- `src/lamppost/logs.py:34` `def register_id_keys(` — the only way an adapter's id keys reach the allowlist. A registered key is kept only when its value is a decimal id, and a key that is already an other key is refused. `lamppost_fluxer/__init__.py` registers the five Fluxer keys on import.
+- `tests/test_repo_hygiene.py:907` `def core_vocabulary_offenders(` — the chat-neutral vocabulary scan of the core's Python and its migrations 0011 and up (snowflake, emoji, embed, reaction, allowed_mentions, webhook, emoji ranges). It reports `path:line` only.
+- `tests/test_repo_hygiene.py:1025` `def test_the_adapter_imports_no_web_draw_or_private_name(` — the adapter imports no `lamppost_web` or `lamppost_draw`, and no `_`-prefixed core or sources module or name.
+- `tests/test_repo_hygiene.py:1050` `def core_fluxer_log_offenders(` — the core's `log_event` calls may not pass one of the five Fluxer id keys as a keyword. It reports `path:line` only.
 
 ## Card rendering
 
