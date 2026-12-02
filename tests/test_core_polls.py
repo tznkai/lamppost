@@ -403,3 +403,66 @@ async def test_a_ballot_to_a_user_whose_dm_failed_recently_is_not_sent_and_is_ma
     assert other_second is not None and other_second.dm_failed is False
     assert [actor for actor, notice in world.fake.skipped if notice.poll_id == second] == [ActorRef("fake", VOTER)]
     assert _ballot_recipients(world, second) == [STARTER, OTHER, ALT1, ALT2]   # no DM was attempted to VOTER
+
+
+# Stored but not shown ------------------------------------------------------------------------------------------------
+
+async def _stored_unbound(world: World, *, scope_sub_id: int | None = None) -> int:
+    """A poll stored the way a start stores it, with no message shown, so the core's `is_shown` is False for it."""
+    poll_id = await world.db.run(lambda c: polls.create(
+        c, card_id=world.card_id, guild_id=GUILD, channel_id=CHANNEL, starter_id=STARTER, kind="approval",
+        parent_poll_id=None, now=NOW, closes_at=CLOSE, ballot_size=3, scope_sub_id=scope_sub_id,
+        options=[(NOW + 6 * HOUR, "offered"), (NOW + 7 * HOUR, "offered")],
+        recipients=[STARTER, VOTER, OTHER]))
+    assert poll_id is not None
+    assert SurfaceRef("poll", poll_id, None) not in world.fake.shown
+    return poll_id
+
+
+async def test_a_vote_on_a_stored_poll_with_no_message_is_refused_as_closed(tmp_path: Path) -> None:
+    world = await _world(tmp_path)
+    poll_id = await _stored_unbound(world)
+    result = await uc.vote(world.deps, actor=ActorRef("fake", VOTER), poll_id=poll_id, content="a")
+    assert result == uc.VoteRefused("closed")
+    assert await world.db.run(lambda c: polls.picks(c, poll_id, VOTER)) == []
+
+
+async def test_the_due_close_job_leaves_a_stored_poll_with_no_message_open(tmp_path: Path) -> None:
+    world = await _world(tmp_path)
+    poll_id = await _stored_unbound(world)
+    world.clock.now = CLOSE
+    await PollJobs(world.deps).run()
+    assert (await _poll(world, poll_id)).state == "open"
+    assert world.fake.closed_events == []
+
+
+async def test_the_halfway_reminder_reaches_a_shown_poll_and_marks_its_ballot(tmp_path: Path) -> None:
+    world = await _world(tmp_path)
+    poll_id = await _start(world, starts=(NOW + 6 * HOUR, NOW + 7 * HOUR))
+    world.clock.now = NOW + HOUR   # the halfway time of a poll that closes at CLOSE
+    await PollJobs(world.deps).run()
+    assert [actor.id for actor, notice in world.fake.notices
+            if notice.reason == "poll_reminder" and notice.poll_id == poll_id] == [STARTER, VOTER, OTHER, ALT1, ALT2]
+    voter = await world.db.run(lambda c: polls.ballot(c, poll_id, VOTER))
+    assert voter is not None and voter.reminded is True
+
+
+async def test_the_halfway_reminder_skips_a_stored_poll_with_no_message_and_leaves_its_ballots_unmarked(
+        tmp_path: Path) -> None:
+    world = await _world(tmp_path)
+    poll_id = await _stored_unbound(world)
+    world.clock.now = NOW + HOUR   # the halfway time: due for a shown poll, so only the binding keeps it back
+    await PollJobs(world.deps).run()
+    assert [notice for _, notice in world.fake.notices if notice.reason == "poll_reminder"] == []
+    ballots = [await world.db.run(lambda c, uid=uid: polls.ballot(c, poll_id, uid)) for uid in (STARTER, VOTER, OTHER)]
+    assert all(ballot is not None and ballot.reminded is False for ballot in ballots)
+
+
+async def test_a_start_is_refused_quietly_while_an_unbound_leftover_of_a_failed_undo_holds_the_scope(
+        tmp_path: Path) -> None:
+    world = await _world(tmp_path)
+    await _stored_unbound(world)
+    result = await uc.start_poll(world.deps, actor=ActorRef("fake", STARTER), card_id=world.card_id,
+                                 scope_sub_id=None, starts=(NOW + 6 * HOUR, NOW + 7 * HOUR))
+    assert result == Refused("open")   # the leftover holds the scope until startup removes it
+    assert [notice.reason for _, notice in world.fake.notices if notice.reason == "poll_already_open"] == []

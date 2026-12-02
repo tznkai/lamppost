@@ -13,7 +13,7 @@ import logging
 from collections.abc import Sequence
 
 from lamppost.domain import polls
-from lamppost_fluxer import poll_view
+from lamppost_fluxer import bindings, poll_view
 from lamppost.domain import sessions
 from lamppost.domain import cards, subscriptions
 from lamppost_fluxer.config import Config
@@ -76,7 +76,7 @@ class MirrorBackfill:
         here."""
         def read(conn) -> tuple[int, dict] | None:
             poll = polls.open_for_scope(conn, card.id, None)
-            if poll is None:
+            if poll is None or not bindings.is_bound_poll(conn, poll.id):   # a stored poll with no message is not shown
                 return None
             view = poll_view.view(conn, poll.id)
             if view is None:

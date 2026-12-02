@@ -487,3 +487,24 @@ async def test_a_backfill_of_an_open_poll_beside_a_scheduled_session_links_nothi
     assert all("/channels/" not in body for body in text_of_poll)
     for body in text_of_poll:
         leaves_out(body, (await session_home(world, session)), home_message, home_channel)
+
+
+async def test_a_backfill_leaves_out_an_open_poll_with_no_message_bound(world: World) -> None:
+    # A stored open poll whose message was never bound (the leftover of a failed undo) is not shown, so its mirror must not
+    # be posted: startup removes the row, and a mirror posted now would stay in the channel.
+    open_id = await open_home(world)
+    row = await mirror_of(world, open_id, world.sub_b)
+    assert row is not None
+    assert await world.mirror.delete(row)
+    _home_channel, home_message = await home_ids(world, open_id)
+    assert await world.db.run(lambda c: bindings.clear_poll_message_if(c, open_id, home_message))
+    card = await world.db.run(lambda c: cards.get_by_id(c, world.card_id))
+    assert card is not None
+    backfill = MirrorBackfill(db=world.db, config=world.config, session_post=world.session_post,
+                              mirror_post=world.mirror)
+    world.state.requests.clear()
+    await backfill.backfill_locked(card, world.sub_b)
+    posts = [r for r in world.state.requests
+             if r.method == "POST" and r.path == f"/api/v1/channels/{FAR_B}/messages"]
+    assert posts == []
+    assert await mirror_of(world, open_id, world.sub_b) is None

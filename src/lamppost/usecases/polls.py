@@ -326,7 +326,7 @@ async def open_poll(deps: Deps, *, card_id: int, starter_id: str, presser_id: st
         if deps.channel_for(fresh, fresh_scope) != channel_id:
             await _notify(deps, presser_id, "poll_post_failed")
             return _refuse(card.id, "card_changed")
-        again = await deps.db.run(lambda c: polls.open_for_scope(c, card.id, scope_sub_id))
+        again = await deps.db.run(lambda c: _shown_open(c, deps, card.id, scope_sub_id))
         if again is not None:
             await _notify(deps, presser_id, "poll_already_open", poll_id=again.id)
             return _refuse(card.id, "open")
@@ -343,7 +343,7 @@ async def open_poll(deps: Deps, *, card_id: int, starter_id: str, presser_id: st
             await _notify(deps, presser_id, "poll_post_failed")
             return _refuse(card.id, "store")
         if poll_id is None:   # the scope's open poll was stored while this press waited (cannot happen under the lock)
-            stored = await deps.db.run(lambda c: polls.open_for_scope(c, card.id, scope_sub_id))
+            stored = await deps.db.run(lambda c: _shown_open(c, deps, card.id, scope_sub_id))
             if stored is not None:
                 await _notify(deps, presser_id, "poll_already_open", poll_id=stored.id)
             return _refuse(card.id, "open")

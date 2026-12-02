@@ -168,6 +168,18 @@ def _store(conn: Any, *, slug: str, title: str, starts: tuple[int, ...], users: 
     return poll_id
 
 
+def _store_unbound(conn: Any, *, slug: str, title: str, starts: tuple[int, ...], users: tuple[str, ...]) -> int:
+    """A poll stored the way a start stores it before its message is shown: the row, its options and its ballots, with
+    no message bound. No command may reach it."""
+    card_id = cards.create_card(conn, slug=slug, title=title, author_id=ADMIN, now=1)
+    cards.set_state(conn, card_id, "live", 1)
+    poll_id = polls.create(conn, card_id=card_id, guild_id=GUILD, channel_id=CHANNEL, starter_id=STARTER,
+                           kind="approval", parent_poll_id=None, now=NOW, closes_at=CLOSES, ballot_size=6,
+                           options=[(s, "offered") for s in starts], recipients=list(users))
+    assert poll_id is not None
+    return poll_id
+
+
 async def started(world: World, *, slug: str = "mc", title: str = "Lobby",
                   starts: tuple[int, ...] = (ONE, TWO, THREE), users: tuple[str, ...] = (STARTER, HOLDER),
                   message: str = POLL_MSG) -> int:
@@ -426,6 +438,46 @@ async def test_list_for_an_admin_shows_every_open_poll(build) -> None:
     assert "Other" in lines[0] and "Lobby" in lines[1]
 
 
+async def test_a_stored_poll_with_no_message_is_not_found_by_its_number(build) -> None:
+    world = await build()
+    poll_id = await world.db.run(lambda c: _store_unbound(c, slug="hidden", title="Hidden", starts=(ONE, TWO),
+                                                          users=(STARTER, HOLDER)))
+
+    await run(world, STARTER, f"sort {poll_id} 1")
+    await run(world, HOLDER, f"vote {poll_id} a")
+    await run(world, STARTER, f"close {poll_id}")
+
+    assert replies(world) == [text.POLL_UNKNOWN] * 3
+    poll = await poll_row(world, poll_id)
+    assert (poll.state, poll.sorted_at) == ("open", None)
+
+
+async def test_a_stored_poll_with_no_message_is_not_found_by_a_message_link(build) -> None:
+    world = await build()
+    await world.db.run(lambda c: _store_unbound(c, slug="hidden", title="Hidden", starts=(ONE, TWO),
+                                                users=(STARTER, HOLDER)))
+
+    await run(world, STARTER, f"sort {LINK}")
+
+    assert last_reply(world) == text.POLL_UNKNOWN
+
+
+async def test_list_leaves_out_a_stored_poll_with_no_message_for_a_member_and_for_an_admin(build) -> None:
+    world = await build()
+    await started(world)
+    await world.db.run(lambda c: _store_unbound(c, slug="hidden", title="Hidden", starts=(ONE, TWO),
+                                                users=(STARTER, HOLDER)))
+
+    await run(world, STARTER, "list")
+    member = last_reply(world).splitlines()
+    await run(world, ADMIN, "list")
+    admin = last_reply(world).splitlines()
+
+    assert len(member) == 1 and "Lobby" in member[0]
+    assert len(admin) == 1 and "Lobby" in admin[0]
+    assert "Hidden" not in last_reply(world)
+
+
 async def test_vote_sets_the_picks_like_a_reply_and_answers_in_the_command_channel(build) -> None:
     world = await build()
     poll_id = await started(world)
@@ -569,7 +621,7 @@ async def test_a_command_logs_its_command_outcome_and_poll_id_and_never_a_user_o
 
 # A runoff's close cap: an extension cannot move it past an hour and ten minutes before its earliest time ----------
 
-RUNOFF_CLOSES = NOW + 1800                      # a runoff as the 🔁 path closes it: 30 minutes out here
+RUNOFF_CLOSES = NOW + 1800                      # a runoff as the U+1F501 path closes it: 30 minutes out here
 RUNOFF_LIMIT = ONE - 3600 - 600                 # the latest close for a runoff whose earliest time is ONE
 
 
