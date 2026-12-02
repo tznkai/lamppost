@@ -505,7 +505,7 @@ the poll's mirrors), `poll_close.py` (`PollCloser`), `poll_commands.py` (`!poll`
 - Poll logs carry `poll_id`, `card_id`, counts and reason keys only, never typed text, names or user ids. Core poll logs
   come from `lamppost.usecases.polls`; the 📅 and 🔁 press is `poll_action`.
 - The card lock covers the post and insert of a poll, the close transaction and the `!poll` changes; DMs and edits run
-  after it. `PollCloser.close_locked` (adapter `poll_close.py`) is only for a caller that holds the card lock (archive).
+  after it. Archive closes polls through core `close_poll_locked` (`usecases/polls.py`), called from `usecases/scopes.py` (`_close_open_polls_locked`) with `PollCloser.deps` (adapter `poll_close.py`), under the card lock.
   The 404 hook (`PollPost.set_on_gone`) runs after the poll's lock is released and ignores a poll that is not open.
 - Ballot DMs and reminders obey `DmBackoff`. Core `jobs/poll_jobs.py` skips a recipient in backoff before it marks the
   reminder, so a skipped reminder is not marked. It marks the reminder (`polls.mark_reminded_if`) before its

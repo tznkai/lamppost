@@ -21,6 +21,7 @@ from tests import fluxer_seed
 from fluxer_client.rest import FluxerREST
 from tests.dbutil import open_test_db
 from lamppost.domain import polls
+from lamppost.usecases import polls as uc
 from lamppost_fluxer import text
 from lamppost.domain import cards
 from lamppost.domain.locks import CardLocks
@@ -326,12 +327,12 @@ async def test_a_missing_poll_returns_none_and_makes_no_rest_call(world) -> None
     assert len(world.state.requests) == mark
 
 
-async def test_close_locked_closes_under_a_lock_its_caller_holds(world) -> None:
+async def test_close_poll_locked_closes_under_a_lock_its_caller_holds(world) -> None:
     poll_id = await store(world, starts=[ONE, TWO], users=VOTERS[:1])
     await vote(world, poll_id, VOTERS[0], [await option_of(world, poll_id, ONE)])
 
     async with world.locks.get(world.card_id):
-        closed = await world.closer.close_locked(poll_id)
+        closed = await uc.close_poll_locked(world.closer.deps, poll_id=poll_id)
 
     assert closed is not None and closed.outcome == "winner"
     assert (await stored(world, poll_id)).state == "closed"

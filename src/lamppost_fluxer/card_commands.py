@@ -93,7 +93,7 @@ class CardContext:
     identity: BotIdentity | None = None
     wake: WakeRequests | None = None
     session_commands: SessionCommands | None = None
-    poll_closer: PollCloser | None = None     # `!card archive` closes the card's open poll through it
+    poll_closer: PollCloser | None = None     # `!card archive` closes the card's open polls through its `deps`
     chat: FluxerChat | None = None           # the surfaces a scope or an archive retires (scope_cleanup.scope_deps)
     play_now_ender: Interactions | None = None   # ends a subscription's play-now posts (scope_cleanup)
     mirror_backfill: MirrorBackfill | None = None   # mirrors the home objects into a copy that enters both

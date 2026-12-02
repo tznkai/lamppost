@@ -3,9 +3,9 @@
 """Closing a poll, as the Fluxer side calls it. The close itself (rank, compare-and-set close, the flush and the seeding of
 the winner's reactions) is the core's and the poll post's; this class is the one place the adapter's callers reach it.
 
-Every way of closing a poll goes through here: `!poll close` now, the timed job, `!card archive` and a deleted poll
-message later. The ranking and the close share one transaction, so a vote or a command can never change a poll between
-the ranking and its close."""
+Every way of closing a poll goes through here: `!poll close`, the timed job and a deleted poll message. `!card archive`
+closes its polls through the same `deps`, under the card lock, in `usecases/scopes.py`. The ranking and the close share
+one transaction, so a vote or a command can never change a poll between the ranking and its close."""
 
 from __future__ import annotations
 
@@ -31,10 +31,6 @@ class PollCloser:
     async def close(self, poll_id: int, *, outcome_override: str | None = None) -> uc.Closed | None:
         """Take the card lock, close, release, then flush and seed. None when the poll was not open."""
         return await uc.close_poll(self.deps, poll_id=poll_id, outcome_override=outcome_override)
-
-    async def close_locked(self, poll_id: int, *, outcome_override: str | None = None) -> uc.Closed | None:
-        """As close(), for a caller that already holds this poll's card lock (it edits under that lock)."""
-        return await uc.close_poll_locked(self.deps, poll_id=poll_id, outcome_override=outcome_override)
 
     async def on_message_gone(self, poll_id: int) -> None:
         """The poll message answered 404 to an edit. An open poll closes as removed; a closed one is left. The read is
