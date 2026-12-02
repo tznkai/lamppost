@@ -392,7 +392,7 @@ async def test_a_ballot_to_a_user_whose_dm_failed_recently_is_not_sent_and_is_ma
     first = await _start(world, starts=(NOW + 6 * HOUR, NOW + 7 * HOUR))
     voter_first = await world.db.run(lambda c: polls.ballot(c, first, VOTER))
     assert voter_first is not None and voter_first.dm_failed is True
-    assert world.backoff.blocked(VOTER)
+    assert world.backoff.blocked(ActorRef("fake", VOTER))
     assert await uc.close_poll(world.deps, poll_id=first) is not None   # close the first poll; the clock stays at NOW
 
     world.fake.undeliverable = set()                            # the next DM would now succeed, but backoff holds it

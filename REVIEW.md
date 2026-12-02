@@ -389,7 +389,7 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 - `src/lamppost_fluxer/session_post.py:61` `raise GamesChannelRefused` — the refusal for a session post.
 - `src/lamppost_fluxer/session_post.py:94` `if session.channel_id == self._config.games_channel_id:` — `edit_session` makes the same check against the session's stored channel.
 - `src/lamppost_fluxer/session_post.py:95` `raise GamesChannelRefused` — the refusal for a session edit.
-- `src/lamppost_fluxer/session_chat.py:79` `sent = await self._post.send_session(session.channel_id, self._render(view))` — a recurrence posts the next occurrence to the session's own channel, which the guard above keeps out of the games channel.
+- `src/lamppost_fluxer/session_chat.py:75` `sent = await self._post.send_session(session.channel_id, self._render(view))` — a recurrence posts the next occurrence to the session's own channel, which the guard above keeps out of the games channel.
 - `src/lamppost_fluxer/mirror_post.py:164` `if channel_id == self._config.games_channel_id:` — `MirrorPost` checks the games channel before any post, edit or delete of a mirror, so a mirror never reaches the games community's channel.
 
 ## Mirror links and mentions
@@ -475,13 +475,13 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 
 ## DM backoff
 
-- `src/lamppost/domain/dm_backoff.py:19` `def blocked(self, user_id: str) -> bool:` — the backoff is in memory. A user whose DM failed gets no further DM for the backoff window (`DM_BACKOFF_SECONDS`).
-- `src/lamppost_fluxer/notify.py:34` `and not bypass and backoff.blocked(user_id):` — the skip. It is logged as `user_dm_skipped` with reason `backoff`, and no request is made.
-- `src/lamppost_fluxer/notify.py:28` `bypass: bool = False)` — the promotion, cancel, move and series-stopped DMs, and the wake request close DMs (ready, expired and cleared), pass `bypass`, so they go out even while the user is in backoff.
-- `src/lamppost_fluxer/notify.py:18` `async def dm_admins(` — admin DMs never take the backoff path, so an admin is always told.
-- `src/lamppost_fluxer/session_flow.py:173` `if self._backoff.blocked(user):` — a 📅 start is refused while the proposer is in backoff, before any DM is sent.
-- `src/lamppost_fluxer/session_chat.py:37` `BYPASS_NOTICES = frozenset(` — the session notices that go out during a backoff: promotion, cancel, move and series-stopped. Adding a reason here changes who is DMed while in backoff. The exact set is pinned by a test.
-- `src/lamppost_fluxer/session_chat.py:41` `ADMIN_NOTICES = frozenset(` — the admin heads-up. It is one DM per admin through the admin path, which never consults the backoff, so an admin in backoff still gets it. The exact set is pinned by a test.
+- `src/lamppost/domain/dm_backoff.py:28` `def blocked(self, actor: ActorRef) -> bool:` — the backoff is in memory. A user whose DM failed gets no further DM for the backoff window (`DM_BACKOFF_SECONDS`).
+- `src/lamppost_fluxer/notify.py:44` `if backoff is not None and not bypass and backoff.blocked(key):` — the skip. It is logged as `user_dm_skipped` with reason `backoff`, and no request is made.
+- `src/lamppost_fluxer/notify.py:35` `reason: str | None = None) -> tuple[str, str] | None:` — the bypass is decided here from the notice's reason: the promotion, cancel, move and series-stopped DMs, and the wake request close DMs (ready, expired and cleared), are in the core's `BYPASS_NOTICES`, so they go out even while the user is in backoff.
+- `src/lamppost_fluxer/notify.py:20` `async def dm_admins(` — admin DMs never take the backoff path, so an admin is always told.
+- `src/lamppost_fluxer/session_flow.py:173` `if self._backoff.blocked(notify.actor_of(user)):` — a 📅 start is refused while the proposer is in backoff, before any DM is sent.
+- `src/lamppost/domain/dm_backoff.py:15` `BYPASS_NOTICES = frozenset(` — the notices that go out during a backoff: promotion, cancel, move, series-stopped and the wake close DMs. `notify.dm_user` decides the bypass from this set. Adding a reason here changes who is DMed while in backoff. The exact set is pinned by a test.
+- `src/lamppost_fluxer/session_chat.py:37` `ADMIN_NOTICES = frozenset(` — the admin heads-up. It is one DM per admin through the admin path, which never consults the backoff, so an admin in backoff still gets it. The exact set is pinned by a test.
 
 ## What the polls prompt got wrong
 

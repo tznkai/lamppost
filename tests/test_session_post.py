@@ -24,6 +24,7 @@ from tests.session_util import shown_session
 from lamppost.domain import cards
 from lamppost_fluxer.config import Config
 from lamppost.domain.dm_backoff import DmBackoff
+from lamppost.ports import ActorRef
 from lamppost_fluxer.interactions import GamesChannelRefused
 from lamppost.logs import FIELDS_ATTR
 from lamppost_fluxer.pacer import ChannelPacer
@@ -281,7 +282,8 @@ async def test_dm_attendees_sends_one_dm_to_each_going_and_waiting_user_except_t
     session = await world.db.run(lambda conn: sessions.get(conn, session_id))
     assert session is not None
 
-    attempted = await world.post.dm_attendees(session, "dm-text", exclude=PROPOSER)
+    attempted = await world.post.dm_attendees(session, "dm-text", exclude=PROPOSER,
+                                             reason="session_cancelled")
 
     assert attempted == 2
     assert set(world.state.dm_channels) == {"1003", "1004"}
@@ -293,9 +295,10 @@ async def test_dm_attendees_attempts_a_user_who_is_in_dm_backoff(world: SimpleNa
     await _rsvp(world, session_id, [("1003", "going", None)])
     session = await world.db.run(lambda conn: sessions.get(conn, session_id))
     assert session is not None
-    world.backoff.failed("1003")
+    world.backoff.failed(ActorRef("fluxer", "1003"))
 
-    attempted = await world.post.dm_attendees(session, "dm-text", exclude=None)
+    attempted = await world.post.dm_attendees(session, "dm-text", exclude=None,
+                                             reason="session_cancelled")
 
     assert attempted == 2   # the proposer and 1003
     assert "1003" in world.state.dm_channels

@@ -9,10 +9,12 @@ import logging
 
 from fluxer_client.rest import FluxerREST
 from lamppost_fluxer.config import Config
-from lamppost.domain.dm_backoff import DmBackoff
+from lamppost.domain.dm_backoff import BYPASS_NOTICES, DmBackoff
 from lamppost.logs import log_event
+from lamppost.ports import ActorRef
 
 log = logging.getLogger(__name__)
+CHAT = "fluxer"   # the adapter name in every ActorRef this adapter makes, so each user has one backoff key
 
 
 async def dm_admins(rest: FluxerREST, config: Config, content: str, *, failed_event: str) -> None:
@@ -24,14 +26,22 @@ async def dm_admins(rest: FluxerREST, config: Config, content: str, *, failed_ev
             log_event(log, failed_event, level=logging.WARNING, user_id=user_id, reason=type(exc).__name__)
 
 
+def actor_of(user_id: str) -> ActorRef:
+    """The backoff key of a Fluxer user."""
+    return ActorRef(CHAT, user_id)
+
+
 async def dm_user(rest: FluxerREST, user_id: str, content: str, *, backoff: DmBackoff | None = None,
-                   bypass: bool = False) -> tuple[str, str] | None:
+                  reason: str | None = None) -> tuple[str, str] | None:
     """Opens a DM with `user_id` and sends `content`. Returns (channel_id, message_id), or None on failure, logged as
     `user_dm_failed` with the exception type only. It never logs user_id: the recipient is a presser or a requester.
 
-    With a `backoff`, a user in backoff gets no request at all (`user_dm_skipped`, reason `backoff`), unless `bypass` is
-    set. Every attempt moves the backoff: a failure starts it and a success clears it."""
-    if backoff is not None and not bypass and backoff.blocked(user_id):
+    With a `backoff`, a user in backoff gets no request at all (`user_dm_skipped`, reason `backoff`), unless the notice's
+    `reason` is in the core's `BYPASS_NOTICES`. No reason, or any other reason, is held by the backoff. Every attempt
+    moves the backoff, keyed by `actor_of(user_id)`: a failure starts it and a success clears it."""
+    key = actor_of(user_id)
+    bypass = reason in BYPASS_NOTICES
+    if backoff is not None and not bypass and backoff.blocked(key):
         log_event(log, "user_dm_skipped", reason="backoff")
         return None
     try:
@@ -40,8 +50,8 @@ async def dm_user(rest: FluxerREST, user_id: str, content: str, *, backoff: DmBa
     except Exception as exc:  # noqa: BLE001 - a failed DM must not break the press that asked for it
         log_event(log, "user_dm_failed", level=logging.WARNING, reason=type(exc).__name__)
         if backoff is not None:
-            backoff.failed(user_id)
+            backoff.failed(key)
         return None
     if backoff is not None:
-        backoff.succeeded(user_id)
+        backoff.succeeded(key)
     return dm, sent["id"]

@@ -29,6 +29,7 @@ from lamppost.domain.locks import CardLocks
 from lamppost.domain.cards import CardFieldError
 from lamppost_fluxer.config import Config
 from lamppost.domain.dm_backoff import DmBackoff
+from lamppost.ports import ActorRef
 from lamppost.domain.policy import NonAdminLimiter
 from lamppost_fluxer.dm_router import DmRouter
 from lamppost.logs import FIELDS_ATTR
@@ -299,7 +300,7 @@ async def test_move_dms_each_going_and_waiting_user_with_the_new_time_and_edits_
 
 async def test_a_cancel_dm_is_attempted_even_for_a_user_in_dm_backoff(world: SimpleNamespace) -> None:
     session_id = await session_with(world, rows=[(GOING, "going")])
-    world.backoff.failed(GOING)
+    world.backoff.failed(ActorRef("fluxer", GOING))
     await say(world, f"!session cancel {session_id}")
     assert sent_to(world, GOING) == [text.SESSION_CANCELLED_DM.format(card="Lobby", ts=STARTS)]
 

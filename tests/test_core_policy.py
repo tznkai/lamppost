@@ -147,20 +147,20 @@ def test_press_limiter_does_not_let_a_refused_press_move_the_windows():
 def test_dm_backoff_holds_for_the_window_after_a_failure_and_succeeded_clears_it():
     clock = Clock()
     backoff = DmBackoff(DM_BACKOFF_SECONDS, clock=clock)
-    assert not backoff.blocked(USER)
-    backoff.failed(USER)
+    assert not backoff.blocked(ActorRef("fake", USER))
+    backoff.failed(ActorRef("fake", USER))
     clock.now += DM_BACKOFF_SECONDS - 1
-    assert backoff.blocked(USER)
-    backoff.succeeded(USER)
-    assert not backoff.blocked(USER)
+    assert backoff.blocked(ActorRef("fake", USER))
+    backoff.succeeded(ActorRef("fake", USER))
+    assert not backoff.blocked(ActorRef("fake", USER))
 
 
 def test_dm_backoff_lifts_when_the_window_has_passed():
     clock = Clock()
     backoff = DmBackoff(DM_BACKOFF_SECONDS, clock=clock)
-    backoff.failed(USER)
+    backoff.failed(ActorRef("fake", USER))
     clock.now += DM_BACKOFF_SECONDS
-    assert not backoff.blocked(USER)
+    assert not backoff.blocked(ActorRef("fake", USER))
 
 
 # AC3.6 presses: the core gate, on a real database and a stub clock

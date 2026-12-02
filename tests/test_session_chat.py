@@ -19,7 +19,8 @@ from lamppost_fluxer.config import Config
 from lamppost.domain.dm_backoff import DmBackoff
 from lamppost_fluxer.games import GamesGuild
 from lamppost_fluxer.pacer import ChannelPacer
-from lamppost_fluxer.session_chat import ADMIN_NOTICES, BYPASS_NOTICES, SessionChat, make_deps
+from lamppost.domain.dm_backoff import BYPASS_NOTICES
+from lamppost_fluxer.session_chat import ADMIN_NOTICES, SessionChat, make_deps
 from lamppost_fluxer.session_post import SessionPost
 from tests.dbutil import open_test_db
 
@@ -132,7 +133,7 @@ async def test_a_promotion_is_sent_to_a_user_in_backoff(tmp_path: Path) -> None:
     assert await uc.set_seats(deps, actor=ActorRef("fluxer", ADMIN), session_id=1, seats=1) == Done(1)
     assert await uc.set_rsvp(deps, actor=ActorRef("fluxer", WAITING), session_id=1, choice="going",
                              present=True) == Done(1)
-    backoff.failed(WAITING)
+    backoff.failed(ActorRef("fluxer", WAITING))
     rest.sent.clear()
 
     assert await uc.set_seats(deps, actor=ActorRef("fluxer", ADMIN), session_id=1, seats=2) == Done(1)
@@ -148,7 +149,7 @@ async def test_a_moved_dm_is_sent_to_an_attendee_in_backoff(tmp_path: Path) -> N
     deps = _use_cases(db, chat)
     assert await uc.set_rsvp(deps, actor=ActorRef("fluxer", WAITING), session_id=1, choice="going",
                              present=True) == Done(1)
-    backoff.failed(WAITING)
+    backoff.failed(ActorRef("fluxer", WAITING))
     rest.sent.clear()
 
     assert await uc.move_session(deps, actor=ActorRef("fluxer", USER), session_id=1,
@@ -162,7 +163,7 @@ async def test_an_admin_heads_up_is_sent_to_an_admin_in_backoff(tmp_path: Path) 
     rest = FakeRest()
     backoff = DmBackoff(ADMIN_BACKOFF_SECONDS, clock=lambda: float(NOW))
     db, _post, chat = await _world(tmp_path, rest, backoff)
-    backoff.failed(ADMIN)
+    backoff.failed(ActorRef("fluxer", ADMIN))
     session = await db.run(lambda c: sessions.get(c, 1))
     assert session is not None
 

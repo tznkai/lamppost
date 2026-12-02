@@ -32,6 +32,7 @@ from lamppost.domain.locks import CardLocks
 from lamppost_fluxer.config import Config
 from lamppost.store.db import Database
 from lamppost.domain.dm_backoff import DmBackoff
+from lamppost.ports import ActorRef
 from lamppost_fluxer.games import BotIdentity, GamesGuild
 from lamppost_fluxer.interactions import Interactions
 from lamppost.logs import FIELDS_ATTR
@@ -587,7 +588,7 @@ async def test_a_card_with_no_channel_is_told_so_and_nothing_is_posted(build) ->
 async def test_a_press_in_backoff_starts_nothing_and_sends_nothing(build) -> None:
     world = await build()
     members(world.state, STARTER, HOLDER_A)
-    world.backoff.failed(STARTER)
+    world.backoff.failed(ActorRef("fluxer", STARTER))
 
     await world.flow.start(press(world.card_id))
     await world.post.drain()

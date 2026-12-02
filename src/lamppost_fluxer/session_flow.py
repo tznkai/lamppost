@@ -170,7 +170,7 @@ class SessionFlow:
         if resolved is scope.ELSEWHERE:
             await self._elsewhere(user, card)
             return None
-        if self._backoff.blocked(user):
+        if self._backoff.blocked(notify.actor_of(user)):
             log_event(log, "session_flow", card_id=card.id, outcome="refused", reason="backoff")
             return None
         target, reason = await scope.checked_target(self._rest, self._config, card, resolved,

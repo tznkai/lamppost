@@ -24,6 +24,7 @@ from lamppost_fluxer import bindings
 from lamppost.domain import cards
 from lamppost_fluxer.config import Config
 from lamppost.domain.dm_backoff import DmBackoff
+from lamppost.ports import ActorRef
 from lamppost_fluxer.games import BotIdentity
 from lamppost_fluxer.interactions import GamesChannelRefused
 from lamppost.logs import FIELDS_ATTR
@@ -294,7 +295,7 @@ async def test_a_dm_failure_marks_the_ballot_failed(world: SimpleNamespace) -> N
 
 async def test_a_user_in_backoff_gets_no_request_and_is_marked_failed(world: SimpleNamespace) -> None:
     poll_id = await seed(world)
-    world.backoff.failed(U1)
+    world.backoff.failed(ActorRef("fluxer", U1))
     assert await world.post.send_ballot(poll_id, U1) is False
     assert requests(world, "POST", DM_PATH) == []
     ballot = await world.db.run(lambda c: polls.ballot(c, poll_id, U1))

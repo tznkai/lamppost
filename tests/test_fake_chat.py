@@ -194,7 +194,7 @@ async def test_an_undeliverable_dm_is_recorded_and_a_backed_off_dm_is_skipped_un
     chat.undeliverable = {"1001"}
     notice = Notice("poll_ballot", poll_id=3)
     assert await chat.notify(ActorRef("fake", "1001"), notice) is Delivery.UNDELIVERABLE
-    assert backoff.blocked("1001")
+    assert backoff.blocked(ActorRef("fake", "1001"))
     assert await chat.notify(ActorRef("fake", "1001"), notice) is Delivery.UNDELIVERABLE
     assert chat.notices == [(ActorRef("fake", "1001"), notice)]   # the second attempt was skipped, not sent
     assert chat.skipped == [(ActorRef("fake", "1001"), notice)]

@@ -74,7 +74,7 @@ class PollJobs:
         sent: dict[int, int] = {}
         broken: set[int] = set()     # polls whose text failed this pass: their other reminders wait too
         for poll, user_id in pending:
-            if poll.id in broken or (deps.backoff is not None and deps.backoff.blocked(user_id)):
+            if poll.id in broken or (deps.backoff is not None and deps.backoff.blocked(ActorRef(deps.chat.name, user_id))):
                 continue
             try:
                 ready = await deps.chat.reminder_text(poll.id, user_id) is not None

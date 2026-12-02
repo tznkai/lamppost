@@ -91,16 +91,16 @@ class FakeChatAdapter:
 
     async def notify(self, actor: ActorRef, notice: Notice) -> Delivery:
         self.calls.append(Call("notify", None, notice))
-        if self.backoff is not None and self.backoff.blocked(actor.id):
+        if self.backoff is not None and self.backoff.blocked(actor):
             self.skipped.append((actor, notice))
             return Delivery.UNDELIVERABLE
         self.notices.append((actor, notice))
         if actor.id in self.undeliverable:
             if self.backoff is not None:
-                self.backoff.failed(actor.id)
+                self.backoff.failed(actor)
             return Delivery.UNDELIVERABLE
         if self.backoff is not None:
-            self.backoff.succeeded(actor.id)
+            self.backoff.succeeded(actor)
         return Delivery.DELIVERED
 
     async def followers(self, routes: Sequence[FollowRoute]) -> dict[int | None, list[str] | Unreadable]:

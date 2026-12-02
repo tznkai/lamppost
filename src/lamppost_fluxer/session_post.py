@@ -190,13 +190,13 @@ class SessionPost:
             log_event(log, "session_gone_hook_failed", level=logging.WARNING, session_id=session_id,
                       reason=type(exc).__name__)
 
-    async def dm_attendees(self, session: Session, content: str, *, exclude: str | None) -> int:
-        """One DM to each going and waiting user, except `exclude`. Bypasses the DM backoff (AC7.2). Returns how many
-        DMs were attempted."""
+    async def dm_attendees(self, session: Session, content: str, *, exclude: str | None, reason: str) -> int:
+        """One DM to each going and waiting user, except `exclude`, worded for `reason` (a session notice reason, so
+        it bypasses the DM backoff when the core's bypass set holds it, AC7.2). Returns how many DMs were attempted."""
         attendees = await self._db.run(lambda conn: sessions.attendees(conn, session.id))
         targets = [user_id for user_id in attendees if user_id != exclude]
         for user_id in targets:
-            await notify.dm_user(self._rest, user_id, content, backoff=self._backoff, bypass=True)
+            await notify.dm_user(self._rest, user_id, content, backoff=self._backoff, reason=reason)
         return len(targets)
 
     async def seed_session(self, channel_id: str, message_id: str) -> None:
@@ -275,7 +275,8 @@ class SessionPost:
         through `SessionChat`. A promotion DM never consults the DM backoff (AC7.2)."""
         for user_id in user_ids:
             link = await self.link_for(session, user_id)
-            await notify.dm_user(self._rest, user_id, promotion_content(card, link), backoff=self._backoff, bypass=True)
+            await notify.dm_user(self._rest, user_id, promotion_content(card, link), backoff=self._backoff,
+                                 reason="session_promoted")
 
 
 def promotion_content(card: Card, link: str | None) -> str:

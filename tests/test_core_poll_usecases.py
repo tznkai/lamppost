@@ -182,7 +182,7 @@ async def test_a_ballot_that_cannot_be_delivered_marks_that_ballot_dm_failed_and
 
 async def test_a_starter_in_backoff_gets_no_poll_at_all(tmp_path: Path) -> None:
     world = await _world(tmp_path)
-    world.backoff.failed(STARTER)
+    world.backoff.failed(ActorRef("fake", STARTER))
     assert await _start(world) == Refused("backoff")
     assert await _open_polls(world) == []
 
@@ -220,7 +220,7 @@ async def test_a_reminder_to_a_recipient_in_backoff_is_skipped_and_left_unmarked
     result = await _start(world)
     poll_id = result.object_id
     world.clock.now = HALFWAY + 60
-    world.backoff.failed(VOTER)   # the voter's DM failed just now, so the backoff holds at the reminder time
+    world.backoff.failed(ActorRef("fake", VOTER))   # the voter's DM failed just now, so the backoff holds at the reminder time
     await PollJobs(world.deps).run()
     reminded = [user for reason, user, *_ in fake.notices if reason == "poll_reminder"]
     assert VOTER not in reminded

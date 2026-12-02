@@ -32,6 +32,7 @@ from lamppost.domain.cards import ManagerRef
 from lamppost_fluxer.config import Config
 from lamppost.store.db import Database
 from lamppost.domain.dm_backoff import DmBackoff
+from lamppost.ports import ActorRef
 from lamppost.domain.policy import NonAdminLimiter
 from lamppost_fluxer.games import BotIdentity, GamesGuild
 from lamppost_fluxer.interactions import Interactions
@@ -559,7 +560,7 @@ async def test_the_cap_stops_the_series_and_dms_the_proposer_once(world: World) 
     for n in range(9):
         await add_session(world, starts=S + 30 * DAY + n * HOUR, proposer=f"63{n:02d}", proposer_cap=False)
     world.clock.now = S + DAY
-    world.backoff.failed(PROPOSER)            # the proposer is in DM backoff: the stop note still goes out (bypass)
+    world.backoff.failed(ActorRef("fluxer", PROPOSER))            # the proposer is in DM backoff: the stop note still goes out (bypass)
     await world.jobs.run()
     assert posts(world) == []
     assert (await row(world, sid)).recurrence is None

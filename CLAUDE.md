@@ -378,10 +378,11 @@ a session message), `session_commands.py` (`!session`), `session_chat.py` (the c
   reactions per 60 seconds per non-admin user. Admins are exempt. A `!session` change needs the session's proposer, a
   `!poll` sort, shown, extend or close needs the poll's starter, and either may be done by `admin.authorize`. A guild
   message goes to `admin.handle` and never reaches the session path.
-- DM backoff (core `domain/dm_backoff.py`, in memory): a user whose DM failed gets no ordinary DM for `DM_BACKOFF_SECONDS`.
-  Promotion, cancel, move and series-stopped DMs pass `bypass=True`, which `session_chat.py` sets for the notices in
-  `BYPASS_NOTICES`. The wake request close DMs (ready, expired and cleared) pass `bypass=True` in `wake.py`. Admin DMs
-  (`notify.dm_admins`) never use the backoff. A 📅 start is refused while the proposer is in backoff (`session_flow.py`).
+- DM backoff (core `domain/dm_backoff.py`, in memory, keyed by `ActorRef`): a user whose DM failed gets no ordinary DM for
+  `DM_BACKOFF_SECONDS`. `notify.dm_user` decides the bypass from the notice's `reason` key against the core's
+  `BYPASS_NOTICES`: promotion, cancel, move, series-stopped and the wake close DMs (ready, expired and cleared) are in it.
+  `session_chat.py` and `wake.py` pass the notice reason; `session_post.dm_attendees` (cancel) and `dm_promoted` pass
+  their reason. Admin DMs (`notify.dm_admins`) never use the backoff. A 📅 start is refused while the proposer is in backoff (`session_flow.py`).
 - A reaction with no guild id (a DM reaction) goes to `session_flow.on_dm_reaction` (adapter) and never to `presses`.
 - A `!session` change is one compare-and-set transaction under the card's lock that reads the session again (core
   `usecases/sessions.py`); the message edit and the DMs run after the lock is released. The exceptions are

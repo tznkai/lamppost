@@ -27,7 +27,6 @@ from lamppost.logs import log_event
 from lamppost.domain.resolver import CardStatus, StatusKind
 from lamppost.ports import ActorRef, Delivery, Done, Notice, Refused
 from lamppost.usecases import wake as uc
-from lamppost_fluxer.session_chat import BYPASS_NOTICES
 from lamppost_fluxer.status_text import status_label
 from lamppost_sources import pterodactyl
 from lamppost_sources.registry import Sources
@@ -75,7 +74,7 @@ class WakeNotices:
         if card is None:
             return Delivery.UNDELIVERABLE
         sent = await notify.dm_user(self._rest, actor.id, template.format(card=render.escape(card.title)),
-                                    backoff=self._backoff, bypass=notice.reason in BYPASS_NOTICES)
+                                    backoff=self._backoff, reason=notice.reason)
         return Delivery.DELIVERED if sent is not None else Delivery.UNDELIVERABLE
 
 

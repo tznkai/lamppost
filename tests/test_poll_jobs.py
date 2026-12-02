@@ -27,6 +27,7 @@ from lamppost.domain.locks import CardLocks
 from lamppost_fluxer.config import Config
 from lamppost.store.db import Database
 from lamppost.domain.dm_backoff import DmBackoff
+from lamppost.ports import ActorRef
 from lamppost_fluxer.games import BotIdentity
 from lamppost.logs import FIELDS_ATTR
 from lamppost_fluxer.pacer import ChannelPacer
@@ -354,7 +355,7 @@ async def test_a_recipient_in_backoff_is_skipped_unmarked_and_reminded_once_the_
     poll_id = await store(world, starts=[ONE])
     await send_ballots(world, poll_id)
     world.clock.now = HALFWAY
-    world.backoff.failed(VOTERS[1])                # blocked until HALFWAY + BACKOFF_SECONDS, before the close
+    world.backoff.failed(ActorRef("fluxer", VOTERS[1]))                # blocked until HALFWAY + BACKOFF_SECONDS, before the close
 
     await world.jobs.run()
     assert reminders_to(world, VOTERS[1], poll_id) == 0
@@ -455,7 +456,7 @@ async def test_due_gives_no_wake_up_for_a_reminder_that_cannot_be_sent_yet(world
     poll_id = await store(world, starts=[ONE])
     await send_ballots(world, poll_id, VOTERS[:1])
     world.clock.now = HALFWAY
-    world.backoff.failed(VOTERS[0])
+    world.backoff.failed(ActorRef("fluxer", VOTERS[0]))
 
     await world.jobs.run()
 

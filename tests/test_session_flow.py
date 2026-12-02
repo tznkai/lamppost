@@ -35,6 +35,7 @@ from lamppost.domain.cards import ChannelLink
 from lamppost_fluxer.config import Config
 from lamppost.store.db import Database
 from lamppost.domain.dm_backoff import DmBackoff
+from lamppost.ports import ActorRef
 from lamppost.domain.policy import NonAdminLimiter
 from lamppost_fluxer.games import BotIdentity, GamesGuild
 from lamppost_fluxer.interactions import Interactions
@@ -284,7 +285,7 @@ async def test_a_prompt_that_cannot_be_sent_starts_no_draft_and_starts_the_backo
     await world.flow.start(press(world.card_id))
 
     assert world.flow.has_draft(PROPOSER) is False
-    assert world.backoff.blocked(PROPOSER) is True
+    assert world.backoff.blocked(ActorRef("fluxer", PROPOSER)) is True
     assert requests(world, "PUT") == []
 
 
@@ -738,7 +739,7 @@ async def test_a_calendar_press_during_a_backoff_makes_no_request_and_starts_no_
         build: Any, caplog: pytest.LogCaptureFixture) -> None:
     world = await build()
     caplog.set_level(logging.INFO, logger="lamppost_fluxer.session_flow")
-    world.backoff.failed(PROPOSER)
+    world.backoff.failed(ActorRef("fluxer", PROPOSER))
 
     await world.flow.start(press(world.card_id))
 

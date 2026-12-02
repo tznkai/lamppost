@@ -274,7 +274,7 @@ async def start_poll(deps: Deps, *, actor: ActorRef, card_id: int, scope_sub_id:
                      starts: Sequence[int]) -> Done | Refused:
     """A ballot press on a scope: an approval poll with one option per offered start, the presser as its starter. Refused in
     backoff. The adapter has checked that the card is live and that the press is on this scope."""
-    if deps.backoff is not None and deps.backoff.blocked(actor.id):
+    if deps.backoff is not None and deps.backoff.blocked(actor):
         return _refuse(card_id, "backoff")
     options = [(starts_at, "offered") for starts_at in starts]
     return await open_poll(deps, card_id=card_id, starter_id=actor.id, presser_id=actor.id, kind="approval",

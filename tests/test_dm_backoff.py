@@ -25,6 +25,7 @@ from lamppost.domain import cards
 from lamppost.domain.locks import CardLocks
 from lamppost_fluxer.config import Config
 from lamppost.domain.dm_backoff import DmBackoff
+from lamppost.ports import ActorRef
 from lamppost_fluxer.games import BotIdentity, GamesGuild
 from lamppost_fluxer.interactions import Interactions
 from lamppost.logs import FIELDS_ATTR
@@ -69,56 +70,56 @@ class Clock:
 
 def test_a_user_is_not_blocked_before_any_failure() -> None:
     backoff = DmBackoff(60, clock=Clock())
-    assert backoff.blocked(USER) is False
+    assert backoff.blocked(ActorRef("fluxer", USER)) is False
 
 
 def test_a_failed_dm_blocks_the_user_until_the_window_ends() -> None:
     clock = Clock()
     backoff = DmBackoff(60, clock=clock)
-    backoff.failed(USER)
+    backoff.failed(ActorRef("fluxer", USER))
     clock.now = 59.0
-    assert backoff.blocked(USER) is True
+    assert backoff.blocked(ActorRef("fluxer", USER)) is True
     clock.now = 60.0
-    assert backoff.blocked(USER) is False
+    assert backoff.blocked(ActorRef("fluxer", USER)) is False
 
 
 def test_a_success_clears_the_block_at_once() -> None:
     clock = Clock()
     backoff = DmBackoff(60, clock=clock)
-    backoff.failed(USER)
-    backoff.succeeded(USER)
-    assert backoff.blocked(USER) is False
+    backoff.failed(ActorRef("fluxer", USER))
+    backoff.succeeded(ActorRef("fluxer", USER))
+    assert backoff.blocked(ActorRef("fluxer", USER)) is False
 
 
 def test_one_users_block_does_not_touch_another() -> None:
     backoff = DmBackoff(60, clock=Clock())
-    backoff.failed(USER)
-    assert backoff.blocked("1501") is False
+    backoff.failed(ActorRef("fluxer", USER))
+    assert backoff.blocked(ActorRef("fluxer", "1501")) is False
 
 
 def test_a_block_that_has_run_out_is_swept_by_the_next_window_though_nobody_reads_it_again() -> None:
     clock = Clock()
     backoff = DmBackoff(60, clock=clock)
-    backoff.failed(USER)             # the first failure runs the sweep at t=0
-    assert USER in backoff._until
+    backoff.failed(ActorRef("fluxer", USER))             # the first failure runs the sweep at t=0
+    assert ActorRef("fluxer", USER) in backoff._until
 
     clock.now = 60.0
-    backoff.failed("1501")           # a window later: the sweep forgets USER's block, which ended at 60
-    assert USER not in backoff._until
-    assert backoff.blocked(USER) is False
-    assert backoff.blocked("1501") is True
+    backoff.failed(ActorRef("fluxer", "1501"))           # a window later: the sweep forgets USER's block, which ended at 60
+    assert ActorRef("fluxer", USER) not in backoff._until
+    assert backoff.blocked(ActorRef("fluxer", USER)) is False
+    assert backoff.blocked(ActorRef("fluxer", "1501")) is True
 
 
 def test_a_block_still_running_is_kept_by_the_sweep() -> None:
     clock = Clock()
     backoff = DmBackoff(60, clock=clock)
-    backoff.failed("1600")           # t=0: the sweep runs; this block ends at 60
+    backoff.failed(ActorRef("fluxer", "1600"))           # t=0: the sweep runs; this block ends at 60
     clock.now = 30.0
-    backoff.failed(USER)             # ends at 90
+    backoff.failed(ActorRef("fluxer", USER))             # ends at 90
     clock.now = 60.0
-    backoff.failed("1601")           # the sweep forgets 1600 and keeps USER, whose block runs to 90
-    assert "1600" not in backoff._until
-    assert backoff.blocked(USER) is True
+    backoff.failed(ActorRef("fluxer", "1601"))           # the sweep forgets 1600 and keeps USER, whose block runs to 90
+    assert ActorRef("fluxer", "1600") not in backoff._until
+    assert backoff.blocked(ActorRef("fluxer", USER)) is True
 
 
 # dm_user with a backoff, against the fake REST app ---------------------------------------------------
@@ -173,14 +174,14 @@ async def test_a_bypassed_dm_is_attempted_and_its_success_clears_the_backoff(fak
     rest = FluxerREST(session, f"{base}/api", TOKEN)
     backoff = DmBackoff(3600, clock=Clock())
     await notify.dm_user(rest, USER, "first", backoff=backoff)
-    assert backoff.blocked(USER) is True
+    assert backoff.blocked(ActorRef("fluxer", USER)) is True
 
     del state.overrides[f"POST {OPEN_DM}"]
-    result = await notify.dm_user(rest, USER, "promotion", backoff=backoff, bypass=True)
+    result = await notify.dm_user(rest, USER, "promotion", backoff=backoff, reason="session_promoted")
 
     assert result is not None
     assert open_dm_count(state) == 2
-    assert backoff.blocked(USER) is False
+    assert backoff.blocked(ActorRef("fluxer", USER)) is False
     assert await notify.dm_user(rest, USER, "later", backoff=backoff) is not None
     assert open_dm_count(state) == 3
 
@@ -191,9 +192,35 @@ async def test_a_bypassed_dm_that_fails_starts_the_backoff_again(fake, session) 
     rest = FluxerREST(session, f"{base}/api", TOKEN)
     backoff = DmBackoff(3600, clock=Clock())
 
-    assert await notify.dm_user(rest, USER, "promotion", backoff=backoff, bypass=True) is None
+    assert await notify.dm_user(rest, USER, "promotion", backoff=backoff, reason="session_promoted") is None
     assert open_dm_count(state) == 1
-    assert backoff.blocked(USER) is True
+    assert backoff.blocked(ActorRef("fluxer", USER)) is True
+
+
+@pytest.mark.parametrize("reason", ["session_promoted", "session_cancelled", "session_moved",
+                                    "session_series_stopped", "wake_ready", "wake_expired", "wake_cleared"])
+async def test_every_player_notice_reason_is_attempted_past_the_backoff(fake, session, reason) -> None:
+    state, base = fake
+    state.overrides[f"POST {OPEN_DM}"] = Override(403, FORBIDDEN)
+    rest = FluxerREST(session, f"{base}/api", TOKEN)
+    backoff = DmBackoff(3600, clock=Clock())
+    await notify.dm_user(rest, USER, "first", backoff=backoff)
+
+    del state.overrides[f"POST {OPEN_DM}"]
+    assert await notify.dm_user(rest, USER, "notice", backoff=backoff, reason=reason) is not None
+    assert open_dm_count(state) == 2
+
+
+@pytest.mark.parametrize("reason", [None, "wake_requested", "poll_ballot", "poll_reminder"])
+async def test_a_dm_whose_reason_is_not_a_bypass_reason_is_skipped_in_backoff(fake, session, reason) -> None:
+    state, base = fake
+    state.overrides[f"POST {OPEN_DM}"] = Override(403, FORBIDDEN)
+    rest = FluxerREST(session, f"{base}/api", TOKEN)
+    backoff = DmBackoff(3600, clock=Clock())
+    await notify.dm_user(rest, USER, "first", backoff=backoff)
+
+    assert await notify.dm_user(rest, USER, "ordinary", backoff=backoff, reason=reason) is None
+    assert open_dm_count(state) == 1
 
 
 async def test_without_a_backoff_a_failed_dm_does_not_block_the_next_one(fake, session) -> None:
@@ -273,7 +300,7 @@ async def test_a_follow_press_during_a_backoff_still_toggles_the_role_and_sends_
     state.overrides[PRESSER_SEND] = Override(403, FORBIDDEN)
 
     await press_world.presses.on_reaction(press(FOLLOW_EMOJI))
-    assert press_world.backoff.blocked(PRESSER) is True
+    assert press_world.backoff.blocked(ActorRef("fluxer", PRESSER)) is True
     assert open_dm_count(state) == 1
 
     press_world.clock.now += 11   # past the press's user window, still inside the DM backoff
@@ -288,7 +315,7 @@ async def test_a_wake_press_during_a_backoff_is_still_recorded_for_the_admins(pr
     state.overrides[PRESSER_SEND] = Override(403, FORBIDDEN)
 
     await press_world.presses.on_reaction(press(WAKE_EMOJI))
-    assert press_world.backoff.blocked(PRESSER) is True
+    assert press_world.backoff.blocked(ActorRef("fluxer", PRESSER)) is True
     admin_channel = state.dm_channels[ADMIN]
     admin_before = len([r for r in state.requests if r.path.startswith(f"/api/v1/channels/{admin_channel}/")])
     requester_sends = len(state.requests_to(f"/api/v1/channels/{PRESSER_DM}/messages"))
@@ -305,7 +332,7 @@ async def test_a_play_now_press_during_a_backoff_still_posts_and_sends_no_dm(pre
     state = press_world.state
     state.overrides[PRESSER_SEND] = Override(403, FORBIDDEN)
     await press_world.presses.on_reaction(press(FOLLOW_EMOJI))   # a failed DM starts the presser's backoff
-    assert press_world.backoff.blocked(PRESSER) is True
+    assert press_world.backoff.blocked(ActorRef("fluxer", PRESSER)) is True
     dms_before = len(state.requests_to(f"/api/v1/channels/{PRESSER_DM}/messages"))
     opens_before = open_dm_count(state)
 
@@ -328,7 +355,7 @@ async def test_a_promotion_dm_is_attempted_during_a_backoff(tmp_path: Path, aioh
                                   "FLUXER_INSTANCE_URL": JUMP_URL, "ADMIN_USER_IDS": ADMIN,
                                   "GAMES_CHANNEL_ID": GAMES})
         backoff = DmBackoff(3600, clock=Clock())
-        backoff.failed(USER)
+        backoff.failed(ActorRef("fluxer", USER))
         post = SessionPost(db=database, rest=FluxerREST(session, api, TOKEN), config=config,
                            pacer=ChannelPacer(), backoff=backoff)
 

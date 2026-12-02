@@ -262,7 +262,8 @@ class SessionCommands:
         if cancelled is None:
             return
         session, card = cancelled
-        await self._session_post.dm_attendees(session, _cancelled_text(session, card), exclude=None)
+        await self._session_post.dm_attendees(session, _cancelled_text(session, card), exclude=None,
+                                                  reason="session_cancelled")
         self._kick()
         log_event(log, "session_message_gone", session_id=session_id)
 
