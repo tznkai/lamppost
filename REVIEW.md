@@ -101,6 +101,7 @@ Paths are relative to this directory.
 - `src/lamppost_fluxer/presses.py:234` `if found is None or not found.switched_on:` — the kill switch, the global one and the card's own, is read before any rate limit, so a switched-off surface absorbs nothing and counts nothing.
 - `src/lamppost/domain/policy.py:92` `if last is not None and now - last < self._user_window:` — the per-user window. A repeated press from one user inside it is absorbed.
 - `src/lamppost/domain/policy.py:100` `if len(times) >= self._card_burst:` — the per-card burst limit. A card's presses past the burst are absorbed.
+- `src/lamppost/usecases/presses.py:31` `reason = deps.limiter.refusal(actor, card_id, now, action)` — the press gate hands every press that reaches it to the limiter and returns the limiter's reason (`user_window` or `card_burst`). Card 📅 and 🗳️ are limited here too; only the presses the adapter routes before the gate (poll-message 📅 and 🔁, RSVPs and Me Too) bypass it.
 - `src/lamppost_fluxer/presses.py:316` `await self._pacer.wait(event.channel_id)` — the reaction removal waits for the channel's shared budget before the call.
 - `src/lamppost_fluxer/presses.py:317` `await self._rest.remove_reaction(event.channel_id, event.message_id, event.emoji.name, event.user_id)` — after a press is handled, the user's reaction is removed, so the button resets for the next tap.
 - `src/lamppost_fluxer/presses.py:320` `newly = await self._db.run(lambda c: reaction_health.mark_degraded(c, channel, int(now)))` — a removal refused with 403 marks its channel degraded, and the admins are DMed once. A later press retries the removal at most once a day, and a success clears the mark.
@@ -249,9 +250,9 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 - `tests/test_repo_hygiene.py:526` `def test_core_never_imports_an_adapter_or_the_client(` — the core imports no adapter, client, Pillow or aiohttp.
 - `tests/test_repo_hygiene.py:545` `def test_sources_import_only_the_ports_logs_and_their_own_package(` — the sources import from the project only `lamppost.ports`, `lamppost.logs` and their own package.
 - `src/lamppost/logs.py:34` `def register_id_keys(` — the only way an adapter's id keys reach the allowlist. A registered key is kept only when its value is a decimal id, and a key that is already an other key is refused. `lamppost_fluxer/__init__.py` registers the five Fluxer keys on import.
-- `tests/test_repo_hygiene.py:907` `def core_vocabulary_offenders(` — the chat-neutral vocabulary scan of the core's Python and its migrations 0011 and up (snowflake, emoji, embed, reaction, allowed_mentions, webhook, emoji ranges). It reports `path:line` only.
-- `tests/test_repo_hygiene.py:1025` `def test_the_adapter_imports_no_web_draw_or_private_name(` — the adapter imports no `lamppost_web` or `lamppost_draw`, and no `_`-prefixed core or sources module or name.
-- `tests/test_repo_hygiene.py:1050` `def core_fluxer_log_offenders(` — the core's `log_event` calls may not pass one of the five Fluxer id keys as a keyword. It reports `path:line` only.
+- `tests/test_repo_hygiene.py:931` `def core_vocabulary_offenders(` — the chat-neutral vocabulary scan of the core's Python and its migrations 0011 and up (snowflake, emoji, embed, reaction, allowed_mentions, webhook, emoji ranges). It reports `path:line` only.
+- `tests/test_repo_hygiene.py:1049` `def test_the_adapter_imports_no_web_draw_or_private_name(` — the adapter imports no `lamppost_web` or `lamppost_draw`, and no `_`-prefixed core or sources module or name.
+- `tests/test_repo_hygiene.py:1074` `def core_fluxer_log_offenders(` — the core's `log_event` calls may not pass one of the five Fluxer id keys as a keyword. It reports `path:line` only.
 
 ## Card rendering
 
@@ -463,6 +464,11 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 - `src/lamppost_fluxer/__main__.py:178` `await clear_unbound_polls(db)` — before the gateway connects, open polls with no message are removed, so no ballot, reminder or close reaches a stored poll that was never shown.
 - `src/lamppost/store/migrations/0014_drop_poll_message_ids.sql:4` `-- needs-extra-sets` — core 14 copies no data itself; it refuses a file with data unless the fluxer set (migration 0003) runs first.
 - `src/lamppost_fluxer/migrations/0003_poll_bindings.sql:3` `-- after-core: 13` — the fluxer copy runs after core 13 and before core 14 drops the poll and ballot message columns.
+- `src/lamppost_fluxer/poll_flow.py:149` `if bindings.is_bound_poll(c, poll.id)])` — a DM reply reaches only an open poll whose message is bound, so a stored poll with no message takes no ballot reply.
+- `src/lamppost_fluxer/poll_commands.py:52` `if poll_id is None or not bindings.is_bound_poll(conn, poll_id):` — `!poll` by number or by message link finds only a poll whose message is bound; a stored poll with none answers as unknown.
+- `src/lamppost_fluxer/poll_commands.py:67` `if message_id is None:` — `!poll list` leaves out a poll with no message, for a member and for an admin.
+- `src/lamppost_fluxer/mirror_backfill.py:79` `if poll is None or not bindings.is_bound_poll(conn, poll.id):` — a back-fill never mirrors a stored poll with no message, so no mirror is left in a channel when startup removes that row.
+- `src/lamppost/usecases/polls.py:329` `again = await deps.db.run(lambda c: _shown_open(c, deps, card.id, scope_sub_id))` — the under-lock already-open check counts only a shown poll, so an unbound leftover of a failed undo gives no "already open" DM.
 
 ## Non-admin DM path
 

@@ -741,10 +741,33 @@ def test_core_prose_scan_flags_user_facing_strings(tmp_path, source):
     'S = "copy_paused"\n',
     'from lamppost.logs import log_event\n'
     'def f(log):\n    log_event(log, "probe_alert", card_id=1)\n',
+    'Q = "UPDATE cards SET state = ?"\n',
+    'Q = "WHERE id = ? AND state = ?"\n',
+    'Q = "ORDER BY id LIMIT 5"\n',
 ])
 def test_core_prose_scan_passes_code_shapes(tmp_path, source):
     (tmp_path / "m.py").write_text(source, "utf-8")
     assert core_prose_offenders(tmp_path) == []
+
+
+@pytest.mark.parametrize("source", [
+    'x = "Update your card now"\n',
+    'x = "Select a time"\n',
+    'x = "With a friend"\n',
+])
+def test_core_prose_scan_flags_prose_that_starts_with_an_sql_word_in_any_case(tmp_path, source):
+    # The SQL keywords are matched in upper case only, so a sentence that opens with one of them is still prose.
+    (tmp_path / "m.py").write_text(source, "utf-8")
+    assert core_prose_offenders(tmp_path) == ["m.py:1"]
+
+
+@pytest.mark.parametrize("source", [
+    'x = "Where is it?"\n',
+    'x = "Order by date"\n',
+])
+def test_core_prose_scan_flags_mixed_case_clause_words_as_prose(tmp_path, source):
+    (tmp_path / "m.py").write_text(source, "utf-8")
+    assert core_prose_offenders(tmp_path) == ["m.py:1"]
 
 
 def test_core_text_allowed_is_empty_or_reviewed():
@@ -768,8 +791,9 @@ def test_the_core_imports_no_module_named_text(tmp_path):
 
 
 # Core code holds no user-facing text (AC3.4). Text belongs in the adapter's text.py; the core returns reason keys.
+# Upper case only, so a sentence that opens with one of these words ("Update your card now") is still prose.
 CORE_PROSE_SQL = re.compile(
-    r"^\s*(SELECT|INSERT|UPDATE|DELETE|WITH|CREATE|DROP|ALTER|PRAGMA|BEGIN|COMMIT|ROLLBACK|REPLACE)\b", re.IGNORECASE)
+    r"^\s*(SELECT|INSERT|UPDATE|DELETE|WITH|CREATE|DROP|ALTER|PRAGMA|BEGIN|COMMIT|ROLLBACK|REPLACE)\b")
 # A SQL clause passed to a store helper (`_polls(conn, "WHERE id = ?")`). Upper case only, so a sentence is not skipped.
 CORE_PROSE_SQL_CLAUSE = re.compile(r"^\s*(WHERE|ORDER BY|LIMIT|GROUP BY|HAVING|AND|OR)\b")
 IDENTIFIER_LIST = re.compile(r"^\s*[A-Za-z0-9_.]+(\s*,\s*[A-Za-z0-9_.]+)*\s*$")
