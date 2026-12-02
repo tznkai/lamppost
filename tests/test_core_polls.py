@@ -465,4 +465,6 @@ async def test_a_start_is_refused_quietly_while_an_unbound_leftover_of_a_failed_
     result = await uc.start_poll(world.deps, actor=ActorRef("fake", STARTER), card_id=world.card_id,
                                  scope_sub_id=None, starts=(NOW + 6 * HOUR, NOW + 7 * HOUR))
     assert result == Refused("open")   # the leftover holds the scope until startup removes it
-    assert [notice.reason for _, notice in world.fake.notices if notice.reason == "poll_already_open"] == []
+    reasons = [notice.reason for _, notice in world.fake.notices]
+    assert "poll_already_open" not in reasons   # it has no message to link
+    assert reasons.count("poll_try_later") == 1   # but the presser is told to try again later
