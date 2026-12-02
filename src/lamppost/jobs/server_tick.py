@@ -32,6 +32,8 @@ from lamppost.ports import (
     ShowOutcome,
     SurfaceRef,
 )
+from lamppost.stats.samples import classify, write_sample
+from lamppost.stats.timeline import Sample
 from lamppost.store.db import Database
 from lamppost.views import Board, BoardEntry, NextSession, ServerCard
 
@@ -59,6 +61,7 @@ class Evaluation:
     status: CardStatus | None
     card_view: ServerCard | None
     scopes: Mapping[int, ServerCard] = field(default_factory=dict)
+    sample: Sample | None = None  # the player sample this evaluation gives, written outside the card lock
 
 
 @dataclass(frozen=True)
@@ -159,7 +162,8 @@ class ServerTick:
         scopes = {sub_id: ServerCard(card=card, status=res.status, next_action=action, requested=requested_count,
                                      next_session=view, scope_sub_id=sub_id, as_of=now)
                   for sub_id, view in scope_next.items()}
-        return Evaluation(card, res.status, home, scopes)
+        sample = classify(card, power, probe_result, raised=False, ts=now)
+        return Evaluation(card, res.status, home, scopes, sample)
 
     async def publish(self, evaluation: Evaluation) -> None:
         """Brings the card's home surface and each active copy up to date, under the card's lock. The seeds the
@@ -180,13 +184,29 @@ class ServerTick:
     async def _evaluate_and_publish(self, card: cards.Card, sem: asyncio.Semaphore,
                                     requested: Mapping[int, int]) -> Evaluation:
         evaluation = await self._evaluate_guarded(card, sem, requested)
+        await self._record_sample(evaluation)
         if evaluation.card_view is not None:
             await self._publish_guarded(evaluation, sem)
         return evaluation
 
+    async def _record_sample(self, evaluation: Evaluation) -> None:
+        """Writes the evaluation's sample in its own transaction, outside the card lock. A failed write is logged by card
+        id only and never stops the card from being published."""
+        sample = evaluation.sample
+        if sample is None:
+            return
+        card_id = evaluation.card.id
+        try:
+            await self._db.run(lambda c: write_sample(c, card_id, sample))
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001 - a sample is statistics; it must never block the card
+            log_event(log, "stat_sample_failed", level=logging.WARNING, card_id=card_id)
+
     async def _evaluate_guarded(self, card: cards.Card, sem: asyncio.Semaphore,
                                 requested: Mapping[int, int]) -> Evaluation:
-        """A failure is logged and gives an evaluation with no home view, so the card is not published."""
+        """A failure is logged and gives an evaluation with no home view, so the card is not published. Its sample is a
+        failed one, when the card has a probe."""
         async with sem:
             try:
                 return await self.evaluate(card, requested)
@@ -194,7 +214,8 @@ class ServerTick:
                 log_event(log, "card_poll_failed", level=logging.WARNING, card_id=card.id,
                           reason=type(exc).__name__)
                 self._statuses[card.id] = None
-                return Evaluation(card, None, None)
+                return Evaluation(card, None, None,
+                                  sample=classify(card, None, None, raised=True, ts=int(self._clock())))
 
     async def _publish_guarded(self, evaluation: Evaluation, sem: asyncio.Semaphore) -> None:
         async with sem:
