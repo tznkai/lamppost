@@ -4,7 +4,7 @@
 -- needs-extra-sets
 -- Schema 15 (core): the play-now message id, the RSVP origin's message id and the mirror, wake DM and degraded-channel
 -- tables leave the core. lamppost_fluxer's migration 0004, which the runner applies before this one, copied them into
--- fluxer_play_now_message, fluxer_mirror_message, fluxer_rsvp_origin, fluxer_wake_dm and fluxer_reaction_degraded.
+-- its own binding tables: the play-now message, mirror, RSVP origin, wake DM and degraded-channel tables.
 -- play_now and rsvp_reaction are rebuilt with SQLite's 12-step procedure. rsvp_reaction is renamed rsvp_presence: it is
 -- the presence table, and the rename rewrites fluxer_rsvp_origin's foreign key to the new name. Foreign keys are off for
 -- the whole script, so DROP TABLE rsvp_reaction does not cascade into fluxer_rsvp_origin, and the runner checks

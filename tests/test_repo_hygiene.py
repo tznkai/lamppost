@@ -924,14 +924,22 @@ def core_vocabulary_offenders(root: Path) -> list[str]:
     '# add the reaction\nx = 1\n',                 # a reaction in a comment
     'EMBED_LIMIT = 6000\n',                        # an embed name
     'rsvp_reaction = 1\n',                         # a legacy SQL name is not exempt in Python
-    'x = "✓"\n',                              # a dingbat in the 2600-27BF range
-    'x = "a️"\n',                             # a variation selector
+    'x = "\u2713"\n',                              # a dingbat in the 2600-27BF range
+    'x = "a\ufe0f"\n',                             # a variation selector
     'ALLOWED_MENTIONS = 1\n',                      # allowed_mentions in any case
     'WEBHOOK_URL = 1\n',                           # webhook
 ])
 def test_core_vocabulary_flags_planted_python(tmp_path, source):
     _core_tree(tmp_path, {"m.py": source})
     assert core_vocabulary_offenders(tmp_path) == ["src/lamppost/m.py:1"]
+
+
+def test_the_core_has_no_chat_vocabulary():
+    # Guard against a vacuous pass: the core package and its migrations must exist before they can be checked.
+    assert (PROJECT / "src" / "lamppost" / "__init__.py").is_file(), "lamppost core package is missing"
+    assert (PROJECT / "src" / "lamppost" / "store" / "migrations" / "0014_drop_poll_message_ids.sql").is_file()
+    offenders = core_vocabulary_offenders(PROJECT)
+    assert offenders == [], f"chat vocabulary in the core (path:line only): {offenders}"
 
 
 def test_core_vocabulary_passes_a_clean_python_file(tmp_path):
