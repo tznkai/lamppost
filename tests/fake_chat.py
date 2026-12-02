@@ -13,7 +13,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 from lamppost.domain.cards import Card
-from lamppost.domain.dm_backoff import DmBackoff
+from lamppost.domain.dm_backoff import BYPASS_NOTICES, DmBackoff
 from lamppost.ports import (
     ActorRef,
     Delivery,
@@ -53,6 +53,7 @@ class FakeChatAdapter:
     # User ids whose DM fails: notify returns UNDELIVERABLE for them, and the attempt is still recorded in `notices`.
     undeliverable: set[str] = field(default_factory=set)
     # When set, a DM to an actor in backoff is not attempted: notify returns UNDELIVERABLE and records it in `skipped`.
+    # A bypass reason (BYPASS_NOTICES) is attempted even in backoff.
     # A failed DM starts the backoff and a delivered one clears it, as the adapter's DM path does.
     backoff: DmBackoff | None = None
     skipped: list[tuple[ActorRef, Notice]] = field(default_factory=list)
@@ -91,7 +92,9 @@ class FakeChatAdapter:
 
     async def notify(self, actor: ActorRef, notice: Notice) -> Delivery:
         self.calls.append(Call("notify", None, notice))
-        if self.backoff is not None and self.backoff.blocked(actor):
+        # As `notify.dm_user`: a bypass reason is sent even in backoff, and every attempt moves the backoff.
+        bypass = notice.reason in BYPASS_NOTICES
+        if self.backoff is not None and not bypass and self.backoff.blocked(actor):
             self.skipped.append((actor, notice))
             return Delivery.UNDELIVERABLE
         self.notices.append((actor, notice))

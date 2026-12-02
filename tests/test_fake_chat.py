@@ -224,3 +224,44 @@ async def test_announce_records_the_place_and_the_notice():
     assert await chat.announce(place, notice) is Delivery.DELIVERED
     assert chat.announced == [(place, notice)]
 
+
+async def test_a_bypass_notice_reaches_a_blocked_actor_and_its_delivery_clears_the_backoff():
+    """As `notify.dm_user`: a bypass reason is sent while the actor is in backoff, and its success clears the block."""
+    clock = [1000.0]
+    backoff = DmBackoff(600, clock=lambda: clock[0])
+    chat = FakeChatAdapter(backoff=backoff)
+    actor = ActorRef("fake", "1001")
+    backoff.failed(actor)
+    wake = Notice("wake_ready", card_id=1)
+    assert await chat.notify(actor, wake) is Delivery.DELIVERED
+    assert chat.notices == [(actor, wake)]
+    assert chat.skipped == []
+    assert not backoff.blocked(actor)
+
+
+async def test_a_non_bypass_notice_is_skipped_for_a_blocked_actor_and_leaves_the_block():
+    clock = [1000.0]
+    backoff = DmBackoff(600, clock=lambda: clock[0])
+    chat = FakeChatAdapter(backoff=backoff)
+    actor = ActorRef("fake", "1001")
+    backoff.failed(actor)
+    ballot = Notice("poll_ballot", poll_id=3)
+    assert await chat.notify(actor, ballot) is Delivery.UNDELIVERABLE
+    assert chat.notices == []
+    assert chat.skipped == [(actor, ballot)]
+    assert backoff.blocked(actor)
+
+
+async def test_a_failed_bypass_notice_starts_the_backoff_and_is_recorded_as_attempted():
+    clock = [1000.0]
+    backoff = DmBackoff(600, clock=lambda: clock[0])
+    chat = FakeChatAdapter(backoff=backoff)
+    chat.undeliverable = {"1001"}
+    actor = ActorRef("fake", "1001")
+    wake = Notice("wake_expired", card_id=1)
+    assert await chat.notify(actor, wake) is Delivery.UNDELIVERABLE
+    assert chat.notices == [(actor, wake)]
+    assert backoff.blocked(actor)
+    assert await chat.notify(actor, Notice("poll_ballot", poll_id=3)) is Delivery.UNDELIVERABLE
+    assert chat.skipped == [(actor, Notice("poll_ballot", poll_id=3))]
+
