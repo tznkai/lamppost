@@ -3,7 +3,8 @@
 """An in-memory `ChatAdapter` for core tests. Imports only `lamppost.*` and the standard library.
 
 It records every call, keeps the current view per surface, returns canned outcomes set by a test, and answers a few
-helper queries. It never renders text, so a test on it checks decisions, not wording.
+helper queries. It never renders text, so a test on it checks decisions, not wording. It implements the poll port too
+(the holders of each follow route, the closed notice and the reminder text), so the poll use cases run on it.
 """
 
 from __future__ import annotations
@@ -12,14 +13,25 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 from lamppost.domain.cards import Card
-from lamppost.ports import ActorRef, Delivery, Notice, PlaceRef, RoleRef, ShowOutcome, SurfaceRef
+from lamppost.domain.dm_backoff import DmBackoff
+from lamppost.ports import (
+    ActorRef,
+    Delivery,
+    FollowersUnavailable,
+    Notice,
+    PlaceRef,
+    ShowOutcome,
+    SurfaceRef,
+)
+from lamppost.usecases.polls import Closed, FollowRoute, Unreadable
 from lamppost.views import View
 
 
 @dataclass(frozen=True)
 class Call:
     """One port call in call order. `payload` is what the call carried: the view or the notice, the card ids of a tick,
-    the card id of a publish, or the (place, role) pair of a followers lookup. None when there is nothing to carry."""
+    the card id of a publish, the follow routes of a followers lookup, or the closed poll. None when there is nothing
+    to carry."""
 
     method: str
     surface: SurfaceRef | None
@@ -34,7 +46,17 @@ class FakeChatAdapter:
     outcomes: dict[SurfaceRef, ShowOutcome] = field(default_factory=dict)
     notices: list[tuple[ActorRef, Notice]] = field(default_factory=list)
     announced: list[tuple[PlaceRef, Notice]] = field(default_factory=list)
-    followers_list: list[ActorRef] = field(default_factory=list)
+    # The holders of each follow route, by the route's key (None is the scope's own role). A key not listed holds no one.
+    followers_by_key: dict[int | None, list[str] | Unreadable] = field(default_factory=dict)
+    # A reason key: followers() raises FollowersUnavailable with it, as the real port does when the own list is unread.
+    followers_unavailable: str | None = None
+    # User ids whose DM fails: notify returns UNDELIVERABLE for them, and the attempt is still recorded in `notices`.
+    undeliverable: set[str] = field(default_factory=set)
+    # When set, a DM to an actor in backoff is not attempted: notify returns UNDELIVERABLE and records it in `skipped`.
+    # A failed DM starts the backoff and a delivered one clears it, as the adapter's DM path does.
+    backoff: DmBackoff | None = None
+    skipped: list[tuple[ActorRef, Notice]] = field(default_factory=list)
+    closed_events: list[Closed] = field(default_factory=list)
     ticks: list[list[int]] = field(default_factory=list)
     published: list[int] = field(default_factory=list)
 
@@ -69,17 +91,37 @@ class FakeChatAdapter:
 
     async def notify(self, actor: ActorRef, notice: Notice) -> Delivery:
         self.calls.append(Call("notify", None, notice))
+        if self.backoff is not None and self.backoff.blocked(actor.id):
+            self.skipped.append((actor, notice))
+            return Delivery.UNDELIVERABLE
         self.notices.append((actor, notice))
+        if actor.id in self.undeliverable:
+            if self.backoff is not None:
+                self.backoff.failed(actor.id)
+            return Delivery.UNDELIVERABLE
+        if self.backoff is not None:
+            self.backoff.succeeded(actor.id)
         return Delivery.DELIVERED
 
-    async def followers(self, place: PlaceRef, role: RoleRef) -> list[ActorRef]:
-        self.calls.append(Call("followers", None, (place, role)))
-        return list(self.followers_list)
+    async def followers(self, routes: Sequence[FollowRoute]) -> dict[int | None, list[str] | Unreadable]:
+        """The poll port's lookup: one entry per route, keyed as the route is. Raises when the scope's own list is
+        configured as unavailable."""
+        self.calls.append(Call("followers", None, tuple(routes)))
+        if self.followers_unavailable is not None:
+            raise FollowersUnavailable(self.followers_unavailable)
+        return {route.key: self.followers_by_key.get(route.key, []) for route in routes}
 
     async def announce(self, place: PlaceRef, notice: Notice) -> Delivery:
         self.calls.append(Call("announce", None, notice))
         self.announced.append((place, notice))
         return Delivery.DELIVERED
+
+    async def closed(self, closed: Closed) -> None:
+        self.calls.append(Call("closed", None, closed))
+        self.closed_events.append(closed)
+
+    async def reminder_text(self, poll_id: int, user_id: str) -> str | None:
+        return f"reminder for poll {poll_id}"
 
     def updates_for(self, surface: SurfaceRef) -> list[View]:
         """The views passed to `update` for this surface, in call order."""

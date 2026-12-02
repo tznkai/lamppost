@@ -9,7 +9,18 @@ import inspect
 import pytest
 
 from lamppost.domain.cards import Card
-from lamppost.ports import ActorRef, Delivery, Notice, PlaceRef, RoleRef, ShowOutcome, SurfaceRef
+from lamppost.domain.dm_backoff import DmBackoff
+from lamppost.ports import (
+    ActorRef,
+    Delivery,
+    FollowersUnavailable,
+    Notice,
+    PlaceRef,
+    RoleRef,
+    ShowOutcome,
+    SurfaceRef,
+)
+from lamppost.usecases.polls import Closed, FollowRoute
 from lamppost.views import Board, ServerCard
 from tests.fake_chat import Call, FakeChatAdapter
 
@@ -34,9 +45,11 @@ BOARD = SurfaceRef("board", 1)
 
 
 def test_the_fake_implements_every_port_method():
-    for name in ("due", "before_tick", "after_publish", "show", "update", "retire", "notify", "followers", "announce"):
+    names = ("before_tick", "after_publish", "show", "update", "retire", "notify", "followers", "announce", "closed",
+             "reminder_text")
+    for name in ("due", *names):
         assert hasattr(FakeChatAdapter, name), name
-    for name in ("before_tick", "after_publish", "show", "update", "retire", "notify", "followers", "announce"):
+    for name in names:
         assert inspect.iscoroutinefunction(getattr(FakeChatAdapter, name)), name
 
 
@@ -154,15 +167,45 @@ async def test_notices_with_filters_by_reason_key():
     assert chat.notices_with("missing") == []
 
 
-async def test_followers_returns_the_configured_list():
+async def test_followers_returns_the_configured_holders_per_route_and_records_the_routes():
     chat = FakeChatAdapter()
-    members = [ActorRef("fluxer", "1001"), ActorRef("fluxer", "1002")]
-    chat.followers_list = members
-    place, role = PlaceRef("fluxer", "9"), RoleRef("fluxer", "8")
-    got = await chat.followers(place, role)
-    assert got == members
-    assert got is not members
-    assert chat.calls[-1] == Call("followers", None, (place, role))
+    chat.followers_by_key = {None: ["1001", "1002"], 7: ["1003"]}
+    own = FollowRoute(None, PlaceRef("fluxer", "9"), RoleRef("fluxer", "8"))
+    far = FollowRoute(7, PlaceRef("fluxer", "6"), RoleRef("fluxer", "5"))
+    other = FollowRoute(12, PlaceRef("fluxer", "4"), RoleRef("fluxer", "3"))
+    got = await chat.followers([own, far, other])
+    assert got == {None: ["1001", "1002"], 7: ["1003"], 12: []}
+    assert chat.calls[-1] == Call("followers", None, (own, far, other))
+
+
+async def test_followers_raises_the_configured_reason_when_the_own_list_is_unavailable():
+    chat = FakeChatAdapter()
+    chat.followers_unavailable = "MembersUnavailable"
+    own = FollowRoute(None, PlaceRef("fluxer", "9"), RoleRef("fluxer", "8"))
+    with pytest.raises(FollowersUnavailable) as raised:
+        await chat.followers([own])
+    assert raised.value.reason == "MembersUnavailable"
+
+
+async def test_an_undeliverable_dm_is_recorded_and_a_backed_off_dm_is_skipped_unsent():
+    clock = [1000.0]
+    backoff = DmBackoff(600, clock=lambda: clock[0])
+    chat = FakeChatAdapter(backoff=backoff)
+    chat.undeliverable = {"1001"}
+    notice = Notice("poll_ballot", poll_id=3)
+    assert await chat.notify(ActorRef("fake", "1001"), notice) is Delivery.UNDELIVERABLE
+    assert backoff.blocked("1001")
+    assert await chat.notify(ActorRef("fake", "1001"), notice) is Delivery.UNDELIVERABLE
+    assert chat.notices == [(ActorRef("fake", "1001"), notice)]   # the second attempt was skipped, not sent
+    assert chat.skipped == [(ActorRef("fake", "1001"), notice)]
+
+
+async def test_closed_and_reminder_text_are_recorded_for_the_poll_port():
+    chat = FakeChatAdapter()
+    closed = Closed(poll_id=3, card_id=1, outcome="winner")
+    await chat.closed(closed)
+    assert chat.closed_events == [closed]
+    assert await chat.reminder_text(3, "1001") == "reminder for poll 3"
 
 
 async def test_before_tick_and_after_publish_record_their_ids():
