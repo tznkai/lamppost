@@ -52,7 +52,7 @@ Paths are relative to this directory.
 - `src/lamppost_fluxer/admin.py:70` `if not authorize(event, config):` — every admin subcommand passes through this check in `handle`.
 - `src/lamppost_fluxer/admin.py:71` `log_event(log, "admin_denied"` — a refusal is logged with the user and channel ids only.
 - `src/lamppost_fluxer/bot.py:65` `if msg.author_id == self.user_id:` — the bot skips its own messages, so its replies cannot loop. Every other message goes to `DmRouter.route`. Guild messages, bot or non-snowflake authors and admin heads still reach `admin.handle`, where `authorize` refuses a command from a bot or a guild channel.
-- `src/lamppost_fluxer/poll_commands.py:179` `return event.author_id == poll.starter_id or admin.authorize(event, self._config)` — a poll change (sort, shown, extend, close) needs the poll's starter or an admin. A `!poll vote` is a ballot reply and needs neither.
+- `src/lamppost_fluxer/poll_commands.py:145` `return event.author_id == poll.starter_id or admin.authorize(event, self._config)` — a poll change (sort, shown, extend, close) needs the poll's starter or an admin. A `!poll vote` is a ballot reply and needs neither.
 - `src/lamppost/usecases/sessions.py:159` `return actor.id == session.proposer_id or deps.admins.is_admin(actor)` — the core's session permission check. It accepts any configured admin id and skips `admin.authorize`'s DM-only, non-bot and snowflake rules, so it is looser than `authorize`. It relies on the adapter's session commands calling `admin.authorize` first.
 
 ## Role assignment
@@ -95,9 +95,9 @@ Paths are relative to this directory.
 
 - `src/lamppost_fluxer/presses.py:199` `if event.guild_id is None or event.user_id == self._identity.user_id or event.user_is_bot:` — DM reactions, the bot's own reactions and another bot's reactions never reach the press adapter.
 - `src/lamppost_fluxer/presses.py:217` `in POLL_ACTION_EMOJI:` — 📅 and 🔁 on a poll message go to the poll flow before the kill switch and the rate limits, and only an add counts; a removal reaches nothing, because the poll flow removes the presser's reaction.
-- `src/lamppost_fluxer/poll_flow.py:292` `if user_id != poll.starter_id and not admin.is_admin_id(user_id, self._config):` — a 📅 or 🔁 on a poll message acts only for the poll's starter or a listed admin; anyone else's is removed and does nothing.
-- `src/lamppost_fluxer/poll_flow.py:329` `runoff = await self._db.run(lambda c: polls.child_of(c, poll_id))` — 📅 on a poll refuses when a runoff was started from it, checked under the poll's lock, so 📅 and 🔁 on one poll cannot both act.
-- `src/lamppost_fluxer/poll_flow.py:374` `if view.poll.session_id is not None:` — 🔁 refuses when the winner is already scheduled, checked under the same lock as the 📅 path's check above it.
+- `src/lamppost/usecases/polls.py:499` `if actor.id != poll.starter_id and not _is_admin(deps, actor):` — a 📅 or 🔁 on a poll message acts only for the poll's starter or a listed admin; anyone else's is removed and does nothing.
+- `src/lamppost/usecases/polls.py:518` `runoff = await deps.db.run(lambda c: polls.child_of(c, poll_id))` — 📅 on a poll refuses when a runoff was started from it, checked under the poll's lock, so 📅 and 🔁 on one poll cannot both act.
+- `src/lamppost/usecases/polls.py:557` `if view.poll.session_id is not None:` — 🔁 refuses when the winner is already scheduled, checked under the same lock as the 📅 path's check above it.
 - `src/lamppost_fluxer/presses.py:234` `if found is None or not found.switched_on:` — the kill switch, the global one and the card's own, is read before any rate limit, so a switched-off surface absorbs nothing and counts nothing.
 - `src/lamppost/domain/policy.py:92` `if last is not None and now - last < self._user_window:` — the per-user window. A repeated press from one user inside it is absorbed.
 - `src/lamppost/domain/policy.py:100` `if len(times) >= self._card_burst:` — the per-card burst limit. A card's presses past the burst are absorbed.
@@ -241,8 +241,8 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 - `src/lamppost_sources/registry.py:40` `MANAGER_PLUGINS: dict` — the host-manager kinds, each with its factory and the ref it expects. Adding a kind is one line here.
 - `src/lamppost_sources/registry.py:43` `PROBES: dict[str, Probe]` — the probe kinds, each mapped to one fixed instance.
 - `src/lamppost_sources/registry.py:60` `if manager is not None:` — a factory that returns None (the manager is not configured) registers nothing, so the plugin is unreachable.
-- `src/lamppost/ports.py:198` `class HostManager(Protocol):` — the host-manager contract. `validate_ref` raises only `CardFieldError`, and `power_state` never raises.
-- `src/lamppost/ports.py:214` `class Probe(Protocol):` — the probe contract. A probe returns a result or `ProbeFailed` and never raises.
+- `src/lamppost/ports.py:207` `class HostManager(Protocol):` — the host-manager contract. `validate_ref` raises only `CardFieldError`, and `power_state` never raises.
+- `src/lamppost/ports.py:223` `class Probe(Protocol):` — the probe contract. A probe returns a result or `ProbeFailed` and never raises.
 - `src/lamppost_sources/_probe_util.py:35` `async def _guard(` — every probe runs under this guard, which maps each failure to a fixed reason.
 - `src/lamppost_sources/_probe_util.py:48` `never let a library message escape` — the catch-all. A library's error text is never returned.
 - `tests/test_repo_hygiene.py:472` `def boundary_offenders(` — the import scan for the core and the sources, including imports under `if TYPE_CHECKING:`. It reports the path and module only.
@@ -283,7 +283,7 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 ## Card commands
 
 - `src/lamppost_fluxer/admin.py:74` `if head == "card":` — the `!card` branch runs only after `authorize` has passed, so card commands share the DM-only, admin-only check.
-- `src/lamppost/ports.py:143` `super().__init__(f"{field}: {rule}")` — `CardFieldError` carries a field name and a rule key. The submitted value is never in the message.
+- `src/lamppost/ports.py:152` `super().__init__(f"{field}: {rule}")` — `CardFieldError` carries a field name and a rule key. The submitted value is never in the message.
 - `src/lamppost/domain/card_fields.py:41` `def suffix(field: str, value: str) -> str:` — the suffix validator. Suffixes are card text and will come from members later, so they are untrusted: composed to NFC, trimmed of spaces only (a newline is refused, not trimmed), runs of spaces collapsed, then 1 to 20 characters. A refusal names the field and the rule, never the value.
 - `src/lamppost/domain/card_fields.py:57` `def _suffix_char(` — the allowlist: Unicode letters, decimal digits and `SUFFIX_MARKS` (space and - + . '). Everything else is refused, parentheses, backticks, markdown, `@`, `<`, `#`, controls, format characters, bidi controls and emoji included, and so are the Hangul filler letters (`_BLANK_LETTERS`), which render blank.
 - `src/lamppost/store/migrations/0007_card_slots.sql:19` `suffix NOT GLOB` — the schema's second layer for suffixes, on all three slot tables: length 1-20, trimmed, no double space, and no ASCII control or punctuation other than - + . '.
@@ -397,10 +397,10 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 - `src/lamppost_fluxer/mirror_post.py:140` `allowed_mentions=NO_MENTIONS, **_content_field(payload))` — every mirror edit sends empty allowed mentions, so an edit never re-pings anyone.
 - `src/lamppost_fluxer/interactions.py:392` `allowed_mentions=play_now_mentions(role_id))` — a play-now mirror's post mentions only the role its own copy resolved, or nobody.
 - `src/lamppost_fluxer/interactions.py:406` `role = _scope_role_in(scope.scope_for_sub(conn, card, sub), sub.guild_id)` — a mirror takes only the copy's own community role, so no other subscription's role can be mentioned in it.
-- `src/lamppost_fluxer/poll_post.py:84` `if via_sub_id is None:` — a home ballot links the home poll, and a far ballot links only its subscription's mirror, or nothing.
-- `src/lamppost_fluxer/poll_post.py:115` `None if poll.session_id is None else session_jump(conn, poll.session_id, row.sub_id)` — each poll mirror's session link is its own copy's session mirror, or plain text: never the home session (AC3.6).
+- `src/lamppost_fluxer/poll_post.py:89` `if via_sub_id is None:` — a home ballot links the home poll, and a far ballot links only its subscription's mirror, or nothing.
+- `src/lamppost_fluxer/poll_post.py:120` `None if poll.session_id is None else session_jump(conn, poll.session_id, row.sub_id)` — each poll mirror's session link is its own copy's session mirror, or plain text: never the home session (AC3.6).
 - `src/lamppost_fluxer/session_post.py:36` `via = sessions.presence_via(conn, session.id, user_id)` — a session DM links a far user's own mirror, and the home message only for a user with no far origin.
-- `src/lamppost_fluxer/poll_flow.py:606` `if sub_id is None:` — the scheduled DM links the home session only to a home voter; a far voter gets their mirror, or no link.
+- `src/lamppost_fluxer/poll_post.py:543` `if sub_id is not None:` — the scheduled DM links the home session only to a home voter; a far voter gets their mirror, or no link.
 - `src/lamppost_fluxer/render.py:196` `mirror = mirrors.get(conn, "session", session.id, scope.id)` — a both copy's next-session line shows the home session with its mirror's jump in this copy, never the home message.
 - `src/lamppost_fluxer/render.py:693` `if instance_url is not None and poll_jump is not None` — a ballot with no jump gets no link, in both the open and the closed form.
 - `src/lamppost_fluxer/mirrors.py:63` `WHERE EXISTS ` — a mirror row is stored only while its subscription is an active both copy, so a copy that left both cannot keep one.
@@ -413,7 +413,7 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 - `src/lamppost_fluxer/follow_roles.py:114` `_stored(c, RoleTarget(card, sub_id))` — the bell toggle reads only the stored role of the card or of the one subscription, so it never acts on another subscription's role.
 - `src/lamppost_fluxer/mirror_backfill.py:37` `async def backfill_locked(` — the back-fill entry point. It mirrors a card's upcoming home sessions and open home poll into a copy that enters `both`. The poller never calls it.
 - `src/lamppost_fluxer/card_commands.py:907` `backfill_locked(card, sub_id)` — its callers: the mode change to `both` and a channel change on a copy that stays `both`, both under the card lock, after the copy's channel is stored.
-- `src/lamppost_fluxer/poll_jobs.py:123` `None if found is None else found.via_sub_id` — a reminder links the poll message that the recipient's own ballot came from: home, or their far mirror. Without a ballot it takes the home link.
+- `src/lamppost_fluxer/poll_post.py:566` `jump = poll_jump(conn, poll, None if ballot is None else ballot.via_sub_id)` — a reminder links the poll message that the recipient's own ballot came from: home, or their far mirror. Without a ballot it takes the home link.
 - `src/lamppost_fluxer/scope_cleanup.py:118` `await ctx.session_commands.scrub(session)` — unsubscribe scrubs each scoped session message before any row is deleted, so no location stays in Fluxer.
 - `src/lamppost_fluxer/scope_cleanup.py:122` `_delete_scope_rows_tx(c, sub_id))` — the scope's play-now, poll and session rows are deleted only after those scrubs, in one transaction.
 - `src/lamppost_fluxer/card_commands.py:625` `cancel_card_sessions_locked(card_id, actor)` — archive cancels the upcoming sessions of every scope in one call under the card lock, before any poll is closed or other message is touched. The default scope is every scope, so a redirect copy's session is cancelled too.
@@ -426,20 +426,28 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 
 ## Poll channel guard
 
-- `src/lamppost_fluxer/poll_post.py:161` `if channel_id == self._config.games_channel_id:` — `send_poll` checks the games channel before any REST call.
-- `src/lamppost_fluxer/poll_post.py:162` `raise GamesChannelRefused` — the refusal for a poll send.
-- `src/lamppost_fluxer/poll_post.py:169` `if channel_id == self._config.games_channel_id:` — `delete_unstored` refuses the games channel before any REST call.
-- `src/lamppost_fluxer/poll_post.py:308` `if view.poll.channel_id == self._config.games_channel_id:` — `_refused` makes the same check against a stored poll's channel, for every flush, closed-poll seed, unseed and reaction removal (`remove_reaction`).
-- `src/lamppost_fluxer/poll_post.py:391` `if self._refused(view):` — `_edit_marked` (run by `_flush_locked`) refuses a stored games channel before any edit.
-- `src/lamppost_fluxer/poll_post.py:189` `sent = await notify.dm_user(self._rest, user_id, content, backoff=self._backoff)` — a ballot DM goes through the DM helper, which sends empty mentions and honours the DM backoff.
-- `src/lamppost_fluxer/poll_post.py:455` `allowed_mentions={"parse": []})` — the ballot edit carries empty `allowed_mentions`.
+- `src/lamppost_fluxer/poll_post.py:193` `if channel_id == self._config.games_channel_id:` — `send_poll` checks the games channel before any REST call.
+- `src/lamppost_fluxer/poll_post.py:194` `raise GamesChannelRefused` — the refusal for a poll send.
+- `src/lamppost_fluxer/poll_post.py:193` `if channel_id == self._config.games_channel_id:` — `delete_unstored` refuses the games channel before any REST call.
+- `src/lamppost_fluxer/poll_post.py:576` `if view.poll.channel_id == self._config.games_channel_id:` — `_refused` makes the same check against a stored poll's channel, for every flush, closed-poll seed, unseed and reaction removal (`remove_reaction`).
+- `src/lamppost_fluxer/poll_post.py:659` `if self._refused(view):` — `_edit_marked` (run by `_flush_locked`) refuses a stored games channel before any edit.
+- `src/lamppost_fluxer/poll_post.py:221` `sent = await notify.dm_user(self._rest, user_id, content, backoff=self._backoff)` — a ballot DM goes through the DM helper, which sends empty mentions and honours the DM backoff.
+- `src/lamppost_fluxer/poll_post.py:723` `allowed_mentions={"parse": []})` — the ballot edit carries empty `allowed_mentions`.
 
 ## Poll store then show
 
-- `src/lamppost_fluxer/poll_flow.py:262` `await self._db.run(partial(bindings.set_poll_message, poll_id=poll_id, message_id=message_id))` — the bind comes after the post. A bind that fails deletes the posted message (`delete_unstored`) and the stored row (`_undo`), so neither is left behind.
-- `src/lamppost_fluxer/poll_flow.py:71` `if poll is None or poll.state != "open" or not bindings.is_bound_poll(conn, poll_id):` — a vote on a stored poll that has no message is refused as closed, so a stored poll is not voted on before it is shown.
-- `src/lamppost_fluxer/poll_flow.py:600` `return poll if poll is not None and bindings.is_bound_poll(conn, poll.id) else None` — a press that finds a stored poll still waiting for its message does not refuse with "already open": it waits for the card lock and then sees the bound poll.
-- `src/lamppost_fluxer/poll_jobs.py:66` `due = await self._db.run(lambda c: [poll for poll in polls.due(c, now) if bindings.is_bound_poll(c, poll.id)])` — the close job closes only shown polls.
+- `src/lamppost_fluxer/poll_post.py:358` `await self._db.run(partial(bindings.set_poll_message, poll_id=poll.id, message_id=message_id))` — the bind comes after the post. A bind that fails deletes the posted message (`delete_unstored`) and the stored row (`_undo`), so neither is left behind.
+- `src/lamppost/usecases/polls.py:438` `if poll is None or poll.state != "open" or not deps.is_shown(conn, poll_id):` — a vote on a stored poll that has no message is refused as closed, so a stored poll is not voted on before it is shown.
+- `src/lamppost/usecases/polls.py:384` `return poll if poll is not None and deps.is_shown(conn, poll.id) else None` — a press that finds a stored poll still waiting for its message does not refuse with "already open": it waits for the card lock and then sees the bound poll.
+- `src/lamppost/jobs/poll_jobs.py:50` `due = await deps.db.run(lambda c: [poll for poll in polls.due(c, now) if deps.is_shown(c, poll.id)])` — the close job closes only shown polls.
+- `src/lamppost/usecases/polls.py:317` `async with deps.locks.get(card.id):` — start_poll's store-then-show runs under the card lock: the fresh read, the one-open check, the store and the show are one block, and the ballots come after it.
+- `src/lamppost/usecases/polls.py:502` `async with deps.poll_locks.get(poll_id):` — 📅 and 🔁 run under the poll's own lock, after the starter-or-admin check, so the two cannot both act on one poll.
+- `src/lamppost/usecases/polls.py:465` `if not polls.replace_picks_if_open(conn, poll_id, user_id, ids, ranked=poll.is_runoff):` — A vote is written compare-and-set on the poll being open, in the same transaction as its parsing, so a vote that loses to a close is refused as closed.
+- `src/lamppost/usecases/polls.py:617` `if not polls.close_if_open(conn, poll_id, now=now, outcome=outcome, winner_option_id=winner):` — A close is compare-and-set on the poll being open, so a second close, or a close that loses to a vote, changes nothing.
+- `src/lamppost/usecases/polls.py:699` `if not polls.extend_if_open(conn, poll_id, closes_at=new):` — `!poll extend` is compare-and-set on the poll being open, after the cap checks in the same transaction.
+- `src/lamppost/usecases/polls.py:536` `linked = await deps.db.run(lambda c: polls.set_session_if_unset(c, poll_id, scheduled.session_id))` — 📅 links one session only: the compare-and-set on the poll having no session.
+- `src/lamppost/jobs/poll_jobs.py:72` `polls.reminder_due(c, now)` — The reminder step lists only shown polls: a stored poll with no message gets no reminder.
+- `src/lamppost/jobs/poll_jobs.py:88` `partial(polls.mark_reminded_if, poll_id=poll.id, user_id=user_id)` — A reminder is marked before its notice is sent, and only after its text can be built; a recipient in backoff is skipped unmarked.
 - `src/lamppost_fluxer/__main__.py:177` `await clear_unbound_polls(db)` — before the gateway connects, open polls with no message are removed, so no ballot, reminder or close reaches a stored poll that was never shown.
 - `src/lamppost/store/migrations/0014_drop_poll_message_ids.sql:4` `-- needs-extra-sets` — core 14 copies no data itself; it refuses a file with data unless the fluxer set (migration 0003) runs first.
 - `src/lamppost_fluxer/migrations/0003_poll_bindings.sql:3` `-- after-core: 13` — the fluxer copy runs after core 13 and before core 14 drops the poll and ballot message columns.

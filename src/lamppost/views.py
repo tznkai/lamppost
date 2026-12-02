@@ -20,6 +20,21 @@ if TYPE_CHECKING:
     from lamppost.domain.rsvp import Counts
     from lamppost.domain.sessions import Session
 
+from lamppost.domain.polls import Poll, PollOption, Vote
+
+
+@dataclass(frozen=True)
+class PollView:
+    """What a poll message and its ballots show, read from the core store. It holds no message id and no jump link: an
+    adapter that renders it looks those up from its own bindings. `recipients` counts the ballots and `answered` the
+    ones answered."""
+    poll: Poll
+    card_title: str
+    options: tuple[PollOption, ...]      # position order
+    votes: tuple[Vote, ...]
+    recipients: int
+    answered: int
+
 
 @dataclass(frozen=True)
 class NextSession:
@@ -67,4 +82,4 @@ class SessionView:
     provisional: bool = False
 
 
-View: TypeAlias = ServerCard | Board | SessionView
+View: TypeAlias = ServerCard | Board | SessionView | PollView

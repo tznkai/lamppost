@@ -13,13 +13,15 @@ import asyncio
 import json
 import logging
 import sqlite3
-from collections.abc import Awaitable, Callable, Iterable
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from fluxer_client.ids import is_snowflake
 from fluxer_client.rest import FluxerHTTPError, FluxerREST
-from lamppost.domain import poll_count, polls
-from lamppost_fluxer import bindings, mirrors, notify, render, poll_view
+from functools import partial
+from lamppost.domain import cards, poll_count, polls
+from lamppost_fluxer import bindings, mirrors, notify, poll_members, render, poll_view, text
 from lamppost.domain import subscriptions
 from lamppost_fluxer.config import Config
 from lamppost.store.db import Database
@@ -27,9 +29,12 @@ from lamppost.domain.dm_backoff import DmBackoff
 from lamppost_fluxer.games import BotIdentity
 from lamppost.domain.games_guard import GamesChannelRefused
 from lamppost.logs import log_event
+from lamppost.ports import ActorRef, Delivery, FollowersUnavailable, Notice, ShowOutcome, SurfaceRef
+from lamppost.usecases import polls as uc
 from lamppost_fluxer.mirror_post import MirrorPost
 from lamppost_fluxer.pacer import ChannelPacer
 from lamppost.domain.polls import Ballot, PollView
+from lamppost.views import PollView as CorePollView
 from lamppost_fluxer.presses import SESSION_EMOJI
 
 log = logging.getLogger(__name__)
@@ -129,7 +134,33 @@ def _rounds(view: PollView) -> poll_count.Rounds | None:
     return poll_count.instant_runoff(usable, list(ballots.values()))
 
 
+# The notices whose text is fixed (the reason alone says what to tell).
+_FIXED_NOTICE_TEXT: dict[str, str] = {
+    "poll_scope_gone": text.POLL_SCOPE_GONE,
+    "poll_no_channel": text.POLL_NO_CHANNEL,
+    "poll_try_later": text.POLL_TRY_LATER,
+    "poll_post_failed": text.POLL_POST_FAILED,
+    "poll_too_late": text.POLL_TOO_LATE,
+    "poll_runoff_needs_two": text.POLL_RUNOFF_NEEDS_TWO,
+}
+
+
+def _notes_text(counts: Mapping[str, int]) -> str:
+    """The notes a presser gets after a start: how many holders were left out by the cap, and that no follow role exists."""
+    notes: list[str] = []
+    if counts.get("left_out"):
+        notes.append(text.POLL_LEFT_OUT.format(n=counts["left_out"]))
+    if counts.get("no_role"):
+        notes.append(text.POLL_NO_ROLE)
+    return "\n".join(notes)
+
+
 class PollPost:
+    """The Fluxer side of the poll use cases (`lamppost.usecases.polls.PollChat`): it shows, edits and notifies the poll
+    surfaces, reads the follow-role holders, and makes every REST call on a poll message or ballot."""
+
+    name = "fluxer"
+
     def __init__(self, *, db: Database, rest: FluxerREST, config: Config, pacer: ChannelPacer,
                  identity: BotIdentity, backoff: DmBackoff | None = None, edit_delay: float = 5.0,
                  sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
@@ -151,6 +182,7 @@ class PollPost:
         self._locks: dict[int, asyncio.Lock] = {}
         self._users: dict[int, int] = {}                     # flushes holding or waiting for a poll's lock
         self._last: dict[int, dict[tuple[str, str], str]] = {}   # per poll: the text last sent for each message
+        self._mirror_due: dict[int, list[int]] = {}   # per card: the new home polls whose mirrors are not posted yet
 
     def set_on_gone(self, hook: Callable[[int], Awaitable[None]]) -> None:
         """Called with the poll id when the poll message answers 404 to an edit. Runs after the poll's lock is released."""
@@ -300,6 +332,242 @@ class PollPost:
             if still:
                 await asyncio.gather(*still, return_exceptions=True)
         self._dirty.clear()
+
+    # The chat port (`lamppost.usecases.polls.PollChat`) --------------------------------------------------
+
+    async def show(self, surface: SurfaceRef, view: CorePollView) -> ShowOutcome:
+        """Posts a new poll's message and binds it to the stored poll. A failed post, or a reply with no valid message id,
+        posts nothing that stays; a failed bind deletes the posted message. The core removes the row on a failure. A
+        home poll's mirrors are posted later, by `after_publish`, once the card's lock is released."""
+        if surface.kind != "poll":
+            return ShowOutcome.FAILED
+        poll = view.poll
+        shown = polls.PollView(poll=poll, card_title=view.card_title, options=view.options, votes=view.votes,
+                               recipients=view.recipients, answered=view.answered, reached=0, session_link=None)
+        payload = render.render_poll_message(shown, instance_url=self._config.instance_url, provisional=True)
+        try:
+            sent = await self.send_poll(poll.channel_id, payload)
+        except Exception as exc:  # noqa: BLE001 - a failed post is told to the presser by the core; logged by type
+            log_event(log, "poll_post_failed", level=logging.WARNING, card_id=poll.card_id, reason=type(exc).__name__)
+            return ShowOutcome.FAILED
+        message_id = sent.get("id") if isinstance(sent, dict) else None
+        if not is_snowflake(message_id):
+            log_event(log, "poll_post_failed", level=logging.WARNING, card_id=poll.card_id, reason="bad_message_id")
+            return ShowOutcome.FAILED
+        try:
+            await self._db.run(partial(bindings.set_poll_message, poll_id=poll.id, message_id=message_id))
+        except Exception as exc:  # noqa: BLE001 - with no binding the message would never be found: it is deleted
+            await self.delete_unstored(poll.channel_id, message_id)
+            log_event(log, "poll_store_failed", level=logging.WARNING, card_id=poll.card_id, reason=type(exc).__name__)
+            return ShowOutcome.FAILED
+        if surface.scope_sub_id is None:
+            self._mirror_due.setdefault(poll.card_id, []).append(poll.id)
+        return ShowOutcome.OK
+
+    async def update(self, surface: SurfaceRef, view: CorePollView) -> ShowOutcome:
+        """A change to a shown poll: its message and ballots are marked dirty, and the debounced flush edits them."""
+        if surface.kind != "poll":
+            return ShowOutcome.FAILED
+        self.changed(surface.object_id)
+        return ShowOutcome.OK
+
+    async def closed(self, closed: uc.Closed) -> None:
+        """A committed close: the poll and its ballots are flushed at once, so the poll shows as closed without waiting for
+        the debounce, and the winner's 📅 and 🔁 are seeded."""
+        self.changed(closed.poll_id)
+        await self.flush(closed.poll_id)
+        if closed.outcome == "winner":
+            await self.seed_closed(closed.poll_id)
+
+    async def after_publish(self, card_id: int) -> None:
+        """Posts the mirrors of the card's new home polls, once the card lock is released and before their ballots. A
+        failure is logged and never fails the poll."""
+        pending = self._mirror_due.pop(card_id, [])
+        if self._mirror_post is None or not pending:
+            return
+        card = await self._db.run(lambda c: cards.get_by_id(c, card_id))
+        if card is None:
+            return
+        for poll_id in pending:
+            try:
+                targets = await self._db.run(lambda c: self._mirror_post.targets(c, card))
+                view = await self._db.run(partial(poll_view.view, poll_id=poll_id))
+                if view is None:
+                    continue
+                payload = mirror_payload(view, instance_url=self._config.instance_url, session_jump=None)
+                for sub, channel_id in targets:
+                    await self._mirror_post.sync(sub=sub, channel_id=channel_id, kind="poll", object_id=poll_id,
+                                                 payload=payload)
+            except Exception as exc:  # noqa: BLE001 - the home poll is already open; a mirror that fails is logged by type
+                log_event(log, "poll_mirror_failed", level=logging.WARNING, poll_id=poll_id,
+                          reason=type(exc).__name__)
+
+    async def reminder_text(self, poll_id: int, user_id: str) -> str | None:
+        """The reminder's text for one recipient, built from the store; None when the poll or its card is gone."""
+        def read(conn: Any) -> str | None:
+            poll = polls.get(conn, poll_id)
+            return None if poll is None else self._reminder_text(conn, poll, user_id)
+
+        return await self._db.run(read)
+
+    async def notify(self, actor: ActorRef, notice: Notice) -> Delivery:
+        """A ballot, or one DM with the wording for the notice's reason. Every DM goes through `notify.dm_user` with the
+        backoff. A notice whose text cannot be built is logged and not sent."""
+        if notice.reason == "poll_ballot":
+            if notice.poll_id is None:
+                return Delivery.UNDELIVERABLE
+            return Delivery.DELIVERED if await self.send_ballot(notice.poll_id, actor.id) else Delivery.UNDELIVERABLE
+        try:
+            content = await self._db.run(partial(self._content, notice=notice, user_id=actor.id))
+        except Exception as exc:  # noqa: BLE001 - one notice's failed text must not stop the others
+            if notice.reason == "poll_reminder":
+                log_event(log, "poll_job_failed", level=logging.WARNING, kind="remind", poll_id=notice.poll_id,
+                          reason=type(exc).__name__)
+            else:
+                log_event(log, "poll_notice_failed", level=logging.WARNING, reason=type(exc).__name__)
+            return Delivery.UNDELIVERABLE
+        if content is None:
+            return Delivery.UNDELIVERABLE
+        sent = await notify.dm_user(self._rest, actor.id, content, backoff=self._backoff)
+        return Delivery.DELIVERED if sent is not None else Delivery.UNDELIVERABLE
+
+    async def followers(self, routes: Sequence[uc.FollowRoute]) -> dict[int | None, list[str] | uc.Unreadable]:
+        """The holders of each route's role, read once per community for all of its roles. The scope's own route (key None)
+        failing raises FollowersUnavailable; a far route that fails is an Unreadable entry, and its reason is logged by the
+        core per subscription."""
+        holders: dict[int | None, list[str] | uc.Unreadable] = {}
+        for route in routes:
+            if route.key is None:   # the scope's own role: one read, which a failure refuses (`role_holders` logs it)
+                try:
+                    holders[None] = await poll_members.role_holders(self._rest, route.place.id, route.role.id)
+                except poll_members.MembersUnavailable as exc:
+                    raise FollowersUnavailable(poll_members.failure_reason(exc)) from exc
+        by_guild: dict[str, list[uc.FollowRoute]] = {}
+        for route in routes:
+            if route.key is not None:
+                by_guild.setdefault(route.place.id, []).append(route)
+        for guild_id, members in by_guild.items():   # far roles: one read per community, for all of its roles
+            role_ids = [route.role.id for route in members]
+            try:
+                found = await poll_members.guild_role_holders(self._rest, guild_id, role_ids)
+            except poll_members.MembersUnavailable as exc:
+                for route in members:
+                    holders[route.key] = uc.Unreadable(poll_members.failure_reason(exc))
+                continue
+            for route in members:
+                holders[route.key] = found[route.role.id]
+        return holders
+
+    def _content(self, conn: Any, *, notice: Notice, user_id: str) -> str | None:
+        """The DM text for one notice, read in the caller's transaction. None when the notice has nothing to say (the
+        poll or its card is gone)."""
+        reason = notice.reason
+        fixed = _FIXED_NOTICE_TEXT.get(reason)
+        if fixed is not None:
+            return fixed
+        if reason == "poll_runoff_too_soon":
+            return text.POLL_RUNOFF_TOO_SOON.format(ts=notice.counts["ts"])
+        if reason == "poll_notes":
+            return _notes_text(notice.counts)
+        if reason.startswith("poll_publish_cap_") or reason == "poll_publish_scope" or reason == "poll_publish_post" \
+                or reason == "poll_publish_no_channel":
+            return self._publish_text(conn, reason, notice.poll_id)
+        if notice.poll_id is None:
+            return None
+        poll = polls.get(conn, notice.poll_id)
+        if poll is None:
+            return None
+        if reason == "poll_already_open":
+            return self._linked(conn, poll, text.POLL_ALREADY_OPEN, text.POLL_ALREADY_OPEN_NO_LINK)
+        if reason == "poll_runoff_started":
+            return self._linked(conn, poll, text.POLL_RUNOFF_STARTED, text.POLL_RUNOFF_STARTED_NO_LINK)
+        if reason == "poll_runoff_exists":
+            return self._linked(conn, poll, text.POLL_RUNOFF_EXISTS, text.POLL_RUNOFF_EXISTS_NO_LINK)
+        if reason == "poll_schedule_runoff_exists":
+            return self._linked(conn, poll, text.POLL_SCHEDULE_RUNOFF_EXISTS, text.POLL_SCHEDULE_RUNOFF_EXISTS_NO_LINK)
+        if reason == "poll_runoff_scheduled":
+            return self._session_linked(conn, poll.session_id, text.POLL_RUNOFF_SCHEDULED,
+                                        text.POLL_RUNOFF_SCHEDULED_NO_LINK)
+        if reason == "poll_starter_at_cap":
+            card = cards.get_by_id(conn, poll.card_id)
+            return None if card is None else text.POLL_STARTER_AT_CAP.format(card=render.escape(card.title))
+        if reason == "poll_scheduled":
+            card = cards.get_by_id(conn, poll.card_id)
+            if card is None:
+                return None
+            ballot = polls.ballot(conn, poll.id, user_id)
+            link = self._scheduled_link(conn, notice.session_id, None if ballot is None else ballot.via_sub_id)
+            return self._scheduled_text(card.title, link)
+        if reason == "poll_reminder":
+            return self._reminder_text(conn, poll, user_id)
+        return None
+
+    def _publish_text(self, conn: Any, reason: str, poll_id: int | None) -> str | None:
+        """The wording for a 📅 session the publish refused, by its reason key (the texts the session flow uses)."""
+        if reason == "poll_publish_post":
+            return text.SESSION_POST_FAILED
+        if reason == "poll_publish_scope":
+            return text.SESSION_SCOPE_GONE
+        if reason == "poll_publish_no_channel":
+            return text.SESSION_NO_CHANNEL
+        kind = reason.removeprefix("poll_publish_cap_")
+        poll = None if poll_id is None else polls.get(conn, poll_id)
+        card = None if poll is None else cards.get_by_id(conn, poll.card_id)
+        return None if card is None else text.SESSION_CAP[kind].format(card=render.escape(card.title))
+
+    def _linked(self, conn: Any, poll: polls.Poll, with_link: str, without_link: str) -> str:
+        """A text that names a poll by its message link, or the no-link text when the instance URL is not set or the poll
+        has no message yet."""
+        message_id = bindings.poll_message(conn, poll.id)
+        if not self._config.instance_url or message_id is None:
+            return without_link
+        link = render.jump_link(text.POLL_LINK_LABEL, self._config.instance_url, poll.guild_id, poll.channel_id,
+                                message_id)
+        return with_link.format(link=link)
+
+    def _session_linked(self, conn: Any, session_id: int | None, with_link: str, without_link: str) -> str:
+        """A text that names a scheduled session by its message link, or the no-link text when there is none to name."""
+        row = None if session_id is None else conn.execute(
+            "SELECT guild_id, channel_id FROM sessions WHERE id = ?", (session_id,)).fetchone()
+        message_id = None if row is None else bindings.session_message(conn, session_id)
+        if not self._config.instance_url or row is None or message_id is None:
+            return without_link
+        link = render.jump_link(text.SESSION_LINK_LABEL, self._config.instance_url, row[0], row[1], message_id)
+        return with_link.format(link=link)
+
+    def _scheduled_link(self, conn: Any, session_id: int | None, sub_id: int | None) -> tuple[str, str, str] | None:
+        """The session link a voter reached through `sub_id` gets: the home session for a home voter (None), else the
+        session's mirror in that subscription, or None when there is no mirror. A far voter never gets the home link."""
+        if session_id is None:
+            return None
+        if sub_id is not None:
+            return session_jump(conn, session_id, sub_id)
+        row = conn.execute("SELECT guild_id, channel_id FROM sessions WHERE id = ?", (session_id,)).fetchone()
+        message_id = bindings.session_message(conn, session_id)
+        if row is None or message_id is None:
+            return None
+        return row[0], row[1], message_id
+
+    def _scheduled_text(self, card_title: str, link: tuple[str, str, str] | None) -> str:
+        """The scheduled DM to one voter or the starter: the link to the session that voter sees (the home session, or
+        their mirror), or the no-link text when there is no link to give."""
+        card = render.escape(card_title)
+        if not self._config.instance_url or link is None:
+            return text.POLL_SCHEDULED_DM_NO_LINK.format(card=card)
+        jump = render.jump_link(text.SESSION_LINK_LABEL, self._config.instance_url, *link)
+        return text.POLL_SCHEDULED_DM.format(card=card, link=jump)
+
+    def _reminder_text(self, conn: Any, poll: polls.Poll, user_id: str) -> str | None:
+        """The halfway reminder for one recipient, with the link that recipient's ballot gives."""
+        card = cards.get_by_id(conn, poll.card_id)
+        if card is None:
+            return None
+        ballot = polls.ballot(conn, poll.id, user_id)
+        jump = poll_jump(conn, poll, None if ballot is None else ballot.via_sub_id)
+        instance_url = self._config.instance_url
+        link = (render.jump_link(text.POLL_LINK_LABEL, instance_url, *jump)
+                if instance_url is not None and jump is not None else text.POLL_LINK_LABEL)
+        return text.POLL_REMINDER_DM.format(card=render.escape(card.title), link=link, n=poll.id, ts=poll.closes_at)
 
     # Internals ---------------------------------------------------------------------------------------
 

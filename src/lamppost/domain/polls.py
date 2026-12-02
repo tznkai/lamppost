@@ -200,6 +200,13 @@ def ballots(conn: sqlite3.Connection, poll_id: int) -> list[Ballot]:
     return _ballots(conn, "WHERE poll_id = ? ORDER BY user_id", (poll_id,))
 
 
+def ballot_counts(conn: sqlite3.Connection, poll_id: int) -> tuple[int, int]:
+    """(ballots, answered ballots) of a poll."""
+    total, answered = conn.execute("SELECT COUNT(*), COALESCE(SUM(answered), 0) FROM poll_ballots WHERE poll_id = ?",
+                                   (poll_id,)).fetchone()
+    return total, answered
+
+
 def ballot(conn: sqlite3.Connection, poll_id: int, user_id: str) -> Ballot | None:
     rows = _ballots(conn, "WHERE poll_id = ? AND user_id = ?", (poll_id, user_id))
     return rows[0] if rows else None

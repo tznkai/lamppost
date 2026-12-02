@@ -18,7 +18,7 @@ from typing import Any
 
 from fluxer_client.events import MessageCreate
 from fluxer_client.rest import FluxerREST
-from lamppost.domain import poll_count, polls
+from lamppost.domain import polls
 from lamppost_fluxer import admin, bindings, render, text
 from lamppost.domain import cards
 from lamppost_fluxer.card_commands import chunks
@@ -26,8 +26,10 @@ from lamppost.domain.locks import CardLocks
 from lamppost_fluxer.config import Config
 from lamppost.store.db import Database
 from lamppost.logs import log_event
+from lamppost.usecases import polls as uc
 from lamppost_fluxer.poll_close import PollCloser
-from lamppost_fluxer.poll_flow import RUNOFF_CLOSE_MARGIN, PollFlow
+from lamppost_fluxer.poll_deps import make_deps
+from lamppost_fluxer.poll_flow import PollFlow
 from lamppost_fluxer.poll_post import PollPost
 
 log = logging.getLogger(__name__)
@@ -43,40 +45,6 @@ _CHANGES = frozenset({"sort", "shown", "extend", "close"})
 
 # A reply and the outcome that is logged with it: "done", or a refusal key that names no user input.
 _Reply = tuple[str, str]
-
-
-def _sort_tx(conn: Any, poll_id: int, now: int) -> bool:
-    """Ranks the options by approval, then soonest, and re-letters them, in one transaction with the read. False when
-    the poll is not open."""
-    poll = polls.get(conn, poll_id)
-    if poll is None or poll.state != "open":
-        return False
-    options = polls.options(conn, poll_id)
-    votes = polls.votes(conn, poll_id)
-    order = [option_id for option_id, _count in
-             poll_count.approval(options, [(v.user_id, v.option_id) for v in votes])]
-    return polls.sort_if_open(conn, poll_id, order, now=now)
-
-
-def _extend_tx(conn: Any, poll_id: int, seconds: int, cap: int) -> tuple[str, int | None]:
-    """Moves closes_at by `seconds`, read in this transaction. The cap is measured from creation. A runoff has a second
-    cap: it cannot close after the time that leaves its earliest option its lead and margin, as the runoff's own close
-    does. Returns the outcome ("done", "cap", "runoff_cap" or "closed") and the new closes_at when it is done, or the
-    latest allowed close for "runoff_cap"."""
-    poll = polls.get(conn, poll_id)
-    if poll is None or poll.state != "open":
-        return "closed", None
-    new = poll.closes_at + seconds
-    if new - poll.created_at > cap:
-        return "cap", None
-    if poll.is_runoff:
-        earliest = min(option.starts_at for option in polls.options(conn, poll_id))
-        limit = earliest - poll_count.LEAD_SECONDS - RUNOFF_CLOSE_MARGIN
-        if new > limit:
-            return "runoff_cap", limit
-    if not polls.extend_if_open(conn, poll_id, closes_at=new):
-        return "closed", None
-    return "done", new
 
 
 def _shown_poll(conn: Any, poll_id: int | None) -> polls.Poll | None:
@@ -119,9 +87,7 @@ class PollCommands:
         self._handlers: dict[str, Callable[[polls.Poll, str], Awaitable[_Reply]]] = {
             "sort": self._sort, "shown": self._shown, "extend": self._extend, "close": self._close,
         }
-
-    def _now(self) -> int:
-        return int(self._clock())
+        self._deps = make_deps(db=db, locks=locks, chat=poll_post, clock=clock, config=config, kick=kick)
 
     async def _say(self, event: MessageCreate, content: str) -> None:
         await self._rest.send_message(event.channel_id, content=content, allowed_mentions={"parse": []})
@@ -218,9 +184,7 @@ class PollCommands:
     # open) returns the not-open reply, so a change that lost a race is told as a refusal.
 
     async def _sort(self, poll: polls.Poll, _value: str) -> _Reply:
-        now = self._now()
-        async with self._locks.get(poll.card_id):
-            done = await self._db.run(lambda conn: _sort_tx(conn, poll.id, now))
+        done = await uc.sort_poll(self._deps, poll_id=poll.id)
         if not done:
             return text.POLL_NOT_OPEN, "not_open"
         self._poll_post.changed(poll.id)
@@ -232,8 +196,7 @@ class PollCommands:
         if not _SHOWN.fullmatch(value) or not SHOWN_MIN <= int(value) <= SHOWN_MAX:
             return text.POLL_SHOWN_RANGE, "range"
         size = int(value)
-        async with self._locks.get(poll.card_id):
-            done = await self._db.run(lambda conn: polls.set_pending_ballot_size_if_open(conn, poll.id, size))
+        done = await uc.set_pending_ballot_size(self._deps, poll_id=poll.id, size=size)
         if not done:
             return text.POLL_NOT_OPEN, "not_open"
         return text.POLL_SHOWN_PENDING.format(n=size), "done"
@@ -246,9 +209,7 @@ class PollCommands:
             seconds = int(match.group(1)) * _UNIT_SECONDS[match.group(2).lower()]
         else:
             seconds = self._config.poll_length_seconds
-        cap = self._config.poll_max_length_seconds
-        async with self._locks.get(poll.card_id):
-            outcome, new = await self._db.run(lambda conn: _extend_tx(conn, poll.id, seconds, cap))
+        outcome, new = await uc.extend_poll(self._deps, poll_id=poll.id, seconds=seconds)
         if outcome == "closed":
             return text.POLL_NOT_OPEN, "not_open"
         if outcome == "cap" or new is None:

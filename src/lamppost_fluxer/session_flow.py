@@ -326,14 +326,14 @@ class SessionFlow:
         edit, the mirrors, the proposer's DM (only when `notify_proposer`) and the poller kick run after the lock."""
         card = await self._read_card(card_id)
         if card is None or card.state != "live":
-            return Published(reply=text.SESSION_POST_FAILED)
+            return Published(reply=text.SESSION_POST_FAILED, reason="post")
         resolved = await self._db.run(lambda c: scope.scope_of(c, card, scope_sub_id))
         if resolved is None:
-            return Published(reply=text.SESSION_SCOPE_GONE)
+            return Published(reply=text.SESSION_SCOPE_GONE, reason="scope")
         target, _ = await scope.checked_target(self._rest, self._config, card, resolved,
                                                failed_event="session_target_failed")
         if target is None:
-            return Published(reply=text.SESSION_NO_CHANNEL)
+            return Published(reply=text.SESSION_NO_CHANNEL, reason="no_channel")
         channel_id, guild_id = target
         result = await propose_session(self._deps, actor=ActorRef(NAME, proposer_id), card_id=card_id,
                                        scope_sub_id=scope_sub_id, slot=slot, channel_id=channel_id,
@@ -346,7 +346,7 @@ class SessionFlow:
         session_id = result.object_id
         message_id = await self._db.run(lambda c: bindings.session_message(c, session_id))
         if session_id is None or message_id is None:
-            return Published(reply=text.SESSION_POST_FAILED)
+            return Published(reply=text.SESSION_POST_FAILED, reason="post")
         # After the lock: the three RSVP seeds, the footer edit, the mirrors, the proposer's jump link, and a poller kick.
         try:
             await self._session_post.seed_session(channel_id, message_id)
@@ -403,6 +403,7 @@ class Published:
     message_id: str | None = None
     reply: str | None = None
     cap: str | None = None         # the SESSION_CAP kind ("proposer" or "card") when the reply is a cap
+    reason: str | None = None      # why it was refused: "post", "scope", "no_channel" or "cap_<kind>"
 
 
 def published_for_refusal(refused: Refused, title: str) -> Published:
@@ -410,7 +411,8 @@ def published_for_refusal(refused: Refused, title: str) -> Published:
     refusal is the generic post failure, except a scope that is gone."""
     if refused.reason.startswith("cap_"):
         kind = refused.reason[len("cap_"):]
-        return Published(reply=text.SESSION_CAP[kind].format(card=render.escape(title)), cap=kind)
+        return Published(reply=text.SESSION_CAP[kind].format(card=render.escape(title)), cap=kind,
+                         reason=refused.reason)
     if refused.reason == "scope_gone":
-        return Published(reply=text.SESSION_SCOPE_GONE)
-    return Published(reply=text.SESSION_POST_FAILED)
+        return Published(reply=text.SESSION_SCOPE_GONE, reason="scope")
+    return Published(reply=text.SESSION_POST_FAILED, reason="post")

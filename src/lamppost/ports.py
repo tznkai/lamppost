@@ -88,6 +88,15 @@ class Refused:
 Outcome: TypeAlias = Done | Refused
 
 
+class FollowersUnavailable(Exception):
+    """The chat could not read the members who hold a follow role, so no recipients are known. It carries a reason key,
+    never a message from the chat library."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
 class ChatAdapter(Protocol):
     """The chat side of the core. Views in, outcomes and notices out; no wording and no message ids."""
 

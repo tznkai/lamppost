@@ -20,6 +20,7 @@ from tests import fluxer_seed
 from fluxer_client.rest import FluxerREST
 from tests.dbutil import open_test_db
 from lamppost.domain import polls
+from lamppost.usecases import polls as uc
 from lamppost_fluxer import render, text
 from lamppost.domain import cards
 from lamppost.domain.locks import CardLocks
@@ -368,21 +369,21 @@ async def test_a_recipient_in_backoff_is_skipped_unmarked_and_reminded_once_the_
 
 async def test_a_reminder_whose_text_cannot_be_built_is_not_marked_and_other_polls_still_remind(
         world: World, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
-    caplog.set_level(logging.WARNING, logger="lamppost_fluxer.poll_jobs")
+    caplog.set_level(logging.WARNING, logger="lamppost.jobs.poll_jobs")
     second_card = await world.db.run(_second_card)
     first = await store(world, starts=[ONE])
     second = await store(world, starts=[ONE], card_id=second_card, message=SECOND_MSG)
     world.state.messages[(CHANNEL, SECOND_MSG)] = {"embeds": []}
     await send_ballots(world, first)
     await send_ballots(world, second)
-    real_content = world.jobs._reminder_content
+    real_text = world.post.reminder_text
 
-    def content_for(view: polls.PollView, jump: tuple[str, str, str] | None) -> str:
-        if view.poll.id == first:
+    async def text_for(poll_id: int, user_id: str) -> str | None:
+        if poll_id == first:
             raise RuntimeError("text failed")
-        return real_content(view, jump)
+        return await real_text(poll_id, user_id)
 
-    monkeypatch.setattr(world.jobs, "_reminder_content", content_for)
+    monkeypatch.setattr(world.post, "reminder_text", text_for)
     world.clock.now = HALFWAY
     await world.jobs.run()
 
@@ -405,7 +406,7 @@ async def test_with_reminders_off_no_reminder_is_sent(world: World) -> None:
 
 async def test_the_reminder_log_names_the_poll_and_count_and_never_a_user(
         world: World, caplog: pytest.LogCaptureFixture) -> None:
-    caplog.set_level(logging.INFO, logger="lamppost_fluxer.poll_jobs")
+    caplog.set_level(logging.INFO, logger="lamppost.jobs.poll_jobs")
     poll_id = await store(world, starts=[ONE])
     await send_ballots(world, poll_id)
 
@@ -415,7 +416,7 @@ async def test_the_reminder_log_names_the_poll_and_count_and_never_a_user(
     [logged] = events(caplog, "poll_reminded")
     assert logged == {"poll_id": poll_id, "count": len(VOTERS)}
     for record in caplog.records:
-        if record.name.startswith("lamppost_fluxer.poll_jobs"):
+        if record.name.startswith("lamppost.jobs.poll_jobs"):
             assert not set(getattr(record, FIELDS_ATTR, {}).values()) & set(VOTERS)
 
 
@@ -465,13 +466,13 @@ async def test_due_gives_no_wake_up_for_a_reminder_that_cannot_be_sent_yet(world
 
 async def test_a_failing_reminder_step_does_not_stop_the_close_and_is_logged(
         world: World, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
-    caplog.set_level(logging.WARNING, logger="lamppost_fluxer.poll_jobs")
+    caplog.set_level(logging.WARNING, logger="lamppost.jobs.poll_jobs")
     poll_id = await store(world, starts=[ONE])
 
     async def _remind() -> None:
         raise RuntimeError("reminders failed")
 
-    monkeypatch.setattr(world.jobs, "_remind", _remind)
+    monkeypatch.setattr(world.jobs._jobs, "_remind", _remind)   # the core job's reminder step
     world.clock.now = CLOSES
     await world.jobs.run()
 
@@ -482,19 +483,19 @@ async def test_a_failing_reminder_step_does_not_stop_the_close_and_is_logged(
 
 async def test_one_failing_close_does_not_stop_the_other_due_polls(
         world: World, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
-    caplog.set_level(logging.WARNING, logger="lamppost_fluxer.poll_jobs")
+    caplog.set_level(logging.WARNING, logger="lamppost.jobs.poll_jobs")
     second_card = await world.db.run(_second_card)
     first = await store(world, starts=[ONE])
     second = await store(world, starts=[ONE], card_id=second_card, message=SECOND_MSG)
     world.state.messages[(CHANNEL, SECOND_MSG)] = {"embeds": []}
-    real_close = world.closer.close
+    real_close = uc.close_poll
 
-    async def close_first_fails(poll_id: int, **kwargs: Any) -> Any:
+    async def close_first_fails(deps: Any, *, poll_id: int, **kwargs: Any) -> Any:
         if poll_id == first:
             raise RuntimeError("close failed")
-        return await real_close(poll_id, **kwargs)
+        return await real_close(deps, poll_id=poll_id, **kwargs)
 
-    monkeypatch.setattr(world.closer, "close", close_first_fails)
+    monkeypatch.setattr(uc, "close_poll", close_first_fails)   # the core job closes through this function
     world.clock.now = CLOSES
     await world.jobs.run()
 

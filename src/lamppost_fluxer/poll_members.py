@@ -6,11 +6,11 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
 from typing import Any
 
 from fluxer_client.ids import is_snowflake
 from fluxer_client.rest import FluxerREST
+from lamppost.domain.poll_recipients import Recipients, combined, recipients  # noqa: F401 - re-exported
 from lamppost.logs import log_event
 
 PAGE_SIZE = 1000
@@ -20,13 +20,6 @@ log = logging.getLogger(__name__)
 
 class MembersUnavailable(Exception):
     """The member list could not be read. Raised instead of returning a partial list."""
-
-
-@dataclass(frozen=True)
-class Recipients:
-    user_ids: tuple[str, ...]     # starter first, then holders in route order
-    left_out: int                 # holders over the cap
-    via: Mapping[str, int] = field(default_factory=dict)   # user id -> the both subscription reached through, if any
 
 
 def _user_id(member: Mapping[str, Any]) -> str | None:
@@ -91,30 +84,3 @@ async def role_holders(rest: FluxerREST, guild_id: str, role_id: str, *, page_si
         log_event(log, "poll_members_failed", level=logging.WARNING, reason=failure_reason(exc))
         raise
     return found[role_id]
-
-
-def recipients(holders: Sequence[str], *, starter_id: str, cap: int) -> Recipients:
-    others = [uid for uid in sorted(set(holders), key=int) if uid != starter_id]
-    room = max(cap - 1, 0)
-    return Recipients(user_ids=(starter_id, *others[:room]), left_out=max(len(others) - room, 0))
-
-
-def combined(groups: Sequence[tuple[int | None, Sequence[str]]], *, starter_id: str, cap: int) -> Recipients:
-    """The poll's recipients from several groups of holders, in route order: the starter, then each group's holders by
-    ascending id. A user already placed by an earlier group keeps the earlier route, so the home group (sub None) wins
-    over a both subscription. The cap is applied to that order, so home holders are kept first. `via` maps each kept
-    user that came from a subscription group to that subscription's id."""
-    seen = {starter_id}
-    ordered: list[str] = []
-    origin: dict[str, int] = {}
-    for sub_id, holders in groups:
-        for uid in sorted(set(holders), key=int):
-            if uid in seen:
-                continue
-            seen.add(uid)
-            ordered.append(uid)
-            if sub_id is not None:
-                origin[uid] = sub_id
-    kept = ordered[:max(cap - 1, 0)]
-    return Recipients(user_ids=(starter_id, *kept), left_out=len(ordered) - len(kept),
-                      via={uid: origin[uid] for uid in kept if uid in origin})
