@@ -2401,7 +2401,7 @@ def wired_poll_jobs(world: World, poller: Poller) -> PollJobs:
 
 async def store_poll(db: Database, card_id: int, *, closes_at: int) -> int:
     def tx(conn: Any) -> int:
-        poll_id = polls.create(conn, card_id=card_id, guild_id=GUILD, channel_id=POLL_CHANNEL, message_id=POLL_MESSAGE,
+        poll_id = fluxer_seed.create_poll(conn, card_id=card_id, guild_id=GUILD, channel_id=POLL_CHANNEL, message_id=POLL_MESSAGE,
                                starter_id=AUTHOR, kind="approval", parent_poll_id=None, now=0, closes_at=closes_at,
                                ballot_size=6, options=[(closes_at + 7200, "offered")], recipients=[])
         assert poll_id is not None

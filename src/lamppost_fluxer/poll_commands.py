@@ -19,7 +19,7 @@ from typing import Any
 from fluxer_client.events import MessageCreate
 from fluxer_client.rest import FluxerREST
 from lamppost.domain import poll_count, polls
-from lamppost_fluxer import admin, render, text
+from lamppost_fluxer import admin, bindings, render, text
 from lamppost.domain import cards
 from lamppost_fluxer.card_commands import chunks
 from lamppost.domain.locks import CardLocks
@@ -79,16 +79,27 @@ def _extend_tx(conn: Any, poll_id: int, seconds: int, cap: int) -> tuple[str, in
     return "done", new
 
 
-def _listing(conn: Any, *, user_id: str, everyone: bool) -> list[tuple[polls.Poll, str]]:
-    """The polls a user may list, newest first (by poll id, which is assigned in creation order), with each card's
-    title. A member sees the polls they started or were sent (open and closed). An admin also sees every open poll."""
+def _shown_poll(conn: Any, poll_id: int | None) -> polls.Poll | None:
+    """The poll with this id when it is shown. A stored poll that is not bound yet is not found."""
+    if poll_id is None or not bindings.is_bound_poll(conn, poll_id):
+        return None
+    return polls.get(conn, poll_id)
+
+
+def _listing(conn: Any, *, user_id: str, everyone: bool) -> list[tuple[polls.Poll, str, str]]:
+    """The shown polls a user may list, newest first (by poll id, which is assigned in creation order), with each card's
+    title and the poll's message. A member sees the polls they started or were sent (open and closed). An admin also sees
+    every open poll. A stored poll that is not shown yet is left out."""
     found = {poll.id: poll for poll in polls.for_user(conn, user_id)}
     if everyone:
         found.update({poll.id: poll for poll in polls.open_polls(conn)})
-    rows: list[tuple[polls.Poll, str]] = []
+    rows: list[tuple[polls.Poll, str, str]] = []
     for poll in sorted(found.values(), key=lambda p: p.id, reverse=True):
+        message_id = bindings.poll_message(conn, poll.id)
+        if message_id is None:
+            continue
         card = cards.get_by_id(conn, poll.card_id)
-        rows.append((poll, card.title if card is not None else ""))
+        rows.append((poll, card.title if card is not None else "", message_id))
     return rows
 
 
@@ -172,17 +183,17 @@ class PollCommands:
         before any lookup."""
         if _NUMBER.fullmatch(ref):
             poll_id = int(ref)
-            return await self._db.run(lambda conn: polls.get(conn, poll_id))
+            return await self._db.run(lambda conn: _shown_poll(conn, poll_id))
         link = _MESSAGE_LINK.fullmatch(ref)
         if link is not None:
             message_id = link.group(3)
-            return await self._db.run(lambda conn: polls.get_by_message(conn, message_id))
+            return await self._db.run(lambda conn: _shown_poll(conn, bindings.poll_for_message(conn, message_id)))
         return None
 
     async def _list(self, event: MessageCreate) -> None:
         everyone = admin.authorize(event, self._config)
         rows = await self._db.run(lambda conn: _listing(conn, user_id=event.author_id, everyone=everyone))
-        lines = [self._line(poll, title) for poll, title in rows]
+        lines = [self._line(poll, title, message_id) for poll, title, message_id in rows]
         if not lines:
             await self._say(event, text.POLL_LIST_EMPTY)
             self._log("list", "empty")
@@ -191,7 +202,7 @@ class PollCommands:
             await self._say(event, chunk)
         self._log("list", "done")
 
-    def _line(self, poll: polls.Poll, title: str) -> str:
+    def _line(self, poll: polls.Poll, title: str, message_id: str) -> str:
         if poll.state == "open":
             when = text.POLL_LIST_OPEN_AT.format(ts=poll.closes_at)
         else:
@@ -199,7 +210,7 @@ class PollCommands:
         link = ""
         if self._config.instance_url:
             link = text.POLL_LIST_LINK.format(link=render.jump_link(
-                text.POLL_LINK_LABEL, self._config.instance_url, poll.guild_id, poll.channel_id, poll.message_id))
+                text.POLL_LINK_LABEL, self._config.instance_url, poll.guild_id, poll.channel_id, message_id))
         return text.POLL_LIST_LINE.format(n=poll.id, card=render.escape(title), state=text.POLL_STATE[poll.state],
                                           when=when, link=link)
 

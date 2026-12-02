@@ -157,10 +157,10 @@ def seed(conn: Any, state: FakeFluxerState) -> dict[str, int]:
         sessions.recompute(conn, session, None, NOW)
 
     options = [(STARTS, "offered"), (STARTS + 3600, "offered")]
-    home_poll = polls.create(conn, card_id=card_id, guild_id=GUILD, channel_id=HOME_CH, message_id=HOME_POLL_MSG,
+    home_poll = fluxer_seed.create_poll(conn, card_id=card_id, guild_id=GUILD, channel_id=HOME_CH, message_id=HOME_POLL_MSG,
                              starter_id=ADMIN, kind="approval", parent_poll_id=None, now=NOW, closes_at=NOW + 86400,
                              ballot_size=6, options=options, recipients=[ATTENDEE])
-    local_poll = polls.create(conn, card_id=card_id, guild_id=GUILD, channel_id=LOCAL_CH,
+    local_poll = fluxer_seed.create_poll(conn, card_id=card_id, guild_id=GUILD, channel_id=LOCAL_CH,
                               message_id=LOCAL_POLL_MSG, starter_id=ADMIN, kind="approval", parent_poll_id=None,
                               now=NOW, closes_at=NOW + 86400, ballot_size=6, options=options, recipients=[ATTENDEE],
                               scope_sub_id=local_sub)
@@ -395,7 +395,7 @@ async def test_archive_closes_and_cancels_the_objects_of_a_redirect_subscription
         session_id = shown_session(conn, card_id=card.id, guild_id=GUILD, channel_id=REDIRECT_CH,
                                   message_id=REDIRECT_SESSION_MSG, starts_at=STARTS, ends_at=STARTS + 3600,
                                   proposer_id=ADMIN, now=NOW, location_text="Hall C", scope_sub_id=redirect_sub)
-        poll_id = polls.create(conn, card_id=card.id, guild_id=GUILD, channel_id=REDIRECT_CH,
+        poll_id = fluxer_seed.create_poll(conn, card_id=card.id, guild_id=GUILD, channel_id=REDIRECT_CH,
                                message_id=REDIRECT_POLL_MSG, starter_id=ADMIN, kind="approval", parent_poll_id=None,
                                now=NOW, closes_at=NOW + 86400, ballot_size=6,
                                options=[(STARTS, "offered"), (STARTS + 3600, "offered")], recipients=[ATTENDEE],

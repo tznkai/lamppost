@@ -68,7 +68,7 @@ def _vote_tx(conn, *, poll_id: int, user_id: str, content: str, now: datetime, t
     """One reply, parsed and written in the caller's transaction: the options it adds and the replaced picks commit
     together or not at all. The write is compare-and-set on the poll being open."""
     poll = polls.get(conn, poll_id)
-    if poll is None or poll.state != "open":
+    if poll is None or poll.state != "open" or not bindings.is_bound_poll(conn, poll_id):
         return _Refused("closed")
     if polls.ballot(conn, poll_id, user_id) is None:
         return _Refused("not_recipient")
@@ -167,7 +167,7 @@ class PollFlow:
             await self._dm(presser_id, text.POLL_NO_CHANNEL)
             return self._refused(card.id, reason or "no_channel")
         channel_id, guild_id = target
-        existing = await self._db.run(lambda c: polls.open_for_scope(c, card.id, scope_sub_id))
+        existing = await self._db.run(lambda c: _shown_open(c, card.id, scope_sub_id))
         if existing is not None:
             await self._already_open(presser_id, existing)
             return self._refused(card.id, "open")
@@ -196,43 +196,33 @@ class PollFlow:
             if again is not None:
                 await self._already_open(presser_id, again)
                 return self._refused(card.id, "open")
+            # Store first, then show: the poll, its options and its ballots are stored under this lock before the message
+            # is posted, so a failed post or bind removes them under the same lock. Nothing is bound yet, so the poll is
+            # not reachable: ballots, reminders, the close job, `!poll` and votes all check for a message first.
+            try:
+                poll_id = await self._db.run(partial(
+                    polls.create, card_id=card.id, guild_id=guild_id, channel_id=channel_id, starter_id=starter_id,
+                    kind=kind, parent_poll_id=parent_poll_id, now=now, closes_at=closes,
+                    ballot_size=self._config.poll_ballot_size, options=list(options),
+                    recipients=recipients.user_ids, scope_sub_id=scope_sub_id, via=recipients.via))
+            except Exception as exc:  # noqa: BLE001 - nothing is posted yet, so only the presser is told
+                log_event(log, "poll_store_failed", level=logging.WARNING, card_id=card.id,
+                          reason=type(exc).__name__)
+                await self._dm(presser_id, text.POLL_POST_FAILED)
+                return self._refused(card.id, "store")
+            if poll_id is None:   # the scope's open poll was stored while this press waited (cannot happen under the lock)
+                stored = await self._db.run(lambda c: polls.open_for_scope(c, card.id, scope_sub_id))
+                if stored is not None:
+                    await self._already_open(presser_id, stored)
+                return self._refused(card.id, "open")
             view = polls.provisional_view(
                 card_id=card.id, card_title=fresh.title, guild_id=guild_id, channel_id=channel_id,
                 starter_id=starter_id, now=now, closes_at=closes,
                 ballot_size=self._config.poll_ballot_size, starts=[starts_at for starts_at, _ in options],
                 recipients=len(recipients.user_ids), kind=kind, parent_poll_id=parent_poll_id)
             payload = render.render_poll_message(view, instance_url=self._config.instance_url, provisional=True)
-            try:
-                sent = await self._poll_post.send_poll(channel_id, payload)
-            except Exception as exc:  # noqa: BLE001 - a failed post is told to the presser; the cause is logged by type
-                log_event(log, "poll_post_failed", level=logging.WARNING, card_id=card.id,
-                          reason=type(exc).__name__)
-                await self._dm(presser_id, text.POLL_POST_FAILED)
+            if await self._show_poll(card.id, poll_id, channel_id, payload, presser_id) is None:
                 return self._refused(card.id, "post")
-            message_id = sent.get("id") if isinstance(sent, dict) else None
-            if not is_snowflake(message_id):
-                log_event(log, "poll_post_failed", level=logging.WARNING, card_id=card.id, reason="bad_message_id")
-                await self._dm(presser_id, text.POLL_POST_FAILED)
-                return self._refused(card.id, "post")
-            try:
-                poll_id = await self._db.run(partial(
-                    polls.create, card_id=card.id, guild_id=guild_id, channel_id=channel_id, message_id=message_id,
-                    starter_id=starter_id, kind=kind, parent_poll_id=parent_poll_id, now=now,
-                    closes_at=closes, ballot_size=self._config.poll_ballot_size,
-                    options=list(options), recipients=recipients.user_ids, scope_sub_id=scope_sub_id,
-                    via=recipients.via))
-            except Exception as exc:  # noqa: BLE001 - with no row the message would never close: it is deleted
-                await self._poll_post.delete_unstored(channel_id, message_id)
-                log_event(log, "poll_store_failed", level=logging.WARNING, card_id=card.id,
-                          reason=type(exc).__name__)
-                await self._dm(presser_id, text.POLL_POST_FAILED)
-                return self._refused(card.id, "store")
-            if poll_id is None:   # another poll won the race after the check: the provisional message goes
-                await self._poll_post.delete_unstored(channel_id, message_id)
-                stored = await self._db.run(lambda c: polls.open_for_scope(c, card.id, scope_sub_id))
-                if stored is not None:
-                    await self._already_open(presser_id, stored)
-                return self._refused(card.id, "open")
 
         if scope_sub_id is None:
             await self._mirror_new_poll(card, poll_id)
@@ -249,6 +239,42 @@ class PollFlow:
         self._kick()
         log_event(log, "poll_started", poll_id=poll_id, card_id=card.id, count=len(recipients.user_ids))
         return poll_id
+
+    async def _show_poll(self, card_id: int, poll_id: int, channel_id: str, payload: dict[str, Any],
+                         presser_id: str) -> str | None:
+        """Posts the stored poll's message and binds it to the poll, under the card lock. A failed post, or a reply with no
+        valid message id, undoes the stored poll and tells the presser. A failed bind also deletes the posted message, so
+        neither a message nor a row is left behind. Returns the message id, or None when the poll was not shown."""
+        try:
+            sent = await self._poll_post.send_poll(channel_id, payload)
+        except Exception as exc:  # noqa: BLE001 - a failed post is told to the presser; the cause is logged by type
+            log_event(log, "poll_post_failed", level=logging.WARNING, card_id=card_id, reason=type(exc).__name__)
+            await self._undo(poll_id)
+            await self._dm(presser_id, text.POLL_POST_FAILED)
+            return None
+        message_id = sent.get("id") if isinstance(sent, dict) else None
+        if not is_snowflake(message_id):
+            log_event(log, "poll_post_failed", level=logging.WARNING, card_id=card_id, reason="bad_message_id")
+            await self._undo(poll_id)
+            await self._dm(presser_id, text.POLL_POST_FAILED)
+            return None
+        try:
+            await self._db.run(partial(bindings.set_poll_message, poll_id=poll_id, message_id=message_id))
+        except Exception as exc:  # noqa: BLE001 - with no binding the message would never be found: it is deleted
+            await self._poll_post.delete_unstored(channel_id, message_id)
+            await self._undo(poll_id)
+            log_event(log, "poll_store_failed", level=logging.WARNING, card_id=card_id, reason=type(exc).__name__)
+            await self._dm(presser_id, text.POLL_POST_FAILED)
+            return None
+        return message_id
+
+    async def _undo(self, poll_id: int) -> None:
+        """Removes a stored poll whose message was not shown. A failure is logged and not raised: the row is then left
+        unbound, and startup removes it."""
+        try:
+            await self._db.run(partial(polls.delete_open, poll_id=poll_id))
+        except Exception as exc:  # noqa: BLE001 - logged; startup removes an unbound open poll
+            log_event(log, "poll_undo_failed", level=logging.WARNING, poll_id=poll_id, reason=type(exc).__name__)
 
     # The 📅 and 🔁 on a poll message ----------------------------------------------------------------------------
 
@@ -302,8 +328,8 @@ class PollFlow:
         # the poll's lock, after the 🔁 path has had its chance to write its runoff, so the two cannot both succeed.
         runoff = await self._db.run(lambda c: polls.child_of(c, poll_id))
         if runoff is not None:
-            await self._dm(presser, self._linked_text(text.POLL_SCHEDULE_RUNOFF_EXISTS,
-                                                      text.POLL_SCHEDULE_RUNOFF_EXISTS_NO_LINK, runoff))
+            await self._dm(presser, await self._linked_text(text.POLL_SCHEDULE_RUNOFF_EXISTS,
+                                                            text.POLL_SCHEDULE_RUNOFF_EXISTS_NO_LINK, runoff))
             return self._refused_poll(poll_id, "schedule", "runoff_exists")
         winner = next(option for option in view.options if option.id == view.poll.winner_option_id)
         if winner.starts_at - self._clock() < poll_count.LEAD_SECONDS:
@@ -351,7 +377,8 @@ class PollFlow:
             return self._refused_poll(poll_id, "runoff", "scheduled")
         existing = await self._db.run(lambda c: polls.child_of(c, poll_id))
         if existing is not None:
-            await self._dm(presser, self._linked_text(text.POLL_RUNOFF_EXISTS, text.POLL_RUNOFF_EXISTS_NO_LINK, existing))
+            await self._dm(presser, await self._linked_text(text.POLL_RUNOFF_EXISTS, text.POLL_RUNOFF_EXISTS_NO_LINK,
+                                                            existing))
             return self._refused_poll(poll_id, "runoff", "exists")
         now = int(self._clock())
         by_id = {option.id: option for option in view.options}
@@ -379,8 +406,8 @@ class PollFlow:
         if presser != view.poll.starter_id:
             runoff = await self._db.run(lambda c: polls.get(c, runoff_id))
             if runoff is not None:
-                await self._dm(presser, self._linked_text(text.POLL_RUNOFF_STARTED, text.POLL_RUNOFF_STARTED_NO_LINK,
-                                                          runoff))
+                await self._dm(presser, await self._linked_text(text.POLL_RUNOFF_STARTED,
+                                                                text.POLL_RUNOFF_STARTED_NO_LINK, runoff))
         log_event(log, "poll_runoff_started", poll_id=poll_id, count=len(top))
 
     def _scheduled_text(self, card_title: str, link: tuple[str, str, str] | None) -> str:
@@ -392,12 +419,14 @@ class PollFlow:
         jump = render.jump_link(text.SESSION_LINK_LABEL, self._config.instance_url, *link)
         return text.POLL_SCHEDULED_DM.format(card=card, link=jump)
 
-    def _linked_text(self, with_link: str, without_link: str, poll: polls.Poll) -> str:
-        """A text that names a poll by its message link, or the no-link text when the instance URL is not set."""
-        if not self._config.instance_url:
+    async def _linked_text(self, with_link: str, without_link: str, poll: polls.Poll) -> str:
+        """A text that names a poll by its message link, or the no-link text when the instance URL is not set or the poll
+        has no message yet."""
+        message_id = await self._db.run(lambda c: bindings.poll_message(c, poll.id))
+        if not self._config.instance_url or message_id is None:
             return without_link
         link = render.jump_link(text.POLL_LINK_LABEL, self._config.instance_url, poll.guild_id, poll.channel_id,
-                                poll.message_id)
+                                message_id)
         return with_link.format(link=link)
 
     def _session_text(self, with_link: str, without_link: str, session: tuple[str, str, str] | None) -> str:
@@ -418,7 +447,8 @@ class PollFlow:
     async def open_ballots(self, user_id: str) -> list[polls.Poll]:
         """The open polls where this user has a ballot. The router runs this once per DM and passes the result to
         `on_reply`, so the lookup is not repeated."""
-        return await self._db.run(lambda c: polls.open_ballot_polls(c, user_id))
+        return await self._db.run(lambda c: [poll for poll in polls.open_ballot_polls(c, user_id)
+                                             if bindings.is_bound_poll(c, poll.id)])
 
     async def on_reply(self, event: MessageCreate, open_polls: Sequence[polls.Poll]) -> None:
         """A DM reply from a user with open ballots (`open_polls`, from `open_ballots`). One open ballot takes the reply;
@@ -545,10 +575,11 @@ class PollFlow:
         await self._dm(user_id, content)
 
     async def _already_open(self, user_id: str, poll: polls.Poll) -> None:
-        """Links the open poll, which is already in the card's channel."""
-        if self._config.instance_url:
+        """Links the open poll, which is already in the card's channel. A poll with no message yet gets the no-link text."""
+        message_id = await self._db.run(lambda c: bindings.poll_message(c, poll.id))
+        if self._config.instance_url and message_id is not None:
             link = render.jump_link(text.POLL_LINK_LABEL, self._config.instance_url, poll.guild_id, poll.channel_id,
-                                    poll.message_id)
+                                    message_id)
             content = text.POLL_ALREADY_OPEN.format(link=link)
         else:
             content = text.POLL_ALREADY_OPEN_NO_LINK
@@ -560,6 +591,13 @@ class PollFlow:
     @staticmethod
     def _refused(card_id: int, reason: str) -> None:
         log_event(log, "poll_flow", outcome="refused", card_id=card_id, reason=reason)
+
+
+def _shown_open(conn: Any, card_id: int, scope_sub_id: int | None) -> polls.Poll | None:
+    """The open poll of a scope when it is shown. A stored poll that is still waiting for its message does not count: the
+    press waits for the card lock, and the poll that holds it has bound or removed its message by then."""
+    poll = polls.open_for_scope(conn, card_id, scope_sub_id)
+    return poll if poll is not None and bindings.is_bound_poll(conn, poll.id) else None
 
 
 def _scheduled_link(conn: Any, published: session_flow.Published, sub_id: int | None) -> tuple[str, str, str] | None:

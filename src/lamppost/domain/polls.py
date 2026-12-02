@@ -28,7 +28,6 @@ class Poll:
     card_id: int
     guild_id: str
     channel_id: str
-    message_id: str
     starter_id: str
     kind: str                     # "approval" | "runoff"
     parent_poll_id: int | None
@@ -62,8 +61,6 @@ class PollOption:
 class Ballot:
     poll_id: int
     user_id: str
-    dm_channel_id: str | None
-    dm_message_id: str | None
     dm_failed: bool
     answered: bool
     reminded: bool
@@ -77,11 +74,11 @@ class Vote:
     rank: int | None              # None for approval polls; 1 = favourite in a runoff
 
 
-_POLL_COLUMNS = ("id, card_id, guild_id, channel_id, message_id, starter_id, kind, parent_poll_id, state, created_at, "
+_POLL_COLUMNS = ("id, card_id, guild_id, channel_id, starter_id, kind, parent_poll_id, state, created_at, "
                  "closes_at, closed_at, ballot_size, pending_ballot_size, sorted_at, outcome, winner_option_id, "
                  "session_id, scope_sub_id")
 _OPTION_COLUMNS = "id, poll_id, position, starts_at, origin"
-_BALLOT_COLUMNS = ("poll_id, user_id, dm_channel_id, dm_message_id, dm_failed, answered, reminded, via_sub_id")
+_BALLOT_COLUMNS = "poll_id, user_id, dm_failed, answered, reminded, via_sub_id"
 
 
 def _load_poll(row: tuple) -> Poll:
@@ -89,9 +86,8 @@ def _load_poll(row: tuple) -> Poll:
 
 
 def _load_ballot(row: tuple) -> Ballot:
-    (poll_id, user_id, dm_channel_id, dm_message_id, dm_failed, answered, reminded, via_sub_id) = row
-    return Ballot(poll_id, user_id, dm_channel_id, dm_message_id, bool(dm_failed), bool(answered), bool(reminded),
-                  via_sub_id)
+    (poll_id, user_id, dm_failed, answered, reminded, via_sub_id) = row
+    return Ballot(poll_id, user_id, bool(dm_failed), bool(answered), bool(reminded), via_sub_id)
 
 
 def _polls(conn: sqlite3.Connection, sql: str, params: tuple = ()) -> list[Poll]:
@@ -108,20 +104,21 @@ def _options(conn: sqlite3.Connection, sql: str, params: tuple = ()) -> list[Pol
             conn.execute(f"SELECT {_OPTION_COLUMNS} FROM poll_options {sql}", params).fetchall()]
 
 
-def create(conn: sqlite3.Connection, *, card_id: int, guild_id: str, channel_id: str, message_id: str,
+def create(conn: sqlite3.Connection, *, card_id: int, guild_id: str, channel_id: str,
            starter_id: str, kind: str, parent_poll_id: int | None, now: int, closes_at: int, ballot_size: int,
            options: Sequence[tuple[int, str]], recipients: Sequence[str], scope_sub_id: int | None = None,
            via: Mapping[str, int] | None = None) -> int | None:
     """Open a poll with its options and one ballot per recipient. None when its scope already has an open poll. `via`
-    maps a recipient to the both-subscription they were reached through; a recipient not in it gets no link."""
+    maps a recipient to the both-subscription they were reached through; a recipient not in it gets no link. The poll
+    has no message yet: the adapter shows it after this row is stored and binds it (see `lamppost_fluxer.bindings`)."""
     if (kind == "runoff") != (parent_poll_id is not None):
         raise ValueError("a runoff needs a parent poll, and only a runoff has one")
     if open_for_scope(conn, card_id, scope_sub_id) is not None:
         return None
     cur = conn.execute(
-        "INSERT INTO polls (card_id, guild_id, channel_id, message_id, starter_id, kind, parent_poll_id, state, "
-        "created_at, closes_at, ballot_size, scope_sub_id) VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?)",
-        (card_id, guild_id, channel_id, message_id, starter_id, kind, parent_poll_id, now, closes_at, ballot_size,
+        "INSERT INTO polls (card_id, guild_id, channel_id, starter_id, kind, parent_poll_id, state, "
+        "created_at, closes_at, ballot_size, scope_sub_id) VALUES (?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?)",
+        (card_id, guild_id, channel_id, starter_id, kind, parent_poll_id, now, closes_at, ballot_size,
          scope_sub_id))
     poll_id = cur.lastrowid
     for position, (starts_at, origin) in enumerate(options):
@@ -139,9 +136,12 @@ def get(conn: sqlite3.Connection, poll_id: int) -> Poll | None:
     return rows[0] if rows else None
 
 
-def get_by_message(conn: sqlite3.Connection, message_id: str) -> Poll | None:
-    rows = _polls(conn, "WHERE message_id = ?", (message_id,))
-    return rows[0] if rows else None
+def delete_open(conn: sqlite3.Connection, poll_id: int) -> bool:
+    """Removes an open poll with its options, ballots and votes. A stored poll that was never shown is removed this way,
+    when its post failed or at startup. Only an open poll is deleted. Deleting a runoff child does not change its parent:
+    the parent keeps its row and its own winner, and `child_of` stops finding the removed child."""
+    cur = conn.execute("DELETE FROM polls WHERE id = ? AND state = 'open'", (poll_id,))
+    return cur.rowcount == 1
 
 
 def open_for_scope(conn: sqlite3.Connection, card_id: int, scope_sub_id: int | None) -> Poll | None:
@@ -293,12 +293,6 @@ def close_if_open(conn: sqlite3.Connection, poll_id: int, *, now: int, outcome: 
     return cur.rowcount == 1
 
 
-def set_ballot_message(conn: sqlite3.Connection, poll_id: int, user_id: str, *, channel_id: str,
-                       message_id: str) -> None:
-    conn.execute("UPDATE poll_ballots SET dm_channel_id = ?, dm_message_id = ? WHERE poll_id = ? AND user_id = ?",
-                 (channel_id, message_id, poll_id, user_id))
-
-
 def mark_dm_failed(conn: sqlite3.Connection, poll_id: int, user_id: str) -> None:
     conn.execute("UPDATE poll_ballots SET dm_failed = 1 WHERE poll_id = ? AND user_id = ?", (poll_id, user_id))
 
@@ -365,7 +359,7 @@ def provisional_view(*, card_id: int, card_title: str, guild_id: str, channel_id
                      kind: str = "approval", parent_poll_id: int | None = None) -> PollView:
     """The view of a poll that is not stored yet: the first poll message is rendered from it before the row exists.
     The poll id is 0, the options are lettered from their order in `starts`, and there are no votes or DMs."""
-    poll = Poll(id=0, card_id=card_id, guild_id=guild_id, channel_id=channel_id, message_id="", starter_id=starter_id,
+    poll = Poll(id=0, card_id=card_id, guild_id=guild_id, channel_id=channel_id, starter_id=starter_id,
                 kind=kind, parent_poll_id=parent_poll_id, state="open", created_at=now, closes_at=closes_at, closed_at=None,
                 ballot_size=ballot_size, pending_ballot_size=None, sorted_at=None, outcome=None,
                 winner_option_id=None, session_id=None)

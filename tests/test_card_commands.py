@@ -1277,7 +1277,7 @@ async def _card_with_open_poll(world: World, post: PollPost) -> int:
     world.state.messages[(POLL_CHANNEL, POLL_MESSAGE)] = {"embeds": []}
 
     def create(conn: Any) -> int:
-        poll_id = polls.create(conn, card_id=card.id, guild_id=SESSION_GUILD, channel_id=POLL_CHANNEL,
+        poll_id = fluxer_seed.create_poll(conn, card_id=card.id, guild_id=SESSION_GUILD, channel_id=POLL_CHANNEL,
                                message_id=POLL_MESSAGE, starter_id="1001", kind="approval", parent_poll_id=None,
                                now=POLL_NOW, closes_at=POLL_NOW + 86400, ballot_size=6,
                                options=[(start, "offered") for start in POLL_STARTS], recipients=list(POLL_VOTERS))
@@ -1318,10 +1318,9 @@ async def test_archive_closes_the_open_poll_with_no_winner_and_edits_its_message
     link = render.jump_link(text.POLL_LINK_LABEL, "https://fluxer.invalid", SESSION_GUILD, POLL_CHANNEL, POLL_MESSAGE)
     closed_line = text.POLL_BALLOT_CLOSED.format(link=link)
     for user in POLL_VOTERS:
-        ballot = await world.db.run(lambda c, u=user: polls.ballot(c, poll_id, u))
-        assert ballot is not None and ballot.dm_message_id is not None
+        dm_message = (await fluxer_seed.dm_of(world.db, poll_id, user)).message_id
         dm = world.state.dm_channels[user]
-        assert closed_line in world.state.messages[(dm, ballot.dm_message_id)]["content"]
+        assert closed_line in world.state.messages[(dm, dm_message)]["content"]
     assert not [r for r in world.state.requests if r.method == "PUT" and "/reactions/" in r.raw_path]
     assert world.last_reply() == text.CARD_ARCHIVED
     assert (await world.card("mc")).state == "archived"

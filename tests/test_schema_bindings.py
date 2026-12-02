@@ -20,7 +20,7 @@ FORBIDDEN = re.compile(r"(^|_)(message_id|rendered_hash|content_hash)$")
 
 # Tables that still hold a forbidden column until their phase moves them to the fluxer_* binding tables.
 PENDING = frozenset({
-    "polls", "poll_ballots", "play_now", "mirror_message", "rsvp_reaction", "wake_request_dm",
+    "play_now", "mirror_message", "rsvp_reaction", "wake_request_dm",
 })
 
 

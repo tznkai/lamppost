@@ -420,7 +420,7 @@ async def test_off_leaves_a_closed_poll_message_and_its_calendar_and_repeat_reac
     card = await live_card(world, "mc", CARD_MSG)
 
     def closed_winner(conn: Any) -> None:
-        poll_id = polls.create(
+        poll_id = fluxer_seed.create_poll(
             conn, card_id=card.id, guild_id=GUILD, channel_id=COPY_CHANNEL, message_id=POLL_MSG, starter_id=PRESSER,
             kind="approval", parent_poll_id=None, now=STARTS - 10_000, closes_at=STARTS - 5_000, ballot_size=6,
             options=[(STARTS, "offered")], recipients=[PRESSER])

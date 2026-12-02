@@ -1090,13 +1090,13 @@ async def test_read_only_db_exits_3_as_unavailable_and_is_untouched(tmp_path):
     assert "Traceback" not in err
 
 
-async def test_schema_versions_core_14_exits_3_and_leaves_file_unchanged(tmp_path, monkeypatch):
+async def test_schema_versions_core_15_exits_3_and_leaves_file_unchanged(tmp_path, monkeypatch):
     from tests.migration_util import open_at
 
     db = tmp_path / "panel.db"
     open_at(db, monkeypatch, core=11).close()
     with contextlib.closing(sqlite3.connect(db)) as conn:
-        conn.execute("UPDATE schema_versions SET version = 14 WHERE component = 'core'")
+        conn.execute("UPDATE schema_versions SET version = 15 WHERE component = 'core'")
         conn.commit()
     before = db.read_bytes()
     mtime = db.stat().st_mtime_ns

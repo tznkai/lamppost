@@ -11,7 +11,6 @@ from pathlib import Path
 
 import pytest
 
-import lamppost.app
 import lamppost.store.db as dbmod
 from lamppost.logs import FIELDS_ATTR
 from lamppost.store.db import Database, DatabaseRefused
@@ -159,7 +158,7 @@ def test_the_same_v10_file_migrates_through_open_database(tmp_path: Path, monkey
     path = tmp_path / "panel.db"
     rows = seed_v10(path, monkeypatch)
 
-    lamppost.app.open_database(path).close()
+    open_at(path, monkeypatch, core=13, extra={"fluxer": 2}).close()
 
     with contextlib.closing(sqlite3.connect(path)) as c:
         assert c.execute("PRAGMA user_version").fetchone() == (13,)

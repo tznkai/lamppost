@@ -18,6 +18,7 @@ from typing import Any
 import aiohttp
 import pytest
 
+from tests import fluxer_seed
 from fluxer_client import events
 from fluxer_client.rest import FluxerREST
 from tests.dbutil import open_test_db
@@ -160,7 +161,7 @@ async def build(tmp_path: Path, aiohttp_server: Any) -> AsyncIterator[Callable[[
 def _store(conn: Any, *, slug: str, title: str, starts: tuple[int, ...], users: tuple[str, ...], message: str) -> int:
     card_id = cards.create_card(conn, slug=slug, title=title, author_id=ADMIN, now=1)
     cards.set_state(conn, card_id, "live", 1)
-    poll_id = polls.create(conn, card_id=card_id, guild_id=GUILD, channel_id=CHANNEL, message_id=message,
+    poll_id = fluxer_seed.create_poll(conn, card_id=card_id, guild_id=GUILD, channel_id=CHANNEL, message_id=message,
                            starter_id=STARTER, kind="approval", parent_poll_id=None, now=NOW, closes_at=CLOSES,
                            ballot_size=6, options=[(s, "offered") for s in starts], recipients=list(users))
     assert poll_id is not None
@@ -229,9 +230,8 @@ def ballot_channel(world: World, user: str) -> str:
 
 async def ballot_text(world: World, poll_id: int, user: str) -> str:
     """The stored text of a user's ballot DM, as the fake holds it."""
-    ballot = await world.db.run(lambda c: polls.ballot(c, poll_id, user))
-    assert ballot is not None and ballot.dm_channel_id is not None and ballot.dm_message_id is not None
-    return world.state.messages[(ballot.dm_channel_id, ballot.dm_message_id)]["content"]
+    dm = await fluxer_seed.dm_of(world.db, poll_id, user)
+    return world.state.messages[(dm.channel_id, dm.message_id)]["content"]
 
 
 # AC5.1: sort ---------------------------------------------------------------------------------------------
@@ -577,13 +577,13 @@ def _runoff_tx(conn: Any) -> int:
     """A closed parent with ONE the winner, and a runoff of ONE and TWO that closes at RUNOFF_CLOSES. Returns the runoff."""
     card_id = cards.create_card(conn, slug="mc", title="Lobby", author_id=ADMIN, now=1)
     cards.set_state(conn, card_id, "live", 1)
-    parent = polls.create(conn, card_id=card_id, guild_id=GUILD, channel_id=CHANNEL, message_id=POLL_MSG, starter_id=STARTER,
+    parent = fluxer_seed.create_poll(conn, card_id=card_id, guild_id=GUILD, channel_id=CHANNEL, message_id=POLL_MSG, starter_id=STARTER,
                           kind="approval", parent_poll_id=None, now=NOW, closes_at=CLOSES, ballot_size=6,
                           options=[(ONE, "offered"), (TWO, "offered")], recipients=[STARTER])
     assert parent is not None
     winner = polls.options(conn, parent)[0].id
     assert polls.close_if_open(conn, parent, now=CLOSES, outcome="winner", winner_option_id=winner)
-    runoff = polls.create(conn, card_id=card_id, guild_id=GUILD, channel_id=CHANNEL, message_id=POLL_MSG2,
+    runoff = fluxer_seed.create_poll(conn, card_id=card_id, guild_id=GUILD, channel_id=CHANNEL, message_id=POLL_MSG2,
                           starter_id=STARTER, kind="runoff", parent_poll_id=parent, now=NOW, closes_at=RUNOFF_CLOSES,
                           ballot_size=6, options=[(ONE, "offered"), (TWO, "offered")], recipients=[STARTER, HOLDER])
     assert runoff is not None

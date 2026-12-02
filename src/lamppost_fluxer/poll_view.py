@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 K. Chen
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""The poll view a renderer reads. It is the adapter's: the linked session's message id comes from `bindings`."""
+"""The poll view a renderer reads. It is the adapter's: the linked session's message id and the count of sent ballot DMs
+come from `bindings`."""
 
 from __future__ import annotations
 
@@ -18,9 +19,9 @@ def view(conn: sqlite3.Connection, poll_id: int) -> PollView | None:
     title_row = conn.execute("SELECT title FROM cards WHERE id = ?", (poll.card_id,)).fetchone()
     if title_row is None:
         return None
-    recipients, answered, reached = conn.execute(
-        "SELECT COUNT(*), COALESCE(SUM(answered), 0), COUNT(dm_message_id) FROM poll_ballots WHERE poll_id = ?",
-        (poll_id,)).fetchone()
+    recipients, answered = conn.execute(
+        "SELECT COUNT(*), COALESCE(SUM(answered), 0) FROM poll_ballots WHERE poll_id = ?", (poll_id,)).fetchone()
+    reached = conn.execute("SELECT COUNT(*) FROM fluxer_ballot_message WHERE poll_id = ?", (poll_id,)).fetchone()[0]
     session_link = None
     if poll.session_id is not None:
         row = conn.execute("SELECT guild_id, channel_id FROM sessions WHERE id = ?", (poll.session_id,)).fetchone()

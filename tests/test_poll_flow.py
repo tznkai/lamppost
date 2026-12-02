@@ -26,7 +26,7 @@ from fluxer_client.rest import FluxerREST
 from tests import fluxer_seed
 from tests.dbutil import open_test_db
 from lamppost.domain import poll_letters, polls
-from lamppost_fluxer import render, text
+from lamppost_fluxer import bindings, render, text
 from lamppost.domain import cards, subscriptions
 from lamppost.domain.locks import CardLocks
 from lamppost_fluxer.config import Config
@@ -240,8 +240,8 @@ async def test_after_the_drain_the_poll_message_is_edited_to_its_stored_form(bui
     await world.post.drain()
 
     poll = await open_poll(world)
-    assert poll is not None and poll.message_id == FIRST_POLL_MESSAGE
-    stored = world.state.messages[(PLAY, poll.message_id)]
+    assert poll is not None and (await fluxer_seed.shown_message(world.db, poll.id)) == FIRST_POLL_MESSAGE
+    stored = world.state.messages[(PLAY, (await fluxer_seed.shown_message(world.db, poll.id)))]
     assert "footer" in stored["embeds"][0]
     assert f"Poll {poll.id}" in stored["embeds"][0]["footer"]["text"]
 
@@ -329,7 +329,7 @@ async def test_a_second_press_while_a_poll_is_open_posts_nothing_and_links_the_o
 
     assert len(posts_to(world.state, POLL_POSTS)) == 1
     assert len(await world.db.run(lambda c: polls.ballots(c, poll.id))) == 2
-    assert text.POLL_ALREADY_OPEN.format(link=link_to(world, PLAY, poll.message_id)) in dm_contents(world.state,
+    assert text.POLL_ALREADY_OPEN.format(link=link_to(world, PLAY, (await fluxer_seed.shown_message(world.db, poll.id)))) in dm_contents(world.state,
                                                                                                     HOLDER_A)
 
 
@@ -392,32 +392,26 @@ async def test_a_poll_press_on_the_card_reaches_the_flow_through_the_handler(bui
 
 # The race: a poll stored while the provisional message is in flight -----------------------------------
 
-async def test_a_poll_stored_during_the_post_deletes_the_provisional_message_and_links_the_presser(build) -> None:
+async def test_a_second_press_during_the_post_waits_for_the_lock_and_links_the_first_poll(build) -> None:
+    """The stored row and the post happen under the card lock, so a second press waits for it. It then finds the first
+    poll shown and links it, and posts nothing."""
     world = await build()
     members(world.state, STARTER, HOLDER_A)
     gate_key = f"POST {POLL_POSTS}"
     world.state.gates[gate_key] = asyncio.Event()
+    other = "6009"                                   # a presser who is not a recipient
 
-    task = asyncio.create_task(world.flow.start(press(world.card_id)))
+    first = asyncio.create_task(world.flow.start(press(world.card_id)))
     await wait_until(lambda: gate_key in world.state.gated, waiting_for="the poll message POST to reach its gate")
-
-    def racing_poll(conn: Any) -> int:
-        poll_id = polls.create(conn, card_id=world.card_id, guild_id=GUILD, channel_id=PLAY, message_id="5999",
-                               starter_id=ADMIN, kind="approval", parent_poll_id=None, now=int(NOW),
-                               closes_at=int(NOW) + 86400, ballot_size=6, options=[(int(NOW) + 7200, "offered")],
-                               recipients=[])
-        assert poll_id is not None
-        return poll_id
-
-    await world.db.run(racing_poll)
+    second = asyncio.create_task(world.flow.start(press(world.card_id, other)))
+    await asyncio.sleep(0.05)                        # the second press reaches the card lock and waits there
     world.state.gates[gate_key].set()
-    await asyncio.wait_for(task, timeout=5)
+    await asyncio.wait_for(asyncio.gather(first, second), timeout=5)
     await world.post.drain()
 
-    assert (PLAY, FIRST_POLL_MESSAGE) in world.state.deleted
-    polls_stored = await world.db.run(lambda c: [p.message_id for p in polls.open_polls(c)])
-    assert polls_stored == ["5999"]
-    assert dm_contents(world.state, STARTER) == [text.POLL_ALREADY_OPEN.format(link=link_to(world, PLAY, "5999"))]
+    assert len(posts_to(world.state, POLL_POSTS)) == 1
+    assert dm_contents(world.state, other) == [text.POLL_ALREADY_OPEN.format(
+        link=link_to(world, PLAY, FIRST_POLL_MESSAGE))]
 
 
 # The error paths of PollFlow.start ----------------------------------------------------------------------
@@ -432,7 +426,8 @@ def set_card_channel(conn: Any, card_id: int, channel_id: str) -> None:
                                                                 channel_name=None, verified=True))
 
 
-async def test_a_failed_insert_deletes_the_provisional_message_and_tells_the_presser(build, monkeypatch) -> None:
+async def test_a_failed_insert_posts_nothing_and_tells_the_presser(build, monkeypatch) -> None:
+    """The row is stored before the message is posted, so a failed store posts no message at all."""
     world = await build()
     members(world.state, STARTER, HOLDER_A)
 
@@ -443,11 +438,44 @@ async def test_a_failed_insert_deletes_the_provisional_message_and_tells_the_pre
     await world.flow.start(press(world.card_id))
     await world.post.drain()
 
-    assert len(posts_to(world.state, POLL_POSTS)) == 1
-    assert (PLAY, FIRST_POLL_MESSAGE) in world.state.deleted
+    assert posts_to(world.state, POLL_POSTS) == []
     assert await open_poll(world) is None
     assert dm_contents(world.state, STARTER) == [text.POLL_POST_FAILED]
     assert ballot_contents(world.state, HOLDER_A) == []
+
+
+async def test_a_failed_bind_deletes_the_posted_message_and_the_stored_poll(build, monkeypatch) -> None:
+    """Store, then post, then bind. A bind that fails takes the message and the row with it, and no ballot is sent."""
+    world = await build()
+    members(world.state, STARTER, HOLDER_A)
+
+    def broken_bind(conn: Any, **_: Any) -> None:
+        raise sqlite3.IntegrityError("injected by the test")
+
+    monkeypatch.setattr(bindings, "set_poll_message", broken_bind)
+    await world.flow.start(press(world.card_id))
+    await world.post.drain()
+
+    assert len(posts_to(world.state, POLL_POSTS)) == 1
+    assert (PLAY, FIRST_POLL_MESSAGE) in world.state.deleted
+    assert await open_poll(world) is None
+    assert await world.db.run(lambda c: c.execute("SELECT COUNT(*) FROM polls").fetchone()[0]) == 0
+    assert dm_contents(world.state, STARTER) == [text.POLL_POST_FAILED]
+    assert ballot_contents(world.state, HOLDER_A) == []
+
+
+async def test_a_stored_poll_with_no_message_is_not_reachable_by_a_ballot_reply(build) -> None:
+    """Between the store and the bind a poll has no message: a DM reply finds no open ballot in it."""
+    world = await build()
+    members(world.state, STARTER, HOLDER_A)
+    unbound = await world.db.run(lambda c: polls.create(c, card_id=world.card_id, guild_id=GUILD, channel_id=PLAY,
+                                                        starter_id=STARTER, kind="approval", parent_poll_id=None,
+                                                        now=int(NOW), closes_at=int(NOW) + 86400, ballot_size=6,
+                                                        options=[(int(NOW) + 7200, "offered")],
+                                                        recipients=[HOLDER_A]))
+    assert unbound is not None
+
+    assert await world.flow.open_ballots(HOLDER_A) == []
 
 
 async def test_a_poll_message_with_a_bad_id_is_not_stored_and_nothing_is_deleted(build, caplog) -> None:
@@ -643,9 +671,8 @@ async def ballot_of(world: World, poll_id: int, user: str) -> polls.Ballot | Non
 
 
 async def ballot_message_text(world: World, poll_id: int, user: str) -> str:
-    ballot = await world.db.run(lambda c: polls.ballot(c, poll_id, user))
-    assert ballot is not None and ballot.dm_channel_id is not None and ballot.dm_message_id is not None
-    return world.state.messages[(ballot.dm_channel_id, ballot.dm_message_id)]["content"]
+    dm = await fluxer_seed.dm_of(world.db, poll_id, user)
+    return world.state.messages[(dm.channel_id, dm.message_id)]["content"]
 
 
 def debounced_flow(world: World, sleep: Callable[[float], Awaitable[None]]) -> tuple[PollFlow, PollPost]:
@@ -711,7 +738,7 @@ async def test_a_typed_time_matching_no_option_adds_one_picks_it_and_shows_on_ev
     assert await letters_of(world, poll.id, STARTER) == ["a", letter]
     line = f"{letter}. <t:{typed_at}:F>"
     assert line in await ballot_message_text(world, poll.id, HOLDER_A)
-    assert line in json.dumps(world.state.messages[(PLAY, poll.message_id)])
+    assert line in json.dumps(world.state.messages[(PLAY, (await fluxer_seed.shown_message(world.db, poll.id)))])
 
 
 # AC3.4: a typed time equal to an option picks it and adds nothing ----------------------------------------
@@ -753,7 +780,7 @@ async def test_a_typed_time_on_a_full_ballot_raises_its_more_count_on_every_open
     offered = offered_slot_times(world.config, NOW)
     typed_at = int(datetime(2026, 11, 14, 14, 7, tzinfo=timezone.utc).timestamp())
     assert typed_at not in offered
-    link = link_to(world, PLAY, poll.message_id)
+    link = link_to(world, PLAY, (await fluxer_seed.shown_message(world.db, poll.id)))
     before = await ballot_message_text(world, poll.id, HOLDER_A)
     assert text.POLL_BALLOT_MORE.format(k=len(offered) - 2, link=link) in before
 
@@ -835,11 +862,10 @@ async def test_replies_from_three_voters_in_one_window_give_one_poll_edit_and_on
     await post.drain()
 
     patches = Counter(r.path for r in world.state.requests[before:] if r.method == "PATCH")
-    assert patches[f"/api/v1/channels/{PLAY}/messages/{poll.message_id}"] == 1
+    assert patches[f"/api/v1/channels/{PLAY}/messages/{(await fluxer_seed.shown_message(world.db, poll.id))}"] == 1
     for user in (STARTER, HOLDER_A, HOLDER_B):
-        ballot = await ballot_of(world, poll.id, user)
-        assert ballot is not None and ballot.dm_channel_id is not None and ballot.dm_message_id is not None
-        assert patches[f"/api/v1/channels/{ballot.dm_channel_id}/messages/{ballot.dm_message_id}"] == 1
+        dm = await fluxer_seed.dm_of(world.db, poll.id, user)
+        assert patches[f"/api/v1/channels/{dm.channel_id}/messages/{dm.message_id}"] == 1
     assert max(patches.values()) == 1
 
 
@@ -933,11 +959,10 @@ async def test_a_failed_answer_still_stores_the_vote_and_refreshes_the_poll_and_
 
     assert await letters_of(world, poll.id, STARTER) == ["a", "c"]
     patches = Counter(r.path for r in world.state.requests[before:] if r.method == "PATCH")
-    assert patches[f"/api/v1/channels/{PLAY}/messages/{poll.message_id}"] == 1
+    assert patches[f"/api/v1/channels/{PLAY}/messages/{(await fluxer_seed.shown_message(world.db, poll.id))}"] == 1
     for user in (STARTER, HOLDER_A):
-        ballot = await ballot_of(world, poll.id, user)
-        assert ballot is not None and ballot.dm_channel_id is not None and ballot.dm_message_id is not None
-        assert patches[f"/api/v1/channels/{ballot.dm_channel_id}/messages/{ballot.dm_message_id}"] == 1
+        dm = await fluxer_seed.dm_of(world.db, poll.id, user)
+        assert patches[f"/api/v1/channels/{dm.channel_id}/messages/{dm.message_id}"] == 1
     failures = [getattr(r, FIELDS_ATTR, {}) for r in caplog.records if r.getMessage() == "poll_answer_failed"]
     assert [fields.get("reason") for fields in failures] == ["FluxerHTTPError"]
 

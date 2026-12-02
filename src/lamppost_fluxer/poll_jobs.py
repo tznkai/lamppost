@@ -21,7 +21,7 @@ from functools import partial
 
 from fluxer_client.rest import FluxerREST
 from lamppost.domain import polls
-from lamppost_fluxer import notify, render, text, poll_view
+from lamppost_fluxer import bindings, notify, render, text, poll_view
 from lamppost_fluxer.config import Config
 from lamppost.store.db import Database
 from lamppost.domain.dm_backoff import DmBackoff
@@ -63,7 +63,7 @@ class PollJobs:
         """Closes each open poll whose close time has come. One poll's failed close is logged and the other due polls
         still close. The poller is kicked once when any poll closed."""
         now = int(self._clock())
-        due = await self._db.run(lambda c: polls.due(c, now))
+        due = await self._db.run(lambda c: [poll for poll in polls.due(c, now) if bindings.is_bound_poll(c, poll.id)])
         closed = 0
         try:
             for poll in due:
@@ -84,7 +84,8 @@ class PollJobs:
         if not self._config.poll_reminder:
             return
         now = int(self._clock())
-        pending = await self._db.run(lambda c: polls.reminder_due(c, now))
+        pending = await self._db.run(lambda c: [(poll, user_id) for poll, user_id in polls.reminder_due(c, now)
+                                                if bindings.is_bound_poll(c, poll.id)])
         sent: dict[int, int] = {}
         broken: set[int] = set()     # polls whose text failed this pass: their other reminders wait too
         for poll, user_id in pending:

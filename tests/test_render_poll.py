@@ -21,7 +21,7 @@ SLOT = NOW + 2 * HOUR
 
 def make_poll(**overrides: Any) -> Poll:
     base: dict[str, Any] = {
-        "id": 7, "card_id": 1, "guild_id": "2001", "channel_id": "2002", "message_id": "5001",
+        "id": 7, "card_id": 1, "guild_id": "2001", "channel_id": "2002",
         "starter_id": "1001", "kind": "approval", "parent_poll_id": None, "state": "open", "created_at": 1,
         "closes_at": CLOSES, "closed_at": None, "ballot_size": 6, "pending_ballot_size": None, "sorted_at": None,
         "outcome": None, "winner_option_id": None, "session_id": None,
@@ -47,7 +47,7 @@ def make_view(*, options: tuple[PollOption, ...] | None = None, votes: tuple[Vot
 
 def home_jump(view: PollView) -> tuple[str, str, str]:
     """The poll's own message: where a home ballot links."""
-    return (view.poll.guild_id, view.poll.channel_id, view.poll.message_id)
+    return (view.poll.guild_id, view.poll.channel_id, "5001")
 
 
 def session_jump_of(view: PollView) -> tuple[str, str, str] | None:
@@ -362,7 +362,7 @@ def test_a_hostile_title_is_neutralised_in_the_message_and_the_ballot() -> None:
 # The provisional form: the first poll message, sent before the row exists -------------------------------
 
 def test_a_provisional_message_has_no_footer_and_no_answered_field() -> None:
-    view = make_view(poll=make_poll(id=0, message_id=""))
+    view = make_view(poll=make_poll(id=0))
     message = render.render_poll_message(view, instance_url=URL, provisional=True)
     embed = embed_of(message)
     assert "footer" not in embed

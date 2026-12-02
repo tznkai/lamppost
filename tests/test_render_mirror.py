@@ -47,7 +47,7 @@ def session() -> Session:
 
 def poll(**overrides: Any) -> Poll:
     base: dict[str, Any] = {
-        "id": 7, "card_id": 1, "guild_id": GAMES_GUILD, "channel_id": HOME_CHANNEL, "message_id": HOME_MESSAGE,
+        "id": 7, "card_id": 1, "guild_id": GAMES_GUILD, "channel_id": HOME_CHANNEL,
         "starter_id": "1001", "kind": "approval", "parent_poll_id": None, "state": "open", "created_at": 1,
         "closes_at": CLOSES, "closed_at": None, "ballot_size": 6, "pending_ballot_size": None, "sorted_at": None,
         "outcome": None, "winner_option_id": None, "session_id": 42,

@@ -51,14 +51,15 @@ ALLOWED_COLUMNS: dict[str, set[str]] = {
     "interactions": {"id", "enabled"},
     "card_interactions_off": {"card_id"},
     "reaction_degraded": {"channel_id", "alerted_at", "last_retry_at"},
-    "polls": {"id", "card_id", "guild_id", "channel_id", "message_id", "starter_id", "kind", "parent_poll_id", "state",
+    "polls": {"id", "card_id", "guild_id", "channel_id", "starter_id", "kind", "parent_poll_id", "state",
               "created_at", "closes_at", "closed_at", "ballot_size", "pending_ballot_size", "sorted_at", "outcome",
               "winner_option_id", "session_id", "scope_sub_id"},
     "poll_options": {"id", "poll_id", "position", "starts_at", "origin"},
-    "poll_ballots": {"poll_id", "user_id", "dm_channel_id", "dm_message_id", "dm_failed", "answered", "reminded",
-                     "via_sub_id"},
+    "poll_ballots": {"poll_id", "user_id", "dm_failed", "answered", "reminded", "via_sub_id"},
     "poll_votes": {"poll_id", "user_id", "option_id", "rank"},
     "fluxer_session_message": {"session_id", "message_id"},
+    "fluxer_poll_message": {"poll_id", "message_id"},
+    "fluxer_ballot_message": {"poll_id", "user_id", "dm_channel_id", "dm_message_id"},
 }
 
 STRICT_TABLES = {"card_location", "card_voice", "card_text_channel", "card_address", "card_manager", "card_probe",
@@ -66,7 +67,8 @@ STRICT_TABLES = {"card_location", "card_voice", "card_text_channel", "card_addre
                  "card_runtime", "wake_request_dm", "card_follow_role", "card_play_now_channel",
                  "play_now", "interactions", "card_interactions_off", "reaction_degraded", "rsvp_reaction",
                  "polls", "poll_options", "poll_ballots", "poll_votes", "subscription_follow_role", "mirror_message",
-                 "fluxer_card_message", "fluxer_copy_message", "fluxer_board_message", "fluxer_session_message"}
+                 "fluxer_card_message", "fluxer_copy_message", "fluxer_board_message", "fluxer_session_message",
+                 "fluxer_poll_message", "fluxer_ballot_message"}
 
 FORBIDDEN_TOKENS = {"nick", "nickname", "age", "birth", "birthday", "dob", "gender",
                     "member", "membership", "group"}

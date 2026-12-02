@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from lamppost.domain import cards, sessions, subscriptions
+from lamppost.domain import cards, polls, sessions, subscriptions
 from lamppost.ports import SurfaceRef
 from lamppost.store.db import Database
 from lamppost_fluxer import bindings
@@ -295,3 +295,116 @@ async def test_a_message_id_cannot_be_bound_to_two_sessions(db: Database, card_i
     with pytest.raises(sqlite3.IntegrityError, match="UNIQUE constraint failed"):
         await db.run(lambda c: bindings.set_session_message(c, second, MESSAGE))
     assert await db.run(lambda c: bindings.session_message(c, second)) is None
+
+
+# Poll messages and ballot DMs ---------------------------------------------------------------------------------
+
+BALLOT_DM_CHANNEL = "3006"
+BALLOT_DM = "5010"
+
+
+async def _poll(db: Database, card_id: int, *, parent: int | None = None, kind: str = "approval") -> int:
+    """A poll on the card's home scope. A card has one open poll per scope, so a second poll needs its own card."""
+    poll_id = await db.run(lambda c: polls.create(c, card_id=card_id, guild_id=GUILD, channel_id=CHANNEL,
+                                                  starter_id="1001", kind=kind, parent_poll_id=parent, now=1,
+                                                  closes_at=100, ballot_size=3, options=[(200, "offered")],
+                                                  recipients=["1002", "1003"]))
+    assert poll_id is not None
+    return poll_id
+
+
+async def _other_card(db: Database, slug: str) -> int:
+    return await db.run(lambda c: cards.create_card(c, slug=slug, title=slug.title(), author_id="1001", now=1))
+
+
+async def test_a_new_poll_has_no_message_until_it_is_bound(db: Database, card_id: int) -> None:
+    poll_id = await _poll(db, card_id)
+
+    assert await db.run(lambda c: bindings.poll_message(c, poll_id)) is None
+    assert await db.run(lambda c: bindings.poll_for_message(c, MESSAGE)) is None
+
+
+async def test_set_poll_message_binds_the_message_both_ways(db: Database, card_id: int) -> None:
+    poll_id = await _poll(db, card_id)
+
+    await db.run(lambda c: bindings.set_poll_message(c, poll_id, MESSAGE))
+
+    assert await db.run(lambda c: bindings.poll_message(c, poll_id)) == MESSAGE
+    assert await db.run(lambda c: bindings.poll_for_message(c, MESSAGE)) == poll_id
+
+
+async def test_surface_for_a_poll_message_names_the_poll(db: Database, card_id: int) -> None:
+    poll_id = await _poll(db, card_id)
+    await db.run(lambda c: bindings.set_poll_message(c, poll_id, MESSAGE))
+
+    assert await db.run(lambda c: bindings.surface_for_message(c, MESSAGE)) == SurfaceRef("poll", poll_id)
+
+
+async def test_a_message_id_cannot_be_bound_to_two_polls(db: Database, card_id: int) -> None:
+    first = await _poll(db, card_id)
+    second = await _poll(db, await _other_card(db, "beta"))
+    await db.run(lambda c: bindings.set_poll_message(c, first, MESSAGE))
+
+    with pytest.raises(sqlite3.IntegrityError, match="UNIQUE constraint failed"):
+        await db.run(lambda c: bindings.set_poll_message(c, second, MESSAGE))
+    assert await db.run(lambda c: bindings.poll_message(c, second)) is None
+
+
+async def test_clear_poll_message_if_clears_only_the_message_it_names(db: Database, card_id: int) -> None:
+    poll_id = await _poll(db, card_id)
+    await db.run(lambda c: bindings.set_poll_message(c, poll_id, MESSAGE))
+
+    assert await db.run(lambda c: bindings.clear_poll_message_if(c, poll_id, LATER_MESSAGE)) is False
+    assert await db.run(lambda c: bindings.poll_message(c, poll_id)) == MESSAGE
+    assert await db.run(lambda c: bindings.clear_poll_message_if(c, poll_id, MESSAGE)) is True
+    assert await db.run(lambda c: bindings.poll_message(c, poll_id)) is None
+    assert await db.run(lambda c: bindings.surface_for_message(c, MESSAGE)) is None
+
+
+async def test_deleting_a_poll_deletes_its_bindings(db: Database, card_id: int) -> None:
+    poll_id = await _poll(db, card_id)
+    await db.run(lambda c: bindings.set_poll_message(c, poll_id, MESSAGE))
+    await db.run(lambda c: bindings.set_ballot_message(c, poll_id, "1002", channel_id=BALLOT_DM_CHANNEL,
+                                                       message_id=BALLOT_DM))
+
+    assert await db.run(lambda c: polls.delete_open(c, poll_id)) is True
+
+    assert await db.run(lambda c: c.execute("SELECT COUNT(*) FROM fluxer_poll_message").fetchone()[0]) == 0
+    assert await db.run(lambda c: c.execute("SELECT COUNT(*) FROM fluxer_ballot_message").fetchone()[0]) == 0
+
+
+async def test_a_ballot_dm_is_bound_per_ballot_and_read_back(db: Database, card_id: int) -> None:
+    poll_id = await _poll(db, card_id)
+
+    await db.run(lambda c: bindings.set_ballot_message(c, poll_id, "1002", channel_id=BALLOT_DM_CHANNEL,
+                                                       message_id=BALLOT_DM))
+
+    assert await db.run(lambda c: bindings.ballot_message(c, poll_id, "1002")) == bindings.BallotMessage(
+        BALLOT_DM_CHANNEL, BALLOT_DM)
+    assert await db.run(lambda c: bindings.ballot_message(c, poll_id, "1003")) is None
+    assert await db.run(lambda c: bindings.ballot_messages(c, poll_id)) == {
+        "1002": bindings.BallotMessage(BALLOT_DM_CHANNEL, BALLOT_DM)}
+
+
+async def test_a_ballot_dm_binding_needs_its_ballot(db: Database, card_id: int) -> None:
+    poll_id = await _poll(db, card_id)
+
+    with pytest.raises(sqlite3.IntegrityError, match="FOREIGN KEY constraint failed"):
+        await db.run(lambda c: bindings.set_ballot_message(c, poll_id, "1009", channel_id=BALLOT_DM_CHANNEL,
+                                                           message_id=BALLOT_DM))
+
+
+async def test_clear_unbound_open_polls_removes_only_the_open_polls_with_no_message(db: Database,
+                                                                                   card_id: int) -> None:
+    bound = await _poll(db, card_id)
+    await db.run(lambda c: bindings.set_poll_message(c, bound, MESSAGE))
+    unbound = await _poll(db, await _other_card(db, "beta"))
+    closed_unbound = await _poll(db, await _other_card(db, "gamma"))
+    await db.run(lambda c: polls.close_if_open(c, closed_unbound, now=2, outcome="none", winner_option_id=None))
+
+    removed = await db.run(lambda c: bindings.clear_unbound_open_polls(c))
+
+    assert removed == [unbound]
+    assert await db.run(lambda c: polls.get(c, bound)) is not None
+    assert await db.run(lambda c: polls.get(c, closed_unbound)) is not None
+    assert await db.run(lambda c: polls.get(c, unbound)) is None

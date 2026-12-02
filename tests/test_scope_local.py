@@ -325,7 +325,7 @@ async def test_home_objects_never_reach_a_local_channel_and_local_objects_never_
         [row.channel_id for row in play_now.list_for_scope(c, s.local_id)]))
     assert all(channel == FAR_LOCAL for rows in local_rows for channel in rows)
     local_session_message = await s.db.run(lambda c: bindings.session_message(c, local_sessions[0].id))
-    local_message_ids = {LOCAL_MSG, local_session_message, local_poll.message_id, local_play.message_id}
+    local_message_ids = {LOCAL_MSG, local_session_message, (await fluxer_seed.shown_message(s.db, local_poll.id)), local_play.message_id}
     for request in s.state.requests[local_mark:]:
         if request.path.startswith((PLAY_MESSAGES, GAMES_PATH)):
             assert not any(f"/messages/{mid}" in request.path for mid in local_message_ids), request.path
@@ -377,7 +377,7 @@ async def test_a_runoff_pressed_after_the_copy_turns_redirect_is_refused_as_scop
     await turn_redirect(s)
     posted_before = len(posts_to(s, FAR_LOCAL))
 
-    await s.poll_flow.on_poll_reaction(poll.id, LOCAL_POLL, RUNOFF_EMOJI, poll.channel_id, poll.message_id)
+    await s.poll_flow.on_poll_reaction(poll.id, LOCAL_POLL, RUNOFF_EMOJI, poll.channel_id, (await fluxer_seed.shown_message(s.db, poll.id)))
 
     assert dm_texts(s, LOCAL_POLL)[-1] == text.POLL_SCOPE_GONE
     assert len(posts_to(s, FAR_LOCAL)) == posted_before, "no runoff poll was posted"
@@ -390,7 +390,7 @@ async def test_a_schedule_pressed_after_the_copy_turns_redirect_is_refused_as_sc
     await turn_redirect(s)
     posted_before = len(posts_to(s, FAR_LOCAL))
 
-    await s.poll_flow.on_poll_reaction(poll.id, LOCAL_POLL, SESSION_EMOJI, poll.channel_id, poll.message_id)
+    await s.poll_flow.on_poll_reaction(poll.id, LOCAL_POLL, SESSION_EMOJI, poll.channel_id, (await fluxer_seed.shown_message(s.db, poll.id)))
 
     assert dm_texts(s, LOCAL_POLL)[-1] == text.SESSION_SCOPE_GONE
     assert len(posts_to(s, FAR_LOCAL)) == posted_before, "no session was posted"

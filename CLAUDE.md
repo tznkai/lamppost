@@ -450,6 +450,14 @@ a session message), `session_commands.py` (`!session`), `session_chat.py` (the c
   (`poll_members.MembersUnavailable`).
 - A scope has at most one open poll: the home scope (NULL `scope_sub_id`) or one subscription's scope (the
   `polls_open_once` index).
+- Store, then show. A new poll (🗳️ or a runoff) is stored under the card lock first: the poll, its options and its
+  ballots, from `polls.create`. Then its message is posted (`PollFlow._show_poll`), then bound (`bindings.set_poll_message`),
+  all under that same lock. A failed post, or a reply with no valid message id, deletes the stored poll (`_undo`) and DMs
+  the presser `POLL_POST_FAILED`, so nothing is left behind and no message is posted for a failed store. A failed bind
+  deletes the posted message (`delete_unstored`) and the poll. A stored poll with no binding is not reachable: a vote
+  (`_vote_tx`), the DM reply lookup (`open_ballots`), the close job, the reminders, `!poll` (by number or link) and the
+  poll list each check `bindings.is_bound_poll` first. Ballot DMs are sent after the bind, so no ballot reaches a user
+  before the poll is shown. A second press waits for the card lock and then links the bound poll.
 - A runoff closes at min(now + `POLL_LENGTH_SECONDS`, earliest candidate time - 1 h - 10 min). With under 15 minutes
   left, 🔁 is refused (`POLL_RUNOFF_TOO_SOON`) and the presser is told to use 📅. A runoff keeps the parent's starter,
   and its candidates are the top three usable times that have votes; fewer than two is refused. The README's `### Polls`
@@ -570,13 +578,23 @@ a session message), `session_commands.py` (`!session`), `session_chat.py` (the c
   `cards.message_id`, `card_runtime.rendered_hash`, `card_subscription.message_id` and `content_hash`, and `board`'s
   message columns); core 0012 then dropped them.
   Only `lamppost_fluxer/bindings.py` reads or writes `fluxer_*` tables. Core tables hold no card, copy or board message
-  ids. Sessions, polls, play-now, mirrors, RSVPs and wake DMs still hold theirs until Phases 4 and 5 move them.
+  ids. Play-now, mirrors, RSVPs and wake DMs still hold theirs until Phase 5 moves them.
 - Session message binding (`lamppost_fluxer` migration 0002, `after-core: 12`, `fluxer_session_message`, keyed by session
   id): core 13 drops `sessions.message_id` after this copy (`-- needs-extra-sets`, `-- foreign-keys: off`, 12-step
   rebuild). A session is stored first and shown second: a stored session with no binding is never shown, and a failed
   show removes its row. Until the show binds it, the session has no jump link, its edit is skipped, and reconcile skips
   it (`reactors_no_message`), so the next-session line shows the time and count only. Each migration script commits on
   its own: a refused core 0013 leaves fluxer at 2 and core at 12, and a retry after the fix runs only 0013.
+- Poll message and ballot DM bindings (`lamppost_fluxer` migration 0003, `after-core: 13`): `fluxer_poll_message` (poll id,
+  message id) and `fluxer_ballot_message` (poll id, user id, DM channel, DM message; keyed by the ballot, so it cascades
+  with `poll_ballots`). The migration copies the core's `polls.message_id` and the ballot DM columns; a DM message id that
+  several ballots share is copied once, from the lowest ballot. Core 0014 (`-- needs-extra-sets`, `-- foreign-keys: off`,
+  12-step rebuild of `polls` and `poll_ballots`) drops those columns and keeps every other index, CHECK and the one open
+  poll per scope index. Poll and ballot ids are kept: neither table is AUTOINCREMENT, as before, so a deleted newest poll's
+  id can be reused exactly as it could before. The fluxer test pins at `core=13, extra={"fluxer": 3}` because the copy
+  reads the columns that core 0014 drops; the core test pins at `core=14`. Only `bindings.py` reads these tables
+  (`poll_message`, `set_poll_message`, `poll_for_message`, `is_bound_poll`, `ballot_message`, `ballot_messages`,
+  `set_ballot_message`, `clear_poll_message_if`, `clear_unbound_open_polls`). Core polls hold no poll message or DM id.
 - Reaction tables (migration 0006): `requests` is rebuilt with statuses `open`, `ready`, `expired` and `cleared`, and a
   partial unique index `requests_open_once` keeps one open row per card and requester. New tables: `wake_request_dm`
   (the admin DMs about a request), `card_follow_role` (`role_id` unique: a role follows one card), `card_play_now_channel`,

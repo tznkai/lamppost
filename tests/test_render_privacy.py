@@ -108,7 +108,7 @@ def member(user_id: str, roles: list[str]) -> dict[str, Any]:
 
 def poll_view() -> PollView:
     """A poll whose voters are the sentinel ids, so a rendering that read a voter would show it."""
-    poll = Poll(id=7, card_id=1, guild_id=GUILD, channel_id=GAMES, message_id="5020", starter_id=ADMIN, kind="approval",
+    poll = Poll(id=7, card_id=1, guild_id=GUILD, channel_id=GAMES, starter_id=ADMIN, kind="approval",
                 parent_poll_id=None, state="open", created_at=1, closes_at=1_800_086_400, closed_at=None, ballot_size=6,
                 pending_ballot_size=None, sorted_at=None, outcome=None, winner_option_id=None, session_id=None)
     options = (PollOption(1, 7, 0, 1_800_003_600, "offered"), PollOption(2, 7, 1, 1_800_007_200, "offered"))

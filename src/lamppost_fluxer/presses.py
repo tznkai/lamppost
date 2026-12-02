@@ -155,7 +155,8 @@ def _lookup(conn, channel_id: str, message_id: str) -> _Lookup | None:
 
 def _find_poll(conn, channel_id: str, message_id: str) -> int | None:
     """The id of the poll whose message this is, when it is in this channel."""
-    poll = polls.get_by_message(conn, message_id)
+    poll_id = bindings.poll_for_message(conn, message_id)
+    poll = None if poll_id is None else polls.get(conn, poll_id)
     if poll is None or poll.channel_id != channel_id:
         return None
     return poll.id

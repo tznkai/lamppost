@@ -192,7 +192,7 @@ async def store(world: World, *, starts: list[int], users: tuple[str, ...], kind
                 parent: int | None = None, message: str = POLL_MSG, scope: int | None = None,
                 channel: str = PLAY, guild: str = GUILD) -> int:
     def tx(conn: Any) -> int:
-        poll_id = polls.create(conn, card_id=world.card_id, guild_id=guild, channel_id=channel, message_id=message,
+        poll_id = fluxer_seed.create_poll(conn, card_id=world.card_id, guild_id=guild, channel_id=channel, message_id=message,
                                starter_id=STARTER, kind=kind, parent_poll_id=parent, now=NOW, closes_at=CLOSES,
                                ballot_size=6, options=[(s, "offered") for s in starts], recipients=list(users),
                                scope_sub_id=scope)
@@ -425,7 +425,7 @@ async def test_an_admin_starts_a_runoff_of_the_top_three_times_in_rank_order(wor
     assert dm_contents(world.state, VOTER_A) and dm_contents(world.state, VOTER_G)
     assert dm_contents(world.state, VOTER_B) == []
     assert dm_contents(world.state, ADMIN) == [text.POLL_RUNOFF_STARTED.format(
-        link=link_to(world, PLAY, runoff.message_id))]
+        link=link_to(world, PLAY, (await fluxer_seed.shown_message(world.db, runoff.id))))]
     assert (SESSION, BOT) in reaction_removals(world.state)
 
 
@@ -438,7 +438,7 @@ async def test_a_second_runoff_links_the_one_already_started(world: World) -> No
     await react(world, ADMIN, RUNOFF)
 
     assert dm_contents(world.state, ADMIN)[-1] == text.POLL_RUNOFF_EXISTS.format(
-        link=link_to(world, PLAY, runoff.message_id))
+        link=link_to(world, PLAY, (await fluxer_seed.shown_message(world.db, runoff.id))))
     count = await world.db.run(lambda c: c.execute("SELECT COUNT(*) FROM polls WHERE parent_poll_id = ?",
                                                    (parent,)).fetchone()[0])
     assert count == 1
@@ -538,14 +538,14 @@ async def test_a_closed_runoff_shows_its_rounds_gets_only_the_calendar_and_its_w
     closed = await stored(world, runoff_id)
     assert (closed.state, closed.outcome) == ("closed", "winner")
     assert closed.winner_option_id == await option_of(world, runoff_id, ONE)
-    path = f"/api/v1/channels/{PLAY}/messages/{runoff.message_id}"
+    path = f"/api/v1/channels/{PLAY}/messages/{(await fluxer_seed.shown_message(world.db, runoff.id))}"
     shown = str([r for r in world.state.requests if r.method == "PATCH" and r.path == path][-1].payload)
     assert "Round 1:" in shown and "Round 2:" in shown
     assert text.POLL_DROPPED.format(letter="c") in shown
     assert text.POLL_WINNER.format(letter="a", ts=ONE) in shown
-    assert set(world.state.reactions.get((PLAY, runoff.message_id), {})) == {SESSION}
+    assert set(world.state.reactions.get((PLAY, (await fluxer_seed.shown_message(world.db, runoff.id))), {})) == {SESSION}
 
-    await react(world, STARTER, SESSION, message=runoff.message_id)
+    await react(world, STARTER, SESSION, message=(await fluxer_seed.shown_message(world.db, runoff.id)))
 
     [(session_id, proposer, starts_at, _message)] = await sessions_all(world)
     assert (proposer, starts_at) == (STARTER, ONE)
@@ -690,11 +690,11 @@ async def test_a_runoff_reaction_on_a_closed_runoff_is_removed_and_starts_nothin
     assert (await stored(world, runoff.id)).state == "closed"
     posts_before = len(session_posts(world.state))
 
-    await react(world, STARTER, RUNOFF, message=runoff.message_id)
+    await react(world, STARTER, RUNOFF, message=(await fluxer_seed.shown_message(world.db, runoff.id)))
 
     assert await runoff_of(world, runoff.id) is None
     assert len(session_posts(world.state)) == posts_before
-    assert (RUNOFF, STARTER) in reaction_removals(world.state, runoff.message_id)
+    assert (RUNOFF, STARTER) in reaction_removals(world.state, (await fluxer_seed.shown_message(world.db, runoff.id)))
 
 
 async def test_an_admin_runoff_while_the_card_has_an_open_poll_links_that_poll_to_the_admin_only(
@@ -792,7 +792,7 @@ async def test_a_runoff_started_first_blocks_scheduling_and_the_starter_is_linke
     assert len(session_posts(world.state)) == posts_before
     assert (await stored(world, parent)).session_id is None
     assert dm_contents(world.state, STARTER)[-1] == text.POLL_SCHEDULE_RUNOFF_EXISTS.format(
-        link=link_to(world, PLAY, runoff.message_id))
+        link=link_to(world, PLAY, (await fluxer_seed.shown_message(world.db, runoff.id))))
     assert await runoff_of(world, runoff.id) is None
 
 
@@ -843,7 +843,7 @@ async def test_the_calendar_on_a_closed_runoff_still_schedules_the_runoff_winner
     await world.post.drain()
     assert (await stored(world, runoff.id)).outcome == "winner"
 
-    await react(world, STARTER, SESSION, message=runoff.message_id)
+    await react(world, STARTER, SESSION, message=(await fluxer_seed.shown_message(world.db, runoff.id)))
 
     [(_session_id, proposer, starts_at, _message)] = await sessions_all(world)
     assert (proposer, starts_at) == (STARTER, ONE)
@@ -885,7 +885,7 @@ async def test_a_runoff_that_closed_with_no_winner_still_blocks_its_parent_from_
     await world.post.drain()
     assert closed is not None and closed.outcome == "none"
     assert (await stored(world, runoff.id)).outcome == "none"
-    link = link_to(world, PLAY, runoff.message_id)
+    link = link_to(world, PLAY, (await fluxer_seed.shown_message(world.db, runoff.id)))
 
     await react(world, STARTER, SESSION)
 

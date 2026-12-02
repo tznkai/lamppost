@@ -16,6 +16,7 @@ from typing import Any
 import aiohttp
 import pytest
 
+from tests import fluxer_seed
 from fluxer_client.rest import FluxerREST
 from fluxer_client.roles import RoleCache
 from tests.dbutil import open_test_db
@@ -165,11 +166,11 @@ def seed(conn: Any) -> dict[str, int]:
         sessions.add_presence(conn, session, ATTENDEE, "going", NOW)
         sessions.recompute(conn, session, None, NOW)
 
-    home_poll = polls.create(conn, card_id=card_id, guild_id=HOME_GUILD, channel_id=HOME_CH,
+    home_poll = fluxer_seed.create_poll(conn, card_id=card_id, guild_id=HOME_GUILD, channel_id=HOME_CH,
                              message_id=HOME_POLL_MSG, starter_id=ADMIN, kind="approval", parent_poll_id=None,
                              now=NOW, closes_at=NOW + 86400, ballot_size=6,
                              options=[(STARTS, "offered"), (STARTS + 3600, "offered")], recipients=[ATTENDEE])
-    scope_poll = polls.create(conn, card_id=card_id, guild_id=FAR_GUILD, channel_id=FAR_CH,
+    scope_poll = fluxer_seed.create_poll(conn, card_id=card_id, guild_id=FAR_GUILD, channel_id=FAR_CH,
                               message_id=SCOPE_POLL_MSG, starter_id=ADMIN, kind="approval", parent_poll_id=None,
                               now=NOW, closes_at=NOW + 86400, ballot_size=6,
                               options=[(STARTS, "offered"), (STARTS + 3600, "offered")], recipients=[ATTENDEE],

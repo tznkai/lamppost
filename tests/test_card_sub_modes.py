@@ -212,7 +212,7 @@ async def seed_scope(world: World, card_id: int, sub_id: int) -> dict[str, int]:
             sessions.add_presence(conn, row, ADMIN, "going", NOW)
             sessions.add_presence(conn, row, ATTENDEE, "going", NOW)
             sessions.recompute(conn, row, None, NOW)
-        poll = polls.create(conn, card_id=card_id, guild_id=FAR, channel_id=FAR_COPY, message_id=SCOPE_POLL_MSG,
+        poll = fluxer_seed.create_poll(conn, card_id=card_id, guild_id=FAR, channel_id=FAR_COPY, message_id=SCOPE_POLL_MSG,
                             starter_id=ADMIN, kind="approval", parent_poll_id=None, now=NOW, closes_at=NOW + 86400,
                             ballot_size=6, options=[(STARTS, "offered"), (STARTS + 3600, "offered")],
                             recipients=[ATTENDEE], scope_sub_id=sub_id)
@@ -528,7 +528,7 @@ async def seed_home(world: World, card_id: int) -> tuple[int, int]:
         session_id = shown_session(conn, card_id=card_id, guild_id=GAMES, channel_id=GAMES_CH, message_id=HOME_MSG,
                                   starts_at=STARTS, ends_at=STARTS + 3600, proposer_id=ADMIN, now=NOW,
                                   location_text="Hall A")
-        poll_id = polls.create(conn, card_id=card_id, guild_id=GAMES, channel_id=GAMES_CH, message_id=HOME_POLL_MSG,
+        poll_id = fluxer_seed.create_poll(conn, card_id=card_id, guild_id=GAMES, channel_id=GAMES_CH, message_id=HOME_POLL_MSG,
                                starter_id=ADMIN, kind="approval", parent_poll_id=None, now=NOW,
                                closes_at=NOW + 86400, ballot_size=6, options=[(STARTS, "offered"),
                                                                              (STARTS + 3600, "offered")],
@@ -858,12 +858,12 @@ async def test_a_far_vote_and_a_far_rsvp_through_a_both_copy_survive_its_move_to
     poll_mirror = await world.db.run(lambda c: mirrors.get(c, "poll", poll_id, sub.id))
     session_mirror = await world.db.run(lambda c: mirrors.get(c, "session", session_id, sub.id))
     assert poll_mirror is not None and session_mirror is not None
-    open_desc = embed_text(world, HOME_PLAY, poll.message_id)
+    open_desc = embed_text(world, HOME_PLAY, (await fluxer_seed.shown_message(world.db, poll.id)))
 
     # The far voter answers the ballot by DM, and reacts going on B's session mirror.
     await flows.poll_flow.vote(FAR_VOTER, poll_id, "a", reply_channel_id=state.dm_channels[FAR_VOTER])
     await flows.poll_post.flush(poll_id)
-    voted_desc = embed_text(world, HOME_PLAY, poll.message_id)
+    voted_desc = embed_text(world, HOME_PLAY, (await fluxer_seed.shown_message(world.db, poll.id)))
     assert voted_desc != open_desc, "the far vote shows in the home poll"
     state.reactions[(FAR_COPY, session_mirror.message_id)] = {rsvp_reactions.GOING_EMOJI: [FAR_VOTER]}
     await flows.presses.on_reaction(events.ReactionAdd(
@@ -890,7 +890,7 @@ async def test_a_far_vote_and_a_far_rsvp_through_a_both_copy_survive_its_move_to
     view = await world.db.run(lambda c: poll_view.view(c, poll_id))
     assert view is not None and view.answered == 1
     assert await world.db.run(lambda c: polls.picks(c, poll_id, FAR_VOTER)) != []
-    assert embed_text(world, HOME_PLAY, poll.message_id) == voted_desc
+    assert embed_text(world, HOME_PLAY, (await fluxer_seed.shown_message(world.db, poll.id))) == voted_desc
     # (b) the far voter is still going with origin B, and the home session message shows the same count
     rows = await world.db.run(lambda c: sessions.rsvps_of(c, session_id))
     assert rows.get(FAR_VOTER, (None, None))[0] == "going"

@@ -11,8 +11,9 @@ from pathlib import Path
 
 import pytest
 
+from tests import fluxer_seed
 from tests.dbutil import open_test_db
-from lamppost.domain import play_now, polls
+from lamppost.domain import play_now
 from lamppost_fluxer import mirrors
 from tests.session_util import shown_session
 from lamppost.domain import cards, subscriptions
@@ -50,7 +51,7 @@ async def world(db: Database) -> dict[str, int]:
         sub_b = _both_sub(conn, card_id, CHANNEL_B)
         session_id = shown_session(conn, card_id=card_id, guild_id=GUILD, channel_id=HOME_CHANNEL,
                                   message_id="5001", starts_at=1000, ends_at=2000, proposer_id="1101", now=1)
-        poll_id = polls.create(conn, card_id=card_id, guild_id=GUILD, channel_id=HOME_CHANNEL, message_id="5002",
+        poll_id = fluxer_seed.create_poll(conn, card_id=card_id, guild_id=GUILD, channel_id=HOME_CHANNEL, message_id="5002",
                                starter_id="1101", kind="approval", parent_poll_id=None, now=1, closes_at=9000,
                                ballot_size=1, options=[(1000, "offered")], recipients=[])
         play_now_id = play_now.add(conn, card_id=card_id, guild_id=GUILD, channel_id=HOME_CHANNEL,

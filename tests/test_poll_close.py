@@ -17,6 +17,7 @@ from typing import Any
 import aiohttp
 import pytest
 
+from tests import fluxer_seed
 from fluxer_client.rest import FluxerREST
 from tests.dbutil import open_test_db
 from lamppost.domain import polls
@@ -111,7 +112,7 @@ def _card(conn: Any) -> int:
 async def store(world: World, *, starts: list[int], users: tuple[str, ...] = VOTERS, kind: str = "approval",
                 parent: int | None = None, message: str = POLL_MSG) -> int:
     def tx(conn: Any) -> int:
-        poll_id = polls.create(conn, card_id=world.card_id, guild_id=GUILD, channel_id=CHANNEL, message_id=message,
+        poll_id = fluxer_seed.create_poll(conn, card_id=world.card_id, guild_id=GUILD, channel_id=CHANNEL, message_id=message,
                                starter_id=ADMIN, kind=kind, parent_poll_id=parent, now=NOW, closes_at=CLOSES,
                                ballot_size=6, options=[(s, "offered") for s in starts], recipients=list(users))
         assert poll_id is not None
@@ -233,9 +234,8 @@ async def test_a_close_edits_the_poll_message_and_every_ballot_at_once_and_sends
     assert not [r for r in after if r.path == DM_OPEN]
     closed_text = text.POLL_BALLOT_CLOSED.split("{")[0]
     dm = world.state.dm_channels[VOTERS[0]]
-    ballot = await world.db.run(lambda c: polls.ballot(c, poll_id, VOTERS[0]))
-    assert ballot is not None and ballot.dm_message_id is not None
-    assert closed_text in world.state.messages[(dm, ballot.dm_message_id)]["content"]
+    dm_message = (await fluxer_seed.dm_of(world.db, poll_id, VOTERS[0])).message_id
+    assert closed_text in world.state.messages[(dm, dm_message)]["content"]
 
 
 async def test_an_approval_winner_seeds_the_calendar_and_the_repeat_button(world) -> None:
@@ -372,10 +372,9 @@ async def test_a_404_on_the_poll_message_during_a_vote_refresh_closes_the_poll_a
     assert reactions_on(world, POLL_MSG) == set()
     removed_text = text.POLL_BALLOT_REMOVED
     for user in VOTERS:
-        ballot = await world.db.run(lambda c, u=user: polls.ballot(c, poll_id, u))
-        assert ballot is not None and ballot.dm_message_id is not None
+        dm_message = (await fluxer_seed.dm_of(world.db, poll_id, user)).message_id
         dm = world.state.dm_channels[user]
-        assert world.state.messages[(dm, ballot.dm_message_id)]["content"] == removed_text
+        assert world.state.messages[(dm, dm_message)]["content"] == removed_text
 
 
 async def test_a_404_on_a_poll_that_is_already_closed_changes_nothing(world) -> None:

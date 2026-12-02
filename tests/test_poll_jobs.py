@@ -16,6 +16,7 @@ from typing import Any
 import aiohttp
 import pytest
 
+from tests import fluxer_seed
 from fluxer_client.rest import FluxerREST
 from tests.dbutil import open_test_db
 from lamppost.domain import polls
@@ -134,7 +135,7 @@ def _card(conn: Any) -> int:
 async def store(world: World, *, starts: list[int], users: tuple[str, ...] = VOTERS, kind: str = "approval",
                 parent: int | None = None, message: str = POLL_MSG, card_id: int | None = None) -> int:
     def tx(conn: Any) -> int:
-        poll_id = polls.create(conn, card_id=card_id or world.card_id, guild_id=GUILD, channel_id=CHANNEL,
+        poll_id = fluxer_seed.create_poll(conn, card_id=card_id or world.card_id, guild_id=GUILD, channel_id=CHANNEL,
                                message_id=message, starter_id=ADMIN, kind=kind, parent_poll_id=parent, now=NOW,
                                closes_at=CLOSES, ballot_size=6, options=[(s, "offered") for s in starts],
                                recipients=list(users))

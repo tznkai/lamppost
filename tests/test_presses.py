@@ -21,7 +21,7 @@ from fluxer_client import events
 from fluxer_client.rest import FluxerREST, encode_emoji
 from tests import fluxer_seed
 from tests.dbutil import open_test_db
-from lamppost.domain import interaction_settings, play_now, polls
+from lamppost.domain import interaction_settings, play_now
 from lamppost_fluxer import text, reaction_health
 from lamppost.domain import cards, subscriptions
 from lamppost_fluxer.config import Config
@@ -224,7 +224,7 @@ def reaction_remove(user: str = PRESSER, channel: str = GAMES, message: str = CA
 
 def store_poll(conn) -> int:
     """An open approval poll in POLL_CHANNEL, on POLL_MSG, for the seeded card."""
-    poll_id = polls.create(conn, card_id=CARD_ID, guild_id=GUILD, channel_id=POLL_CHANNEL, message_id=POLL_MSG,
+    poll_id = fluxer_seed.create_poll(conn, card_id=CARD_ID, guild_id=GUILD, channel_id=POLL_CHANNEL, message_id=POLL_MSG,
                            starter_id=ADMIN, kind="approval", parent_poll_id=None, now=1, closes_at=10**9,
                            ballot_size=2, options=[(10**9, "offered")], recipients=[PRESSER])
     assert poll_id is not None

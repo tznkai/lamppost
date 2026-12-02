@@ -19,6 +19,7 @@ import pytest
 
 from fluxer_client.rest import FluxerHTTPError, FluxerREST
 from tests.dbutil import open_test_db
+from lamppost_fluxer import bindings
 from lamppost_fluxer import render
 from lamppost.domain import sessions
 from tests.session_util import shown_session
@@ -766,10 +767,10 @@ def _poll(conn: sqlite3.Connection, card_id: int, *, state: str, created_at: int
     """A poll with two options, one ballot and one vote on the first option. It is opened, then closed in place,
     because the outcome and winner columns are checked against each other. A session link needs a winner."""
     cur = conn.execute(
-        "INSERT INTO polls (card_id, guild_id, channel_id, message_id, starter_id, kind, state, created_at, "
-        "closes_at, ballot_size) VALUES (?, '1001', '1002', ?, '1001', 'approval', 'open', ?, ?, 6)",
-        (card_id, str(next(_POLL_MESSAGES)), created_at, created_at + 3600))
+        "INSERT INTO polls (card_id, guild_id, channel_id, starter_id, kind, state, created_at, closes_at, ballot_size) "
+        "VALUES (?, '1001', '1002', '1001', 'approval', 'open', ?, ?, 6)", (card_id, created_at, created_at + 3600))
     poll_id = cur.lastrowid
+    bindings.set_poll_message(conn, poll_id, str(next(_POLL_MESSAGES)))
     first = conn.execute("INSERT INTO poll_options (poll_id, position, starts_at, origin) "
                          "VALUES (?, 0, ?, 'offered')", (poll_id, STARTS)).lastrowid
     conn.execute("INSERT INTO poll_options (poll_id, position, starts_at, origin) VALUES (?, 1, ?, 'offered')",

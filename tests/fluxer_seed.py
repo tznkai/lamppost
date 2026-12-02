@@ -13,8 +13,10 @@ from __future__ import annotations
 import sqlite3
 from collections.abc import Sequence
 from dataclasses import dataclass, fields
+from typing import Any
 
-from lamppost.domain import cards, subscriptions
+from lamppost.domain import cards, polls, subscriptions
+from lamppost.store.db import Database
 from lamppost_fluxer import bindings
 
 
@@ -84,3 +86,31 @@ def view_board(conn: sqlite3.Connection) -> BoardState:
     if stored is None:
         return BoardState(None, None, None)
     return BoardState(stored.channel_id, stored.message_id, stored.content_hash)
+
+
+def create_poll(conn: sqlite3.Connection, *, message_id: str, **poll: Any) -> int:
+    """Stores a poll the way the adapter does: the row first, then its message bound to it. `poll` is the keyword arguments
+    of `polls.create`. The scope must have no open poll, as `polls.create` requires."""
+    poll_id = polls.create(conn, **poll)
+    assert poll_id is not None, "the scope already has an open poll"
+    bindings.set_poll_message(conn, poll_id, message_id)
+    return poll_id
+
+
+def ballot_dm(conn: sqlite3.Connection, poll_id: int, user_id: str, channel_id: str, message_id: str) -> None:
+    """Binds a ballot's DM the way the adapter does after it sends the DM."""
+    bindings.set_ballot_message(conn, poll_id, user_id, channel_id=channel_id, message_id=message_id)
+
+
+async def shown_message(db: Database, poll_id: int) -> str:
+    """The message a poll is shown in. The poll must be bound."""
+    message_id = await db.run(lambda c: bindings.poll_message(c, poll_id))
+    assert message_id is not None, "the poll is not shown"
+    return message_id
+
+
+async def dm_of(db: Database, poll_id: int, user_id: str) -> bindings.BallotMessage:
+    """Where a ballot's DM was sent. The ballot must have been sent."""
+    dm = await db.run(lambda c: bindings.ballot_message(c, poll_id, user_id))
+    assert dm is not None, "the ballot has no DM"
+    return dm

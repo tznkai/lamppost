@@ -13,7 +13,6 @@ from typing import Any
 import pytest
 
 import lamppost.store.db as dbmod
-from tests.dbutil import open_test_db
 from tests.migration_util import open_at
 from lamppost.store.db import Database, DatabaseRefused
 
@@ -21,8 +20,9 @@ POLL_TABLES = ("polls", "poll_options", "poll_ballots", "poll_votes")
 
 
 @pytest.fixture
-async def db(tmp_path: Path) -> AsyncIterator[Database]:
-    database = open_test_db(tmp_path / "panel.db")
+async def db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Database]:
+    """Pinned to core 9: the poll message id this seed writes leaves polls at core 14."""
+    database = open_at(tmp_path / "panel.db", monkeypatch, core=9)
     try:
         yield database
     finally:

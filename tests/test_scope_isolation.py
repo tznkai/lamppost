@@ -92,7 +92,8 @@ SCOPE_LOG_FIELDS = ID_KEYS | {"sub_id", "mode", "count", "reason", "card_id", "k
                               "session_id", "poll_id", "scope_sub_id", "via_sub_id"}
 OBJECT_ROWS_SQL = ("SELECT 'session', s.id, s.scope_sub_id, s.channel_id, b.message_id FROM sessions s "
                    "LEFT JOIN fluxer_session_message b ON b.session_id = s.id UNION ALL "
-                   "SELECT 'poll', id, scope_sub_id, channel_id, message_id FROM polls UNION ALL "
+                   "SELECT 'poll', p.id, p.scope_sub_id, p.channel_id, b.message_id FROM polls p "
+                   "LEFT JOIN fluxer_poll_message b ON b.poll_id = p.id UNION ALL "
                    "SELECT 'play_now', id, scope_sub_id, channel_id, message_id FROM play_now")
 MIRROR_ROWS_SQL = (
     "SELECT CASE WHEN session_id IS NOT NULL THEN 'session' WHEN poll_id IS NOT NULL THEN 'poll' ELSE 'play_now' END, "

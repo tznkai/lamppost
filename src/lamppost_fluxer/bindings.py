@@ -13,7 +13,7 @@ from __future__ import annotations
 import sqlite3
 from dataclasses import dataclass
 
-from lamppost.domain import cards, sessions, subscriptions
+from lamppost.domain import cards, polls, sessions, subscriptions
 from lamppost.ports import SurfaceRef
 
 
@@ -185,11 +185,85 @@ def session_for_message(conn: sqlite3.Connection, message_id: str) -> int | None
     return None if row is None else row[0]
 
 
+# Poll messages and ballot DMs ---------------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class BallotMessage:
+    channel_id: str
+    message_id: str
+
+
+def poll_message(conn: sqlite3.Connection, poll_id: int) -> str | None:
+    """The message a poll is shown in, or None while it has none: a stored poll is not shown until it is bound, and a
+    poll whose post failed is deleted instead. Every reader of a poll's message goes through here."""
+    row = conn.execute("SELECT message_id FROM fluxer_poll_message WHERE poll_id = ?", (poll_id,)).fetchone()
+    return None if row is None else row[0]
+
+
+def is_bound_poll(conn: sqlite3.Connection, poll_id: int) -> bool:
+    """Whether a poll is shown. A poll that is stored but not yet bound is not reachable by ballots, reminders, the close
+    job, `!poll` or a vote: each of those checks this first."""
+    return conn.execute("SELECT 1 FROM fluxer_poll_message WHERE poll_id = ?", (poll_id,)).fetchone() is not None
+
+
+def set_poll_message(conn: sqlite3.Connection, poll_id: int, message_id: str) -> None:
+    """Binds a stored poll to the message it was shown in. A poll has one message, set once. A message id already bound
+    to another poll raises IntegrityError, which the caller treats as a failed bind."""
+    conn.execute("INSERT INTO fluxer_poll_message (poll_id, message_id) VALUES (?, ?)", (poll_id, message_id))
+
+
+def clear_poll_message_if(conn: sqlite3.Connection, poll_id: int, message_id: str) -> bool:
+    """Forgets a poll's message only if it is still this one. Returns whether it was forgotten. No production caller yet:
+    a failed show removes the whole poll instead."""
+    cur = conn.execute("DELETE FROM fluxer_poll_message WHERE poll_id = ? AND message_id = ?", (poll_id, message_id))
+    return cur.rowcount == 1
+
+
+def poll_for_message(conn: sqlite3.Connection, message_id: str) -> int | None:
+    """The poll shown in this message, or None."""
+    row = conn.execute("SELECT poll_id FROM fluxer_poll_message WHERE message_id = ?", (message_id,)).fetchone()
+    return None if row is None else row[0]
+
+
+def clear_unbound_open_polls(conn: sqlite3.Connection) -> list[int]:
+    """Removes every open poll that has no message: one stored and never shown, left by a crash between the store and the
+    bind. Only startup calls it, before the gateway and the poller start, so no post is in flight. The candidates are
+    read here and the core deletes each one only while it is still open. Returns the removed poll ids, in id order. A
+    runoff child removed this way leaves its parent as it is (see `polls.delete_open`)."""
+    rows = conn.execute(
+        "SELECT p.id FROM polls p WHERE p.state = 'open' "
+        "AND NOT EXISTS (SELECT 1 FROM fluxer_poll_message m WHERE m.poll_id = p.id) ORDER BY p.id").fetchall()
+    return [poll_id for (poll_id,) in rows if polls.delete_open(conn, poll_id)]
+
+
+def ballot_message(conn: sqlite3.Connection, poll_id: int, user_id: str) -> BallotMessage | None:
+    """Where a ballot's DM is, or None while no DM was sent (a failed DM, or a ballot not yet sent)."""
+    row = conn.execute("SELECT dm_channel_id, dm_message_id FROM fluxer_ballot_message WHERE poll_id = ? AND user_id = ?",
+                       (poll_id, user_id)).fetchone()
+    return None if row is None else BallotMessage(row[0], row[1])
+
+
+def ballot_messages(conn: sqlite3.Connection, poll_id: int) -> dict[str, BallotMessage]:
+    """Every sent ballot DM of a poll, keyed by user id."""
+    rows = conn.execute("SELECT user_id, dm_channel_id, dm_message_id FROM fluxer_ballot_message WHERE poll_id = ?",
+                        (poll_id,)).fetchall()
+    return {user_id: BallotMessage(channel_id, message_id) for user_id, channel_id, message_id in rows}
+
+
+def set_ballot_message(conn: sqlite3.Connection, poll_id: int, user_id: str, *, channel_id: str,
+                       message_id: str) -> None:
+    """Stores a ballot's DM after it is sent. It replaces the DM the ballot held. The ballot must exist (foreign key)."""
+    conn.execute(
+        "INSERT INTO fluxer_ballot_message (poll_id, user_id, dm_channel_id, dm_message_id) VALUES (?, ?, ?, ?) "
+        "ON CONFLICT (poll_id, user_id) DO UPDATE SET dm_channel_id = excluded.dm_channel_id, "
+        "dm_message_id = excluded.dm_message_id", (poll_id, user_id, channel_id, message_id))
+
+
 # Lookup -------------------------------------------------------------------------------------------------------
 
 def surface_for_message(conn: sqlite3.Connection, message_id: str) -> SurfaceRef | None:
     """What a Fluxer message is, from its id: the board (object id 1), a card (its card id), a copy (its
-    subscription id) or a session (its session id). None for any other message. The caller checks the channel and
+    subscription id), a session (its session id) or a poll (its poll id). None for any other message. The caller checks the channel and
     the card's state."""
     if conn.execute("SELECT 1 FROM fluxer_board_message WHERE message_id = ?", (message_id,)).fetchone():
         return SurfaceRef("board", 1)
@@ -202,6 +276,9 @@ def surface_for_message(conn: sqlite3.Connection, message_id: str) -> SurfaceRef
     row = conn.execute("SELECT session_id FROM fluxer_session_message WHERE message_id = ?", (message_id,)).fetchone()
     if row is not None:
         return SurfaceRef("session", row[0])
+    row = conn.execute("SELECT poll_id FROM fluxer_poll_message WHERE message_id = ?", (message_id,)).fetchone()
+    if row is not None:
+        return SurfaceRef("poll", row[0])
     return None
 
 

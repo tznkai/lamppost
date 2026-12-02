@@ -201,16 +201,15 @@ async def mirror_of(world: World, poll_id: int, sub_id: int) -> mirrors.Mirror |
 
 
 async def ballot_text(world: World, poll_id: int, user: str) -> str:
-    found = await ballot(world, poll_id, user)
-    assert found.dm_channel_id is not None and found.dm_message_id is not None
-    return str(world.state.messages[(found.dm_channel_id, found.dm_message_id)]["content"])
+    dm = await fluxer_seed.dm_of(world.db, poll_id, user)
+    return str(world.state.messages[(dm.channel_id, dm.message_id)]["content"])
 
 
 async def home_ids(world: World, poll_id: int) -> tuple[str, str]:
     """The home poll's (channel id, message id)."""
     poll = await world.db.run(lambda c: polls.get(c, poll_id))
     assert poll is not None
-    return poll.channel_id, poll.message_id
+    return poll.channel_id, (await fluxer_seed.shown_message(world.db, poll.id))
 
 
 def post_count(world: World, channel: str) -> int:

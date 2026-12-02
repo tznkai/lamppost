@@ -193,7 +193,7 @@ def records_named(captured: pytest.LogCaptureFixture, name: str) -> list[logging
 
 
 def poll_message_ids(conn: Any) -> set[str]:
-    return {row[0] for row in conn.execute("SELECT message_id FROM polls")}
+    return {row[0] for row in conn.execute("SELECT message_id FROM fluxer_poll_message")}
 
 
 def picks_of(conn: Any, poll_id: int, user: str) -> list[tuple[int, int | None]]:
@@ -226,7 +226,7 @@ async def test_a_full_poll_scenario_never_touches_the_games_channel_and_logs_no_
     poll = await s.db.run(lambda c: polls.open_for_card(c, s.card_id))
     assert poll is not None, "the 🗳️ press should open a poll"
     assert poll.id == 1 and poll.channel_id == PLAY and poll.closes_at == NOW + DAY
-    poll_id, poll_message = poll.id, poll.message_id
+    poll_id, poll_message = poll.id, (await fluxer_seed.shown_message(s.db, poll.id))
     assert set(s.state.dm_channels) == {STARTER, *HOLDERS}, "ballots go to the starter and the holders only"
     for uid in (STARTER, *HOLDERS):
         assert await s.db.run(lambda c, u=uid: polls.ballot(c, poll_id, u)) is not None
@@ -292,7 +292,7 @@ async def test_a_full_poll_scenario_never_touches_the_games_channel_and_logs_no_
     # 7. The starter presses 📅 on the closed runoff: a session in the session channel. The starter and each voter for
     #    Friday get one DM link each.
     before = {uid: dm_count(s, uid) for uid in (STARTER, *HOLDERS)}
-    await s.presses.on_reaction(reaction(STARTER, PLAY, runoff.message_id, SESSION_EMOJI, guild=GUILD))
+    await s.presses.on_reaction(reaction(STARTER, PLAY, (await fluxer_seed.shown_message(s.db, runoff.id)), SESSION_EMOJI, guild=GUILD))
     await s.poll_post.drain()
     scheduled = await s.db.run(lambda c: polls.get(c, runoff.id))
     assert scheduled is not None and scheduled.session_id is not None
@@ -310,7 +310,7 @@ async def test_a_full_poll_scenario_never_touches_the_games_channel_and_logs_no_
     assert len(card_posts(s.state)) == 1 and len(board_posts(s.state)) == 1
 
     poll_messages = await s.db.run(lambda c: poll_message_ids(c))
-    assert {poll_message, runoff.message_id} <= poll_messages
+    assert {poll_message, (await fluxer_seed.shown_message(s.db, runoff.id))} <= poll_messages
     games_edits = [r for r in s.state.requests
                    if r.method == "PATCH" and r.path.startswith(f"/api/v1/channels/{GAMES}/messages/")]
     for request in games_edits:

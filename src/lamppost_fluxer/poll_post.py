@@ -19,7 +19,7 @@ from typing import Any
 
 from fluxer_client.rest import FluxerHTTPError, FluxerREST
 from lamppost.domain import poll_count, polls
-from lamppost_fluxer import mirrors, notify, render, poll_view
+from lamppost_fluxer import bindings, mirrors, notify, render, poll_view
 from lamppost.domain import subscriptions
 from lamppost_fluxer.config import Config
 from lamppost.store.db import Database
@@ -58,19 +58,32 @@ def _reason(exc: Exception) -> str:
     return f"http_{exc.status}" if isinstance(exc, FluxerHTTPError) else type(exc).__name__
 
 
-def _read_poll(conn: sqlite3.Connection, poll_id: int) -> tuple[PollView, list[Ballot]] | None:
+@dataclass(frozen=True)
+class _Loaded:
+    """One poll as the flushes and sends read it: the view, the ballots, and the Fluxer messages bound to them. The
+    message is None while the poll is not shown, and a ballot has no entry while its DM was never sent."""
+    view: PollView
+    ballots: list[Ballot]
+    message_id: str | None
+    dms: dict[str, bindings.BallotMessage]
+
+
+def _read_poll(conn: sqlite3.Connection, poll_id: int) -> _Loaded | None:
     view = poll_view.view(conn, poll_id)
     if view is None:
         return None
-    return view, polls.ballots(conn, poll_id)
+    return _Loaded(view, polls.ballots(conn, poll_id), bindings.poll_message(conn, poll_id),
+                   bindings.ballot_messages(conn, poll_id))
 
 
 def poll_jump(conn: sqlite3.Connection, poll: polls.Poll, via_sub_id: int | None) -> tuple[str, str, str] | None:
-    """The (guild, channel, message) a ballot or reminder links to. A home ballot (no via) links the home poll. A far
-    ballot links its subscription's mirror, in that subscription's community, or nothing when the mirror is gone. The
-    home poll is never returned for a far ballot: a far ballot has no fallback to a home link."""
+    """The (guild, channel, message) a ballot or reminder links to. A home ballot (no via) links the home poll, or nothing
+    while the poll has no message. A far ballot links its subscription's mirror, in that subscription's community, or
+    nothing when the mirror is gone. The home poll is never returned for a far ballot: a far ballot has no fallback to a
+    home link."""
     if via_sub_id is None:
-        return poll.guild_id, poll.channel_id, poll.message_id
+        message_id = bindings.poll_message(conn, poll.id)
+        return None if message_id is None else (poll.guild_id, poll.channel_id, message_id)
     mirror = mirrors.get(conn, "poll", poll.id, via_sub_id)
     sub = subscriptions.get_by_id(conn, via_sub_id)
     if mirror is None or sub is None:
@@ -167,7 +180,7 @@ class PollPost:
         loaded = await self._db.run(lambda conn: _read_poll(conn, poll_id))
         if loaded is None:
             return False
-        view, ballots = loaded
+        view, ballots = loaded.view, loaded.ballots
         found = next((ballot for ballot in ballots if ballot.user_id == user_id), None)
         if found is None:
             return False
@@ -178,8 +191,8 @@ class PollPost:
             await self._db.run(lambda conn: polls.mark_dm_failed(conn, poll_id, user_id))
             return False
         channel_id, message_id = sent
-        await self._db.run(lambda conn: polls.set_ballot_message(conn, poll_id, user_id, channel_id=channel_id,
-                                                                 message_id=message_id))
+        await self._db.run(lambda conn: bindings.set_ballot_message(conn, poll_id, user_id, channel_id=channel_id,
+                                                                    message_id=message_id))
         self._remember(poll_id, channel_id, message_id, _canonical({"content": content}))
         return True
 
@@ -219,9 +232,9 @@ class PollPost:
     async def seed_closed(self, poll_id: int) -> None:
         """Add 📅, and 🔁 for an approval poll, to a closed poll message with a winner (pacer before each)."""
         loaded = await self._db.run(lambda conn: _read_poll(conn, poll_id))
-        if loaded is None:
+        if loaded is None or loaded.message_id is None:
             return
-        view = loaded[0]
+        view = loaded.view
         if self._refused(view):
             return
         if view.poll.outcome != "winner":
@@ -229,7 +242,7 @@ class PollPost:
         for emoji in self._emojis(view):
             await self._pacer.wait(view.poll.channel_id)
             try:
-                await self._rest.add_reaction(view.poll.channel_id, view.poll.message_id, emoji)
+                await self._rest.add_reaction(view.poll.channel_id, loaded.message_id, emoji)
             except Exception as exc:  # noqa: BLE001 - a missing seed is logged; the poll stays usable
                 log_event(log, "poll_seed_failed", level=logging.WARNING, poll_id=poll_id, reason=_reason(exc))
                 return
@@ -237,9 +250,9 @@ class PollPost:
     async def unseed_closed(self, poll_id: int) -> None:
         """Remove the bot's own 📅/🔁 (used once a closed poll is acted on)."""
         loaded = await self._db.run(lambda conn: _read_poll(conn, poll_id))
-        if loaded is None:
+        if loaded is None or loaded.message_id is None:
             return
-        view = loaded[0]
+        view = loaded.view
         if self._refused(view):
             return
         bot_id = self._identity.user_id
@@ -249,7 +262,7 @@ class PollPost:
         for emoji in self._emojis(view):
             await self._pacer.wait(view.poll.channel_id)
             try:
-                await self._rest.remove_reaction(view.poll.channel_id, view.poll.message_id, emoji, bot_id)
+                await self._rest.remove_reaction(view.poll.channel_id, loaded.message_id, emoji, bot_id)
             except Exception as exc:  # noqa: BLE001 - a failed removal is logged; the next emoji is still removed
                 if not (isinstance(exc, FluxerHTTPError) and exc.status == 404):
                     log_event(log, "poll_unseed_failed", level=logging.WARNING, poll_id=poll_id, reason=_reason(exc))
@@ -259,14 +272,14 @@ class PollPost:
         is refused before any REST call, the channel's pacer runs first, and a failure is logged and not raised. A 404 means
         the reaction is already gone."""
         loaded = await self._db.run(lambda conn: _read_poll(conn, poll_id))
-        if loaded is None:
+        if loaded is None or loaded.message_id is None:
             return
-        view = loaded[0]
+        view = loaded.view
         if self._refused(view):
             return
         await self._pacer.wait(view.poll.channel_id)
         try:
-            await self._rest.remove_reaction(view.poll.channel_id, view.poll.message_id, emoji, user_id)
+            await self._rest.remove_reaction(view.poll.channel_id, loaded.message_id, emoji, user_id)
         except Exception as exc:  # noqa: BLE001 - a failed removal is logged; the poll action is not undone by it
             if not (isinstance(exc, FluxerHTTPError) and exc.status == 404):
                 log_event(log, "poll_reaction_remove_failed", level=logging.WARNING, poll_id=poll_id,
@@ -374,34 +387,35 @@ class PollPost:
         loaded = await self._db.run(lambda conn: _read_poll(conn, poll_id))
         if loaded is None:
             return False
-        view, ballots = loaded
+        view = loaded.view
         if self._refused(view):
             return False
         gone = False
-        if dirty.message and view.poll.outcome != "removed":
-            gone = await self._edit_poll_message(view)
+        if dirty.message and view.poll.outcome != "removed" and loaded.message_id is not None:
+            gone = await self._edit_poll_message(view, loaded.message_id)
         if dirty.message:
             await self._edit_mirrors(view)
         jumps = await self._db.run(lambda conn: {ballot.via_sub_id: poll_jump(conn, view.poll, ballot.via_sub_id)
-                                                 for ballot in ballots})
-        for ballot in ballots:
-            if ballot.dm_channel_id is None or ballot.dm_message_id is None:
+                                                 for ballot in loaded.ballots})
+        for ballot in loaded.ballots:
+            dm = loaded.dms.get(ballot.user_id)
+            if dm is None:
                 continue
             if dirty.everyone or ballot.user_id in dirty.ballots:
-                await self._edit_ballot(view, ballot, jumps[ballot.via_sub_id])
+                await self._edit_ballot(view, ballot.user_id, dm, jumps[ballot.via_sub_id])
         if view.poll.state == "closed":
             self._last.pop(poll_id, None)   # a later edit re-renders and sends; only the cache is dropped
         return gone
 
-    async def _edit_poll_message(self, view: PollView) -> bool:
+    async def _edit_poll_message(self, view: PollView, message_id: str) -> bool:
         poll = view.poll
         payload = render.render_poll_message(view, instance_url=self._config.instance_url, rounds=_rounds(view),
                                              session_jump=view.session_link)
         canonical = _canonical(payload)
-        if self._unchanged(poll.id, poll.channel_id, poll.message_id, canonical):
+        if self._unchanged(poll.id, poll.channel_id, message_id, canonical):
             return False
         try:
-            await self._rest.edit_message(poll.channel_id, poll.message_id, embeds=payload["embeds"],
+            await self._rest.edit_message(poll.channel_id, message_id, embeds=payload["embeds"],
                                           allowed_mentions=payload["allowed_mentions"])
         except FluxerHTTPError as exc:
             if exc.status == 404:
@@ -412,7 +426,7 @@ class PollPost:
         except Exception as exc:  # noqa: BLE001 - a failed edit is logged; the next change edits it again
             log_event(log, "poll_edit_failed", level=logging.WARNING, poll_id=poll.id, reason=_reason(exc))
             return False
-        self._remember(poll.id, poll.channel_id, poll.message_id, canonical)
+        self._remember(poll.id, poll.channel_id, message_id, canonical)
         return False
 
     async def _edit_mirrors(self, view: PollView) -> None:
@@ -429,11 +443,11 @@ class PollPost:
                 log_event(log, "poll_mirror_failed", level=logging.WARNING, poll_id=view.poll.id, sub_id=row.sub_id,
                           reason=type(exc).__name__)
 
-    async def _edit_ballot(self, view: PollView, ballot: Ballot, jump: tuple[str, str, str] | None) -> None:
-        assert ballot.dm_channel_id is not None and ballot.dm_message_id is not None
-        content = self._ballot_content(view, ballot.user_id, jump)
+    async def _edit_ballot(self, view: PollView, user_id: str, dm: bindings.BallotMessage,
+                           jump: tuple[str, str, str] | None) -> None:
+        content = self._ballot_content(view, user_id, jump)
         canonical = _canonical({"content": content})
-        channel_id, message_id = ballot.dm_channel_id, ballot.dm_message_id
+        channel_id, message_id = dm.channel_id, dm.message_id
         if self._unchanged(view.poll.id, channel_id, message_id, canonical):
             return
         try:

@@ -898,7 +898,7 @@ def test_fluxer_0001_runs_on_a_file_left_exactly_at_core_11(tmp_path: Path, monk
     rows = seed_v10(path, monkeypatch)
     open_at(path, monkeypatch, core=11).close()          # core 11 without the fluxer set, as a crash leaves it
 
-    lamppost.app.open_database(path).close()
+    open_at(path, monkeypatch, core=13, extra={"fluxer": 2}).close()   # both fluxer migrations, then core 12 and 13
 
     with contextlib.closing(sqlite3.connect(path)) as c:
         assert c.execute("PRAGMA user_version").fetchone() == (13,)
