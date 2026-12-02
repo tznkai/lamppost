@@ -22,6 +22,7 @@ from fluxer_client.roles import RoleCache
 from fluxer_client.rest import FluxerREST
 from tests import fluxer_seed
 from tests.dbutil import open_test_db
+from lamppost_fluxer.admin import admins_of
 from lamppost.domain import polls
 from lamppost_fluxer import text
 from lamppost.domain import sessions
@@ -29,7 +30,8 @@ from lamppost.domain import cards
 from lamppost.domain.locks import CardLocks
 from lamppost_fluxer.config import Config
 from lamppost.domain.dm_backoff import DmBackoff
-from lamppost_fluxer.dm_router import DmRouter, NonAdminLimiter
+from lamppost.domain.policy import NonAdminLimiter
+from lamppost_fluxer.dm_router import DmRouter
 from lamppost_fluxer.games import BotIdentity, GamesGuild
 from lamppost_fluxer.interactions import Interactions
 from lamppost.logs import FIELDS_ATTR, JsonFormatter
@@ -105,7 +107,7 @@ async def scenario(tmp_path: Path, aiohttp_server: Any) -> AsyncIterator[Scenari
             identity = BotIdentity(user_id=BOT_ID)
             games_guild = GamesGuild(rest, config)
             backoff = DmBackoff(config.dm_backoff_seconds, clock=clock)
-            limiter = NonAdminLimiter(config, clock=clock)
+            limiter = NonAdminLimiter(admins_of(config), clock=clock)
             seeder = Seeder(rest=rest, pacer=pacer, db=database)
             session_post = SessionPost(db=database, rest=rest, config=config, pacer=pacer, backoff=backoff)
             session_flow = SessionFlow(db=database, rest=rest, config=config, locks=locks,

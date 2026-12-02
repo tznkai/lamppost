@@ -21,6 +21,7 @@ from fluxer_client.roles import RoleCache
 from fluxer_client.rest import FluxerREST, encode_emoji
 from tests import fluxer_seed
 from tests.dbutil import open_test_db
+from lamppost_fluxer.admin import admins_of
 from lamppost.domain import polls
 from lamppost_fluxer import poll_members, render, text
 from lamppost.domain import sessions
@@ -30,7 +31,7 @@ from lamppost.domain.locks import CardLocks
 from lamppost_fluxer.config import Config
 from lamppost.store.db import Database
 from lamppost.domain.dm_backoff import DmBackoff
-from lamppost_fluxer.dm_router import NonAdminLimiter
+from lamppost.domain.policy import NonAdminLimiter
 from lamppost_fluxer.games import BotIdentity, GamesGuild
 from lamppost_fluxer.interactions import Interactions
 from lamppost_fluxer.pacer import ChannelPacer
@@ -150,7 +151,7 @@ async def world(tmp_path: Path, aiohttp_server: Any, request: pytest.FixtureRequ
             games_guild = GamesGuild(rest, config)
             locks = CardLocks()
             backoff = DmBackoff(config.dm_backoff_seconds, clock=clock)
-            limiter = NonAdminLimiter(config, clock=clock)
+            limiter = NonAdminLimiter(admins_of(config), clock=clock)
             post = PollPost(db=database, rest=rest, config=config, pacer=pacer, identity=identity, backoff=backoff,
                             edit_delay=0)
             closer = PollCloser(db=database, locks=locks, poll_post=post, clock=clock)

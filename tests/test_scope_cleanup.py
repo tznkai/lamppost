@@ -19,6 +19,7 @@ import pytest
 from fluxer_client.rest import FluxerREST
 from fluxer_client.roles import RoleCache
 from tests.dbutil import open_test_db
+from lamppost_fluxer.admin import admins_of
 from lamppost.domain import play_now, polls
 from lamppost_fluxer import mirrors, scope_cleanup
 from lamppost.domain import sessions
@@ -29,7 +30,7 @@ from lamppost.domain.locks import CardLocks
 from lamppost_fluxer.config import Config
 from lamppost.store.db import Database
 from lamppost.domain.dm_backoff import DmBackoff
-from lamppost_fluxer.dm_router import NonAdminLimiter
+from lamppost.domain.policy import NonAdminLimiter
 from lamppost_fluxer.games import BotIdentity, GamesGuild
 from lamppost_fluxer.interactions import Interactions
 from lamppost.logs import FIELDS_ATTR
@@ -335,7 +336,7 @@ def _session_jobs(world: World, tick: _Tick) -> SessionJobs:
     flow = SessionFlow(db=world.db, rest=world.ctx.rest, config=config, locks=world.locks,
                        session_post=world.session_post, games_guild=GamesGuild(world.ctx.rest, config),
                        pacer=ChannelPacer(max_calls=1000), identity=BotIdentity(user_id=BOT), backoff=backoff,
-                       limiter=NonAdminLimiter(config, clock=tick), clock=tick)
+                       limiter=NonAdminLimiter(admins_of(config), clock=tick), clock=tick)
     return SessionJobs(db=world.db, rest=world.ctx.rest, config=config, locks=world.locks,
                        session_post=world.session_post, session_flow=flow, status_of=lambda _card: None,
                        clock=tick, backoff=backoff, kick=lambda: None)

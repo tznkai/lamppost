@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import logging
 import time
-from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum
@@ -29,6 +28,8 @@ from lamppost.domain import rsvp
 from lamppost.domain import cards
 from lamppost.domain.subscriptions import Subscription
 from lamppost_fluxer.config import Config
+from lamppost.domain.policy import PressLimiter
+from lamppost.ports import ActorRef
 from lamppost.store.db import Database
 from lamppost.domain.dm_backoff import DmBackoff
 from lamppost_fluxer.games import BotIdentity, GamesGuild
@@ -194,9 +195,9 @@ class Presses:
         self._identity = identity   # identity.user_id is set by Bot on Ready
         self._clock = clock
         self._backoff = backoff     # the PRESS_FAILED reply obeys the DM backoff
-        self._user_last: dict[tuple[str, int, Action], float] = {}   # when a user's press was last handled
-        self._card_times: dict[int, deque[float]] = {}               # when each card's presses were last handled
-        self._last_prune = float("-inf")                             # when the two maps above were last pruned
+        self._limiter = PressLimiter(user_window=config.press_user_window_seconds,
+                                     card_window=config.press_card_window_seconds,
+                                     card_burst=config.press_card_burst)
 
     async def on_reaction(self, event: events.ReactionAdd | events.ReactionRemove) -> None:
         # 1. The bot's own reactions, another bot's, and anything in a DM never reach the adapter.
@@ -251,7 +252,7 @@ class Presses:
             return
         # 7. Rate limits.
         now = self._clock()
-        reason = self._admit(found.card_id, action, event.user_id, now)
+        reason = self._limiter.refusal(ActorRef("fluxer", event.user_id), found.card_id, now, action)
         if reason is not None:
             log_event(log, "press_absorbed", card_id=found.card_id, action=action.value,
                       user_id=event.user_id, reason=reason)
@@ -279,43 +280,6 @@ class Presses:
                        guild_id=event.guild_id, home_community=home,
                        sub_id=None if sub is None else sub.id, mode=None if sub is None else sub.mode,
                        mirror_of=mirror_of)
-
-    def _admit(self, card_id: int, action: Action, user_id: str, now: float) -> str | None:
-        """None when the press is handled, else the reason it is absorbed. Only a handled press moves the windows."""
-        if now - self._last_prune >= self._config.press_user_window_seconds:
-            self._prune(now)
-        key = (user_id, card_id, action)
-        last = self._user_last.get(key)
-        if last is not None and now - last < self._config.press_user_window_seconds:
-            return "user_window"
-        times = self._card_times.get(card_id, deque())
-        cutoff = now - self._config.press_card_window_seconds
-        while times and times[0] <= cutoff:
-            times.popleft()
-        if not times:
-            self._card_times.pop(card_id, None)
-        if len(times) >= self._config.press_card_burst:
-            return "card_burst"
-        times.append(now)
-        self._card_times[card_id] = times
-        self._user_last[key] = now
-        return None
-
-    def _prune(self, now: float) -> None:
-        """Drops every entry that can no longer change a decision: a user's last press outside the user window, and a
-        card's presses outside the card window. A card left with none is dropped. Runs at most once per user window, so
-        the cost is spread out and the maps hold only what the windows still need."""
-        self._last_prune = now
-        user_cutoff = now - self._config.press_user_window_seconds
-        for key in [key for key, last in self._user_last.items() if last <= user_cutoff]:
-            del self._user_last[key]
-        card_cutoff = now - self._config.press_card_window_seconds
-        for card_id in list(self._card_times):
-            times = self._card_times[card_id]
-            while times and times[0] <= card_cutoff:
-                times.popleft()
-            if not times:
-                del self._card_times[card_id]
 
     async def _remove(self, event: events.ReactionAdd | events.ReactionRemove, *, degraded: bool, now: float) -> None:
         channel = event.channel_id

@@ -20,6 +20,7 @@ import pytest
 from fluxer_client import events
 from fluxer_client.rest import FluxerREST
 from tests.dbutil import open_test_db
+from lamppost_fluxer.admin import admins_of
 from lamppost_fluxer import card_fields, render, text
 from lamppost.domain import sessions
 from tests.session_util import shown_session
@@ -28,7 +29,8 @@ from lamppost.domain.locks import CardLocks
 from lamppost.domain.cards import CardFieldError
 from lamppost_fluxer.config import Config
 from lamppost.domain.dm_backoff import DmBackoff
-from lamppost_fluxer.dm_router import DmRouter, NonAdminLimiter
+from lamppost.domain.policy import NonAdminLimiter
+from lamppost_fluxer.dm_router import DmRouter
 from lamppost.logs import FIELDS_ATTR
 from lamppost_fluxer.pacer import ChannelPacer
 from lamppost_fluxer.session_commands import SessionCommands
@@ -84,7 +86,7 @@ async def world(tmp_path: Path, aiohttp_server: Any) -> AsyncIterator[SimpleName
                                        clock=fixed_clock, kick=lambda: kicks.append(1))
             post.set_on_gone(commands.on_message_gone)
             router = DmRouter(config=config, rest=rest, card_ctx=None,
-                              limiter=NonAdminLimiter(config, clock=fixed_clock),
+                              limiter=NonAdminLimiter(admins_of(config), clock=fixed_clock),
                               session_commands=commands.handle)
             yield SimpleNamespace(db=database, state=state, rest=rest, post=post, backoff=backoff, locks=locks,
                                   commands=commands, router=router, kicks=kicks)

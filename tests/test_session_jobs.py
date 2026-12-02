@@ -22,6 +22,7 @@ import pytest
 from fluxer_client.roles import RoleCache
 from fluxer_client.rest import FluxerREST
 from tests.dbutil import open_test_db
+from lamppost_fluxer.admin import admins_of
 from lamppost_fluxer import bindings, text
 from lamppost.domain import sessions
 from tests.session_util import home_message, session_by_message, shown_session
@@ -31,7 +32,7 @@ from lamppost.domain.cards import ManagerRef
 from lamppost_fluxer.config import Config
 from lamppost.store.db import Database
 from lamppost.domain.dm_backoff import DmBackoff
-from lamppost_fluxer.dm_router import NonAdminLimiter
+from lamppost.domain.policy import NonAdminLimiter
 from lamppost_fluxer.games import BotIdentity, GamesGuild
 from lamppost_fluxer.interactions import Interactions
 from lamppost.logs import FIELDS_ATTR
@@ -118,7 +119,7 @@ async def world(tmp_path: Path, aiohttp_server: Any) -> AsyncIterator[World]:
             flow = SessionFlow(db=database, rest=rest, config=config, locks=locks, session_post=post,
                                games_guild=GamesGuild(rest, config), pacer=pacer,
                                identity=BotIdentity(user_id=BOT_ID), backoff=backoff,
-                               limiter=NonAdminLimiter(config, clock=clock), clock=clock)
+                               limiter=NonAdminLimiter(admins_of(config), clock=clock), clock=clock)
             jobs = SessionJobs(db=database, rest=rest, config=config, locks=locks, session_post=post,
                                session_flow=flow, status_of=statuses.get, clock=clock, backoff=backoff,
                                kick=lambda: kicks.append(1))

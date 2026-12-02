@@ -23,6 +23,7 @@ from fluxer_client.roles import RoleCache
 from fluxer_client.rest import FluxerREST, encode_emoji
 from tests import fluxer_seed
 from tests.dbutil import open_test_db
+from lamppost_fluxer.admin import admins_of
 from lamppost.domain import interaction_settings, play_now
 from lamppost_fluxer import bindings, text, rsvp_reactions
 from lamppost.domain import sessions
@@ -33,7 +34,7 @@ from lamppost.domain.cards import ChannelLink
 from lamppost_fluxer.config import Config
 from lamppost.store.db import Database
 from lamppost.domain.dm_backoff import DmBackoff
-from lamppost_fluxer.dm_router import NonAdminLimiter
+from lamppost.domain.policy import NonAdminLimiter
 from lamppost_fluxer.games import BotIdentity, GamesGuild
 from lamppost_fluxer.interactions import Interactions
 from lamppost.logs import FIELDS_ATTR
@@ -139,7 +140,7 @@ async def build(tmp_path: Path, aiohttp_server: Any) -> AsyncIterator[Callable[.
             games_guild = GamesGuild(rest, config)
             locks = CardLocks()
             backoff = DmBackoff(config.dm_backoff_seconds, clock=clock)
-            limiter = NonAdminLimiter(config, clock=clock)
+            limiter = NonAdminLimiter(admins_of(config), clock=clock)
             post = SessionPost(db=database, rest=rest, config=config, pacer=pacer, backoff=backoff)
             kicks: list[int] = []
             flow = SessionFlow(db=database, rest=rest, config=config, locks=locks, session_post=post,

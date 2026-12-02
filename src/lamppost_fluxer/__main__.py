@@ -27,7 +27,9 @@ from lamppost_fluxer.config import Config, ConfigError
 from lamppost.app import open_database
 from lamppost.store.db import Database, DatabaseRefused
 from lamppost.domain.dm_backoff import DmBackoff
-from lamppost_fluxer.dm_router import DmRouter, NonAdminLimiter
+from lamppost.domain.policy import NonAdminLimiter
+from lamppost_fluxer.admin import admins_of
+from lamppost_fluxer.dm_router import DmRouter
 from lamppost_fluxer.games import BotIdentity, GamesGuild
 from lamppost_fluxer.interactions import Interactions
 from lamppost.logs import log_event, setup_logging
@@ -117,7 +119,7 @@ async def run(config: Config, db: Database) -> None:
             poller.set_session_chat(SessionChat(db=db, rest=rest, config=config, session_post=session_post,
                                                 backoff=backoff))
             # One limiter for every non-admin DM path: commands, replies and the calendar's DM reactions share its budget.
-            limiter = NonAdminLimiter(config)
+            limiter = NonAdminLimiter(admins_of(config))
             # The calendar flow needs the poller's kick, so it is built after the poller and before its users.
             session_flow = SessionFlow(db=db, rest=rest, config=config, locks=card_ctx.locks,
                                        session_post=session_post, games_guild=games_guild, pacer=pacer,

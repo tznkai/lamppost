@@ -527,8 +527,8 @@ async def test_the_rate_limit_maps_do_not_grow_with_expired_presses(harness) -> 
         h.clock.now = i * 100   # every earlier press is far outside both windows
         await h.presses.on_reaction(reaction_add(user=str(6100 + i)))
     assert len(h.handler.presses) == 50
-    assert len(h.presses._user_last) <= 1
-    assert all(len(times) <= 1 for times in h.presses._card_times.values())
+    assert len(h.presses._limiter._user_last) <= 1
+    assert all(len(times) <= 1 for times in h.presses._limiter._card_times.values())
 
 
 async def test_a_card_with_no_presses_left_in_its_window_leaves_the_card_map(harness) -> None:
@@ -537,8 +537,8 @@ async def test_a_card_with_no_presses_left_in_its_window_leaves_the_card_map(har
     await h.presses.on_reaction(reaction_add())                                     # the first card
     h.clock.now = 1000
     await h.presses.on_reaction(reaction_add(user=PRESSER_2, message=SECOND_MSG))   # the second card
-    assert CARD_ID not in h.presses._card_times
-    assert SECOND_ID in h.presses._card_times
+    assert CARD_ID not in h.presses._limiter._card_times
+    assert SECOND_ID in h.presses._limiter._card_times
 
 
 # Degraded channels -------------------------------------------------------------------------------------

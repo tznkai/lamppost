@@ -18,12 +18,14 @@ from fluxer_client import events
 from fluxer_client.rest import FluxerREST
 from fluxer_client.roles import RoleCache
 from tests.dbutil import open_test_db
+from lamppost_fluxer.admin import admins_of
 from lamppost_fluxer import text
 from lamppost_fluxer.bot import Bot
 from lamppost_fluxer.card_commands import CardContext
 from lamppost_fluxer.config import Config
 from lamppost.store.db import Database
-from lamppost_fluxer.dm_router import NON_ADMIN_LIMIT, NON_ADMIN_WINDOW, DmRouter, NonAdminLimiter
+from lamppost.domain.policy import NON_ADMIN_LIMIT, NON_ADMIN_WINDOW, NonAdminLimiter
+from lamppost_fluxer.dm_router import DmRouter
 from lamppost.logs import FIELDS_ATTR
 from lamppost_sources.registry import build_sources
 from tests.fakes import FakeFluxerState, make_rest_app
@@ -134,7 +136,7 @@ def captured(caplog: pytest.LogCaptureFixture) -> pytest.LogCaptureFixture:
 
 
 def panel_records(caplog: pytest.LogCaptureFixture, event: str) -> list[logging.LogRecord]:
-    return [r for r in caplog.records if r.name.startswith("lamppost_fluxer") and r.getMessage() == event]
+    return [r for r in caplog.records if r.name.startswith(("lamppost_fluxer", "lamppost.domain.policy")) and r.getMessage() == event]
 
 
 def make_router(rest: FluxerREST, card_ctx: CardContext | None, limiter: NonAdminLimiter, *,
@@ -158,7 +160,7 @@ def harness(fake, session, card_db):
 async def test_a_bare_session_from_a_non_admin_reaches_the_session_commands_with_no_args(harness) -> None:
     _, rest, card_ctx = harness
     recorder = Recorder()
-    router = make_router(rest, card_ctx, NonAdminLimiter(make_config(), clock=Clock()), recorder=recorder)
+    router = make_router(rest, card_ctx, NonAdminLimiter(admins_of(make_config()), clock=Clock()), recorder=recorder)
     await router.route(message("!session"))
     assert recorder.calls == [("", NON_ADMIN)]
 
@@ -166,7 +168,7 @@ async def test_a_bare_session_from_a_non_admin_reaches_the_session_commands_with
 async def test_a_session_command_passes_its_argument_string(harness) -> None:
     _, rest, card_ctx = harness
     recorder = Recorder()
-    router = make_router(rest, card_ctx, NonAdminLimiter(make_config(), clock=Clock()), recorder=recorder)
+    router = make_router(rest, card_ctx, NonAdminLimiter(admins_of(make_config()), clock=Clock()), recorder=recorder)
     await router.route(message("  !session   list  "))
     assert recorder.calls == [("list", NON_ADMIN)]
 
@@ -174,7 +176,7 @@ async def test_a_session_command_passes_its_argument_string(harness) -> None:
 async def test_a_word_that_only_starts_with_session_is_not_a_session_command(harness) -> None:
     _, rest, card_ctx = harness
     recorder = Recorder()
-    router = make_router(rest, card_ctx, NonAdminLimiter(make_config(), clock=Clock()), recorder=recorder)
+    router = make_router(rest, card_ctx, NonAdminLimiter(admins_of(make_config()), clock=Clock()), recorder=recorder)
     await router.route(message("!sessions list"))
     assert recorder.calls == []
 
@@ -182,7 +184,7 @@ async def test_a_word_that_only_starts_with_session_is_not_a_session_command(har
 async def test_six_session_commands_in_a_minute_give_five_calls_and_a_silent_drop(harness) -> None:
     state, rest, card_ctx = harness
     recorder = Recorder()
-    router = make_router(rest, card_ctx, NonAdminLimiter(make_config(), clock=Clock()), recorder=recorder)
+    router = make_router(rest, card_ctx, NonAdminLimiter(admins_of(make_config()), clock=Clock()), recorder=recorder)
     for _ in range(NON_ADMIN_LIMIT + 1):
         await router.route(message("!session list"))
     assert len(recorder.calls) == NON_ADMIN_LIMIT
@@ -193,7 +195,7 @@ async def test_the_limit_lifts_once_the_window_has_passed(harness) -> None:
     _, rest, card_ctx = harness
     clock = Clock()
     recorder = Recorder()
-    router = make_router(rest, card_ctx, NonAdminLimiter(make_config(), clock=clock), recorder=recorder)
+    router = make_router(rest, card_ctx, NonAdminLimiter(admins_of(make_config()), clock=clock), recorder=recorder)
     for _ in range(NON_ADMIN_LIMIT):
         await router.route(message("!session list"))
     clock.now = NON_ADMIN_WINDOW - 0.5
@@ -209,7 +211,7 @@ async def test_the_limit_lifts_once_the_window_has_passed(harness) -> None:
 
 def test_an_idle_users_entry_is_swept_once_the_window_has_passed_and_the_user_is_still_admitted() -> None:
     clock = Clock()
-    limiter = NonAdminLimiter(make_config(), clock=clock)
+    limiter = NonAdminLimiter(admins_of(make_config()), clock=clock)
     assert limiter.admit(NON_ADMIN) is True
     assert NON_ADMIN in limiter._hits
 
@@ -223,7 +225,7 @@ def test_an_idle_users_entry_is_swept_once_the_window_has_passed_and_the_user_is
 
 def test_a_sweep_keeps_a_user_whose_hits_are_still_in_the_window() -> None:
     clock = Clock()
-    limiter = NonAdminLimiter(make_config(), clock=clock)
+    limiter = NonAdminLimiter(admins_of(make_config()), clock=clock)
     assert limiter.admit(NON_ADMIN) is True    # the first sweep runs here, at t=0
     clock.now = NON_ADMIN_WINDOW / 2
     for _ in range(NON_ADMIN_LIMIT - 1):
@@ -239,7 +241,7 @@ def test_a_sweep_keeps_a_user_whose_hits_are_still_in_the_window() -> None:
 async def test_the_limit_is_per_user(harness) -> None:
     _, rest, card_ctx = harness
     recorder = Recorder()
-    router = make_router(rest, card_ctx, NonAdminLimiter(make_config(), clock=Clock()), recorder=recorder)
+    router = make_router(rest, card_ctx, NonAdminLimiter(admins_of(make_config()), clock=Clock()), recorder=recorder)
     for _ in range(NON_ADMIN_LIMIT):
         await router.route(message("!session list"))
     await router.route(message("!session list", author=OTHER_NON_ADMIN))
@@ -249,7 +251,7 @@ async def test_the_limit_is_per_user(harness) -> None:
 async def test_an_admin_is_exempt_from_the_limit(harness) -> None:
     _, rest, card_ctx = harness
     recorder = Recorder()
-    router = make_router(rest, card_ctx, NonAdminLimiter(make_config(), clock=Clock()), recorder=recorder)
+    router = make_router(rest, card_ctx, NonAdminLimiter(admins_of(make_config()), clock=Clock()), recorder=recorder)
     for _ in range(NON_ADMIN_LIMIT + 1):
         await router.route(message("!session list", author=ADMIN))
     assert len(recorder.calls) == NON_ADMIN_LIMIT + 1
@@ -257,7 +259,7 @@ async def test_an_admin_is_exempt_from_the_limit(harness) -> None:
 
 async def test_a_rate_limited_drop_is_logged_with_no_user_id(harness, captured) -> None:
     _, rest, card_ctx = harness
-    router = make_router(rest, card_ctx, NonAdminLimiter(make_config(), clock=Clock()), recorder=Recorder())
+    router = make_router(rest, card_ctx, NonAdminLimiter(admins_of(make_config()), clock=Clock()), recorder=Recorder())
     for _ in range(NON_ADMIN_LIMIT + 1):
         await router.route(message("!session list"))
     [record] = panel_records(captured, "dm_rate_limited")
@@ -269,7 +271,7 @@ async def test_a_rate_limited_drop_is_logged_with_no_user_id(harness, captured) 
 async def test_a_draft_reply_reaches_the_flow(harness) -> None:
     _, rest, card_ctx = harness
     flow = StubFlow(drafts=(NON_ADMIN,))
-    router = make_router(rest, card_ctx, NonAdminLimiter(make_config(), clock=Clock()), flow=flow)
+    router = make_router(rest, card_ctx, NonAdminLimiter(admins_of(make_config()), clock=Clock()), flow=flow)
     await router.route(message("tomorrow 19:30"))
     assert flow.replies == [NON_ADMIN]
 
@@ -278,7 +280,7 @@ async def test_a_non_command_dm_with_no_draft_does_nothing(harness) -> None:
     state, rest, card_ctx = harness
     flow = StubFlow()
     recorder = Recorder()
-    router = make_router(rest, card_ctx, NonAdminLimiter(make_config(), clock=Clock()), recorder=recorder, flow=flow)
+    router = make_router(rest, card_ctx, NonAdminLimiter(admins_of(make_config()), clock=Clock()), recorder=recorder, flow=flow)
     await router.route(message("hello there"))
     assert flow.replies == []
     assert recorder.calls == []
@@ -288,7 +290,7 @@ async def test_a_non_command_dm_with_no_draft_does_nothing(harness) -> None:
 async def test_six_draft_replies_in_a_minute_give_five_and_a_silent_drop(harness) -> None:
     state, rest, card_ctx = harness
     flow = StubFlow(drafts=(NON_ADMIN,))
-    router = make_router(rest, card_ctx, NonAdminLimiter(make_config(), clock=Clock()), flow=flow)
+    router = make_router(rest, card_ctx, NonAdminLimiter(admins_of(make_config()), clock=Clock()), flow=flow)
     for _ in range(NON_ADMIN_LIMIT + 1):
         await router.route(message("sat 14:00"))
     assert len(flow.replies) == NON_ADMIN_LIMIT
@@ -299,7 +301,7 @@ async def test_session_commands_and_draft_replies_share_one_budget(harness) -> N
     _, rest, card_ctx = harness
     flow = StubFlow(drafts=(NON_ADMIN,))
     recorder = Recorder()
-    router = make_router(rest, card_ctx, NonAdminLimiter(make_config(), clock=Clock()), recorder=recorder, flow=flow)
+    router = make_router(rest, card_ctx, NonAdminLimiter(admins_of(make_config()), clock=Clock()), recorder=recorder, flow=flow)
     for _ in range(3):
         await router.route(message("!session list"))
     for _ in range(3):
@@ -313,7 +315,7 @@ async def test_a_bot_author_never_reaches_a_session_command_or_the_flow_and_gets
     state, rest, card_ctx = harness
     flow = StubFlow(drafts=(NON_ADMIN,))
     recorder = Recorder()
-    router = make_router(rest, card_ctx, NonAdminLimiter(make_config(), clock=Clock()), recorder=recorder, flow=flow)
+    router = make_router(rest, card_ctx, NonAdminLimiter(admins_of(make_config()), clock=Clock()), recorder=recorder, flow=flow)
     await router.route(message("!session list", author=NON_ADMIN, bot=True))
     await router.route(message("sat 14:00", author=NON_ADMIN, bot=True))
     assert recorder.calls == []
@@ -325,7 +327,7 @@ async def test_a_non_snowflake_author_never_reaches_a_session_command_or_the_flo
     state, rest, card_ctx = harness
     flow = StubFlow(drafts=("not-a-snowflake",))
     recorder = Recorder()
-    router = make_router(rest, card_ctx, NonAdminLimiter(make_config(), clock=Clock()), recorder=recorder, flow=flow)
+    router = make_router(rest, card_ctx, NonAdminLimiter(admins_of(make_config()), clock=Clock()), recorder=recorder, flow=flow)
     # The parser refuses a malformed author id, so this author is built directly to reach the router's own check.
     for content in ("!session list", "sat 14:00"):
         await router.route(events.MessageCreate(message_id="8001", channel_id=DM, guild_id=None,
@@ -338,7 +340,7 @@ async def test_a_non_snowflake_author_never_reaches_a_session_command_or_the_flo
 
 async def test_a_card_command_from_a_bot_author_is_refused_and_logged_through_the_router(harness, captured) -> None:
     state, rest, card_ctx = harness
-    router = make_router(rest, card_ctx, NonAdminLimiter(make_config(), clock=Clock()), recorder=Recorder())
+    router = make_router(rest, card_ctx, NonAdminLimiter(admins_of(make_config()), clock=Clock()), recorder=Recorder())
     await router.route(message("!card list", author=ADMIN, bot=True))
     assert state.requests == []
     [record] = panel_records(captured, "admin_denied")
@@ -348,7 +350,7 @@ async def test_a_card_command_from_a_bot_author_is_refused_and_logged_through_th
 async def test_a_card_command_from_a_non_admin_reaches_admin_handle_and_is_refused_silently(harness, captured) -> None:
     state, rest, card_ctx = harness
     recorder = Recorder()
-    router = make_router(rest, card_ctx, NonAdminLimiter(make_config(), clock=Clock()), recorder=recorder)
+    router = make_router(rest, card_ctx, NonAdminLimiter(admins_of(make_config()), clock=Clock()), recorder=recorder)
     await router.route(message("!card list"))
     assert state.requests == []
     assert len(panel_records(captured, "admin_denied")) == 1
@@ -357,7 +359,7 @@ async def test_a_card_command_from_a_non_admin_reaches_admin_handle_and_is_refus
 
 async def test_admin_heads_from_a_non_admin_are_not_rate_limited_and_stay_refused(harness, captured) -> None:
     state, rest, card_ctx = harness
-    router = make_router(rest, card_ctx, NonAdminLimiter(make_config(), clock=Clock()), recorder=Recorder())
+    router = make_router(rest, card_ctx, NonAdminLimiter(admins_of(make_config()), clock=Clock()), recorder=Recorder())
     for _ in range(NON_ADMIN_LIMIT + 2):
         await router.route(message("!card list"))
     assert state.requests == []
@@ -367,7 +369,7 @@ async def test_admin_heads_from_a_non_admin_are_not_rate_limited_and_stay_refuse
 
 async def test_a_card_command_from_an_admin_is_answered_as_before(harness) -> None:
     state, rest, card_ctx = harness
-    router = make_router(rest, card_ctx, NonAdminLimiter(make_config(), clock=Clock()), recorder=Recorder())
+    router = make_router(rest, card_ctx, NonAdminLimiter(admins_of(make_config()), clock=Clock()), recorder=Recorder())
     await router.route(message("!card list", author=ADMIN))
     [reply] = state.requests_to(DM_MESSAGES)
     assert reply.payload["content"] == text.NO_CARDS
@@ -376,7 +378,7 @@ async def test_a_card_command_from_an_admin_is_answered_as_before(harness) -> No
 async def test_a_guild_session_command_is_never_answered_and_never_reaches_the_session_commands(harness) -> None:
     state, rest, card_ctx = harness
     recorder = Recorder()
-    router = make_router(rest, card_ctx, NonAdminLimiter(make_config(), clock=Clock()), recorder=recorder)
+    router = make_router(rest, card_ctx, NonAdminLimiter(admins_of(make_config()), clock=Clock()), recorder=recorder)
     await router.route(message("!session list", author=ADMIN, guild=True))
     await router.route(message("!session list", guild=True))
     assert recorder.calls == []
@@ -386,7 +388,7 @@ async def test_a_guild_session_command_is_never_answered_and_never_reaches_the_s
 async def test_a_guild_draft_reply_never_reaches_the_flow(harness) -> None:
     state, rest, card_ctx = harness
     flow = StubFlow(drafts=(NON_ADMIN,))
-    router = make_router(rest, card_ctx, NonAdminLimiter(make_config(), clock=Clock()), flow=flow)
+    router = make_router(rest, card_ctx, NonAdminLimiter(admins_of(make_config()), clock=Clock()), flow=flow)
     await router.route(message("sat 14:00", guild=True))
     assert flow.replies == []
     assert state.requests == []
@@ -397,7 +399,7 @@ async def test_a_guild_draft_reply_never_reaches_the_flow(harness) -> None:
 async def test_bot_sends_a_dm_through_the_router(harness) -> None:
     state, rest, card_ctx = harness
     recorder = Recorder()
-    router = make_router(rest, card_ctx, NonAdminLimiter(make_config(), clock=Clock()), recorder=recorder)
+    router = make_router(rest, card_ctx, NonAdminLimiter(admins_of(make_config()), clock=Clock()), recorder=recorder)
     bot = Bot(rest=rest, config=make_config(), roles=RoleCache(rest), card_ctx=card_ctx, dm_router=router)
     await bot.on_dispatch("READY", READY)
     await bot.on_dispatch("MESSAGE_CREATE", {"id": "8001", "channel_id": DM, "content": "!session list",
@@ -411,7 +413,7 @@ async def test_bot_sends_a_dm_through_the_router(harness) -> None:
 async def test_a_user_with_a_draft_and_an_open_ballot_reaches_the_draft_only(harness) -> None:
     _, rest, card_ctx = harness
     flow, polls = StubFlow(drafts=(NON_ADMIN,)), StubPolls(open_for=(NON_ADMIN,))
-    router = make_router(rest, card_ctx, NonAdminLimiter(make_config(), clock=Clock()), flow=flow, polls=polls)
+    router = make_router(rest, card_ctx, NonAdminLimiter(admins_of(make_config()), clock=Clock()), flow=flow, polls=polls)
     await router.route(message("a, c"))
     assert flow.replies == [NON_ADMIN]
     assert polls.replies == []
@@ -420,7 +422,7 @@ async def test_a_user_with_a_draft_and_an_open_ballot_reaches_the_draft_only(har
 async def test_a_user_with_only_an_open_ballot_reaches_the_poll_flow(harness) -> None:
     _, rest, card_ctx = harness
     flow, polls = StubFlow(), StubPolls(open_for=(NON_ADMIN,))
-    router = make_router(rest, card_ctx, NonAdminLimiter(make_config(), clock=Clock()), flow=flow, polls=polls)
+    router = make_router(rest, card_ctx, NonAdminLimiter(admins_of(make_config()), clock=Clock()), flow=flow, polls=polls)
     await router.route(message("a, c"))
     assert polls.replies == [NON_ADMIN]
     assert flow.replies == []
@@ -429,7 +431,7 @@ async def test_a_user_with_only_an_open_ballot_reaches_the_poll_flow(harness) ->
 async def test_a_dm_looks_up_open_ballots_once_and_hands_the_same_polls_to_the_reply(harness) -> None:
     _, rest, card_ctx = harness
     polls = StubPolls(open_for=(NON_ADMIN,))
-    router = make_router(rest, card_ctx, NonAdminLimiter(make_config(), clock=Clock()), polls=polls)
+    router = make_router(rest, card_ctx, NonAdminLimiter(admins_of(make_config()), clock=Clock()), polls=polls)
     await router.route(message("a, c"))
     assert polls.lookups == [NON_ADMIN]
     assert polls.handed == [(f"poll-for-{NON_ADMIN}",)]
@@ -438,7 +440,7 @@ async def test_a_dm_looks_up_open_ballots_once_and_hands_the_same_polls_to_the_r
 async def test_a_dm_from_a_user_with_no_ballot_is_looked_up_once_and_not_limited(harness) -> None:
     _, rest, card_ctx = harness
     polls = StubPolls()
-    router = make_router(rest, card_ctx, NonAdminLimiter(make_config(), clock=Clock()), polls=polls)
+    router = make_router(rest, card_ctx, NonAdminLimiter(admins_of(make_config()), clock=Clock()), polls=polls)
     for _ in range(NON_ADMIN_LIMIT + 1):
         await router.route(message("a, c"))
     assert polls.lookups == [NON_ADMIN] * (NON_ADMIN_LIMIT + 1)
@@ -448,7 +450,7 @@ async def test_a_dm_from_a_user_with_no_ballot_is_looked_up_once_and_not_limited
 async def test_a_plain_dm_with_no_draft_and_no_ballot_goes_nowhere(harness) -> None:
     state, rest, card_ctx = harness
     flow, polls = StubFlow(), StubPolls()
-    router = make_router(rest, card_ctx, NonAdminLimiter(make_config(), clock=Clock()), flow=flow, polls=polls)
+    router = make_router(rest, card_ctx, NonAdminLimiter(admins_of(make_config()), clock=Clock()), flow=flow, polls=polls)
     await router.route(message("a, c"))
     assert polls.replies == [] and flow.replies == []
     assert state.requests == []
@@ -459,7 +461,7 @@ async def test_a_plain_dm_with_no_draft_and_no_ballot_goes_nowhere(harness) -> N
 async def test_six_poll_replies_in_a_minute_give_five_and_a_silent_drop(harness) -> None:
     state, rest, card_ctx = harness
     polls = StubPolls(open_for=(NON_ADMIN,))
-    router = make_router(rest, card_ctx, NonAdminLimiter(make_config(), clock=Clock()), polls=polls)
+    router = make_router(rest, card_ctx, NonAdminLimiter(admins_of(make_config()), clock=Clock()), polls=polls)
     for _ in range(NON_ADMIN_LIMIT + 1):
         await router.route(message("a"))
     assert len(polls.replies) == NON_ADMIN_LIMIT
@@ -469,7 +471,7 @@ async def test_six_poll_replies_in_a_minute_give_five_and_a_silent_drop(harness)
 async def test_session_commands_and_poll_replies_share_one_budget(harness) -> None:
     _, rest, card_ctx = harness
     recorder, polls = Recorder(), StubPolls(open_for=(NON_ADMIN,))
-    router = make_router(rest, card_ctx, NonAdminLimiter(make_config(), clock=Clock()), recorder=recorder, polls=polls)
+    router = make_router(rest, card_ctx, NonAdminLimiter(admins_of(make_config()), clock=Clock()), recorder=recorder, polls=polls)
     await router.route(message("!session list"))
     await router.route(message("!session list"))
     for word in ("a", "b", "c", "d"):
@@ -481,7 +483,7 @@ async def test_session_commands_and_poll_replies_share_one_budget(harness) -> No
 async def test_an_admin_is_never_limited_on_poll_replies(harness) -> None:
     _, rest, card_ctx = harness
     polls = StubPolls(open_for=(ADMIN,))
-    router = make_router(rest, card_ctx, NonAdminLimiter(make_config(), clock=Clock()), polls=polls)
+    router = make_router(rest, card_ctx, NonAdminLimiter(admins_of(make_config()), clock=Clock()), polls=polls)
     for _ in range(NON_ADMIN_LIMIT + 2):
         await router.route(message("a", author=ADMIN))
     assert len(polls.replies) == NON_ADMIN_LIMIT + 2
@@ -492,7 +494,7 @@ async def test_an_admin_is_never_limited_on_poll_replies(harness) -> None:
 async def test_a_poll_command_from_a_non_admin_reaches_the_poll_commands_with_its_argument_string(harness) -> None:
     _, rest, card_ctx = harness
     poll_commands = Recorder()
-    router = make_router(rest, card_ctx, NonAdminLimiter(make_config(), clock=Clock()), poll_commands=poll_commands)
+    router = make_router(rest, card_ctx, NonAdminLimiter(admins_of(make_config()), clock=Clock()), poll_commands=poll_commands)
     await router.route(message("!poll vote 1 a, c"))
     assert poll_commands.calls == [("vote 1 a, c", NON_ADMIN)]
 
@@ -500,7 +502,7 @@ async def test_a_poll_command_from_a_non_admin_reaches_the_poll_commands_with_it
 async def test_a_bare_poll_reaches_the_poll_commands_with_no_args(harness) -> None:
     _, rest, card_ctx = harness
     poll_commands = Recorder()
-    router = make_router(rest, card_ctx, NonAdminLimiter(make_config(), clock=Clock()), poll_commands=poll_commands)
+    router = make_router(rest, card_ctx, NonAdminLimiter(admins_of(make_config()), clock=Clock()), poll_commands=poll_commands)
     await router.route(message("!poll"))
     assert poll_commands.calls == [("", NON_ADMIN)]
 
@@ -508,7 +510,7 @@ async def test_a_bare_poll_reaches_the_poll_commands_with_no_args(harness) -> No
 async def test_a_word_that_only_starts_with_poll_is_not_a_poll_command(harness) -> None:
     _, rest, card_ctx = harness
     poll_commands = Recorder()
-    router = make_router(rest, card_ctx, NonAdminLimiter(make_config(), clock=Clock()), poll_commands=poll_commands)
+    router = make_router(rest, card_ctx, NonAdminLimiter(admins_of(make_config()), clock=Clock()), poll_commands=poll_commands)
     await router.route(message("!pollster vote 1 a"))
     assert poll_commands.calls == []
 
@@ -517,7 +519,7 @@ async def test_a_user_with_a_draft_and_an_open_ballot_sends_poll_vote_to_the_com
     # AC3.8: a reply goes to the draft, and the ballot can still be answered with `!poll vote`.
     _, rest, card_ctx = harness
     flow, polls, poll_commands = StubFlow(drafts=(NON_ADMIN,)), StubPolls(open_for=(NON_ADMIN,)), Recorder()
-    router = make_router(rest, card_ctx, NonAdminLimiter(make_config(), clock=Clock()), flow=flow, polls=polls,
+    router = make_router(rest, card_ctx, NonAdminLimiter(admins_of(make_config()), clock=Clock()), flow=flow, polls=polls,
                          poll_commands=poll_commands)
     await router.route(message("!poll vote 1 a"))
     assert poll_commands.calls == [("vote 1 a", NON_ADMIN)]
@@ -528,7 +530,7 @@ async def test_a_user_with_a_draft_and_an_open_ballot_sends_poll_vote_to_the_com
 async def test_six_poll_commands_in_a_minute_give_five_calls_and_a_silent_drop(harness) -> None:
     _, rest, card_ctx = harness
     poll_commands = Recorder()
-    router = make_router(rest, card_ctx, NonAdminLimiter(make_config(), clock=Clock()), poll_commands=poll_commands)
+    router = make_router(rest, card_ctx, NonAdminLimiter(admins_of(make_config()), clock=Clock()), poll_commands=poll_commands)
     for _ in range(NON_ADMIN_LIMIT + 1):
         await router.route(message("!poll list"))
     assert len(poll_commands.calls) == NON_ADMIN_LIMIT
@@ -537,7 +539,7 @@ async def test_six_poll_commands_in_a_minute_give_five_calls_and_a_silent_drop(h
 async def test_poll_commands_and_session_commands_share_one_budget(harness) -> None:
     _, rest, card_ctx = harness
     recorder, poll_commands = Recorder(), Recorder()
-    router = make_router(rest, card_ctx, NonAdminLimiter(make_config(), clock=Clock()), recorder=recorder,
+    router = make_router(rest, card_ctx, NonAdminLimiter(admins_of(make_config()), clock=Clock()), recorder=recorder,
                          poll_commands=poll_commands)
     for _ in range(3):
         await router.route(message("!session list"))
@@ -555,7 +557,7 @@ def dm_posts(state: FakeFluxerState) -> list[Any]:
 @pytest.mark.parametrize("content", ["help", "!help", "HELP", "  !Help  "])
 async def test_help_from_a_non_admin_lists_the_member_heads_only(harness, content: str) -> None:
     state, rest, card_ctx = harness
-    router = make_router(rest, card_ctx, NonAdminLimiter(make_config(), clock=Clock()))
+    router = make_router(rest, card_ctx, NonAdminLimiter(admins_of(make_config()), clock=Clock()))
     await router.route(message(content))
     posts = dm_posts(state)
     assert [p["content"] for p in posts] == [text.HELP_TOP]
@@ -568,7 +570,7 @@ async def test_help_from_a_non_admin_lists_the_member_heads_only(harness, conten
 
 async def test_help_from_an_admin_also_lists_the_admin_heads(harness) -> None:
     state, rest, card_ctx = harness
-    router = make_router(rest, card_ctx, NonAdminLimiter(make_config(), clock=Clock()))
+    router = make_router(rest, card_ctx, NonAdminLimiter(admins_of(make_config()), clock=Clock()))
     await router.route(message("!help", author=ADMIN))
     posts = dm_posts(state)
     assert [p["content"] for p in posts] == [f"{text.HELP_TOP}\n{text.HELP_ADMIN}"]
@@ -579,7 +581,7 @@ async def test_help_from_an_admin_also_lists_the_admin_heads(harness) -> None:
 @pytest.mark.parametrize("content", ["help", "!help"])
 async def test_help_in_a_guild_channel_gets_no_reply(harness, content: str) -> None:
     state, rest, card_ctx = harness
-    router = make_router(rest, card_ctx, NonAdminLimiter(make_config(), clock=Clock()))
+    router = make_router(rest, card_ctx, NonAdminLimiter(admins_of(make_config()), clock=Clock()))
     await router.route(message(content, guild=True))
     await router.route(message(content, author=ADMIN, guild=True))
     assert state.requests == []
@@ -587,7 +589,7 @@ async def test_help_in_a_guild_channel_gets_no_reply(harness, content: str) -> N
 
 async def test_help_from_a_bot_gets_no_reply(harness) -> None:
     state, rest, card_ctx = harness
-    router = make_router(rest, card_ctx, NonAdminLimiter(make_config(), clock=Clock()))
+    router = make_router(rest, card_ctx, NonAdminLimiter(admins_of(make_config()), clock=Clock()))
     await router.route(message("help", bot=True))
     assert dm_posts(state) == []
 
@@ -595,7 +597,7 @@ async def test_help_from_a_bot_gets_no_reply(harness) -> None:
 async def test_help_is_answered_before_an_open_draft_or_ballot_takes_the_reply(harness) -> None:
     state, rest, card_ctx = harness
     flow, polls = StubFlow(drafts=(NON_ADMIN,)), StubPolls(open_for=(NON_ADMIN,))
-    router = make_router(rest, card_ctx, NonAdminLimiter(make_config(), clock=Clock()), flow=flow, polls=polls)
+    router = make_router(rest, card_ctx, NonAdminLimiter(admins_of(make_config()), clock=Clock()), flow=flow, polls=polls)
     await router.route(message("help"))
     assert [p["content"] for p in dm_posts(state)] == [text.HELP_TOP]
     assert flow.replies == [] and polls.replies == []
@@ -605,7 +607,7 @@ async def test_help_is_answered_before_an_open_draft_or_ballot_takes_the_reply(h
 async def test_only_a_bare_help_word_is_help(harness, content: str) -> None:
     state, rest, card_ctx = harness
     flow = StubFlow(drafts=(NON_ADMIN,))
-    router = make_router(rest, card_ctx, NonAdminLimiter(make_config(), clock=Clock()), flow=flow)
+    router = make_router(rest, card_ctx, NonAdminLimiter(admins_of(make_config()), clock=Clock()), flow=flow)
     await router.route(message(content))
     assert dm_posts(state) == []
     assert flow.replies == [NON_ADMIN]   # the text went on to the draft, as any other reply
@@ -613,7 +615,7 @@ async def test_only_a_bare_help_word_is_help(harness, content: str) -> None:
 
 async def test_help_counts_toward_the_non_admin_limit(harness) -> None:
     state, rest, card_ctx = harness
-    router = make_router(rest, card_ctx, NonAdminLimiter(make_config(), clock=Clock()))
+    router = make_router(rest, card_ctx, NonAdminLimiter(admins_of(make_config()), clock=Clock()))
     for _ in range(NON_ADMIN_LIMIT + 1):
         await router.route(message("help"))
     assert len(dm_posts(state)) == NON_ADMIN_LIMIT

@@ -33,7 +33,7 @@ from lamppost.domain.cards import Card
 from lamppost_fluxer.config import Config
 from lamppost.store.db import Database
 from lamppost.domain.dm_backoff import DmBackoff
-from lamppost_fluxer.dm_router import NonAdminLimiter
+from lamppost.domain.policy import NonAdminLimiter
 from lamppost_fluxer.games import BotIdentity, GamesGuild
 from lamppost.logs import log_event
 from lamppost_fluxer.pacer import ChannelPacer
@@ -234,7 +234,7 @@ class SessionFlow:
         user = event.user_id
         if user == self._identity.user_id or event.emoji.id is not None or user not in self._drafts:
             return
-        if not self._limiter.admit(user):
+        if not self._limiter.admit(ActorRef("fluxer", user)):
             return
         async with self._lock(user):
             draft = self._drafts.get(user)

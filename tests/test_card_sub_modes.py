@@ -19,6 +19,7 @@ from fluxer_client import events
 from fluxer_client.roles import RoleCache
 from tests import fluxer_seed
 from tests.dbutil import open_test_db
+from lamppost_fluxer.admin import admins_of
 from lamppost.domain import play_now, polls
 from lamppost_fluxer import bindings, card_commands, mirrors, text, rsvp_reactions, poll_view
 from lamppost.domain import sessions
@@ -26,7 +27,7 @@ from tests.session_util import shown_session
 from lamppost.domain import cards, subscriptions
 from lamppost.store.db import Database
 from lamppost.domain.dm_backoff import DmBackoff
-from lamppost_fluxer.dm_router import NonAdminLimiter
+from lamppost.domain.policy import NonAdminLimiter
 from lamppost_fluxer.games import BotIdentity, GamesGuild
 from lamppost_fluxer.interactions import Interactions
 from lamppost_fluxer.mirror_backfill import MirrorBackfill
@@ -797,7 +798,7 @@ async def flows(db: Database, session: aiohttp.ClientSession, aiohttp_server: An
                                mirrors=mirror)
     session_flow = SessionFlow(db=db, rest=world.rest, config=world.config, locks=locks, session_post=session_post,
                                games_guild=games_guild, pacer=pacer, identity=identity, backoff=backoff,
-                               limiter=NonAdminLimiter(world.config, clock=clock), clock=clock, kick=lambda: None)
+                               limiter=NonAdminLimiter(admins_of(world.config), clock=clock), clock=clock, kick=lambda: None)
     poll_post = PollPost(db=db, rest=world.rest, config=world.config, pacer=ChannelPacer(max_calls=1000),
                          identity=identity, backoff=backoff, edit_delay=0, sleep=never, mirror_post=mirror)
     poll_flow = PollFlow(db=db, rest=world.rest, config=world.config, locks=locks, poll_post=poll_post,

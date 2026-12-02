@@ -12,26 +12,35 @@ from fluxer_client.rest import FluxerREST
 from lamppost_fluxer import card_commands, request_commands
 from lamppost_fluxer.card_commands import CardContext
 from lamppost_fluxer.config import Config
+from lamppost.domain.policy import Admins
 from lamppost.logs import log_event
+from lamppost.ports import ActorRef, Done
+from lamppost.usecases.admin import admin_command
 
 log = logging.getLogger(__name__)
 SUBCOMMANDS = ("ping",)
 HEADS = ("admin", "card", "request")
+CHAT = "fluxer"
+
+
+def admins_of(config: Config) -> Admins:
+    """The core's admin set, built from the configured ids. The chat name is `fluxer`."""
+    return Admins(frozenset(ActorRef(CHAT, user_id) for user_id in config.admin_user_ids))
 
 
 def authorize(event: MessageCreate, config: Config) -> bool:
-    """The only authorization check. DM only, human only, exact string match on a validated id."""
-    return (
-        event.guild_id is None
-        and not event.author_is_bot
-        and is_snowflake(event.author_id)
-        and event.author_id in config.admin_user_ids
-    )
+    """The only authorization check. DM only, human only, exact string match on a validated id. The rules are the
+    core's `admin_command`; this adapter checks that the author is a snowflake and reads the event's flags."""
+    if not is_snowflake(event.author_id):
+        return False
+    outcome = admin_command(admins_of(config), actor=ActorRef(CHAT, event.author_id),
+                            direct=event.guild_id is None, is_bot=event.author_is_bot)
+    return isinstance(outcome, Done)
 
 
 def is_admin_id(user_id: str, config: Config) -> bool:
     """For a guild reaction, where `authorize`'s DM-only rule cannot apply: exact match on a validated id."""
-    return is_snowflake(user_id) and user_id in config.admin_user_ids
+    return is_snowflake(user_id) and admins_of(config).is_admin(ActorRef(CHAT, user_id))
 
 
 def parse_head(content: str, prefix: str) -> tuple[str, str] | None:

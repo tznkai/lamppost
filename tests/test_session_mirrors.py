@@ -17,13 +17,14 @@ from fluxer_client import events
 from fluxer_client.roles import RoleCache
 from fluxer_client.rest import FluxerREST
 from tests.dbutil import open_test_db
+from lamppost_fluxer.admin import admins_of
 from lamppost_fluxer import bindings, mirrors, rsvp_reactions
 from lamppost.domain import sessions
 from lamppost.domain import cards, subscriptions
 from lamppost.domain.locks import CardLocks
 from lamppost_fluxer.config import Config
 from lamppost.domain.dm_backoff import DmBackoff
-from lamppost_fluxer.dm_router import NonAdminLimiter
+from lamppost.domain.policy import NonAdminLimiter
 from lamppost_fluxer.games import BotIdentity, GamesGuild
 from lamppost_fluxer.interactions import Interactions
 from lamppost_fluxer.mirror_post import MirrorPost
@@ -81,7 +82,7 @@ async def world(tmp_path: Path, aiohttp_server: Any) -> AsyncIterator[SimpleName
         identity = BotIdentity(user_id="1900")
         flow = SessionFlow(db=database, rest=rest, config=config, locks=locks, session_post=post,
                            games_guild=games_guild, pacer=pacer, identity=identity,
-                           backoff=backoff, limiter=NonAdminLimiter(config, clock=lambda: NOW),
+                           backoff=backoff, limiter=NonAdminLimiter(admins_of(config), clock=lambda: NOW),
                            clock=lambda: NOW, kick=lambda: None)
         interactions = Interactions(db=database, rest=rest, config=config, locks=locks, games_guild=games_guild,
                                     seeder=Seeder(rest=rest, pacer=pacer, db=database), pacer=pacer,

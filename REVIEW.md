@@ -17,10 +17,10 @@ Paths are relative to this directory.
 - `src/fluxer_client/rest.py:102` `self._headers = {"Authorization": f"Bot {token}"}` — the only place REST sends the token. It goes in a header, never in a URL or a log line.
 - `src/fluxer_client/gateway.py:135` `"token": self.token, "session_id"` — the resume frame (op 6) carries the token.
 - `src/fluxer_client/gateway.py:173` `"token": self.token,` — the identify frame (op 2) carries the token.
-- `src/lamppost_fluxer/__main__.py:249` `print(f"Configuration error: {exc}"` — one of the two panel prints (the other is the usage line below). It writes to stderr a configuration message, which names variables and never values.
-- `src/lamppost_fluxer/__main__.py:244` `print(USAGE, file=sys.stderr)` — the second panel print, for a bad command line. It writes the fixed `USAGE` text to stderr, which names no values.
-- `src/lamppost_fluxer/__main__.py:251` `setup_logging(config.log_level, [s for s in (config.token, config.pterodactyl_api_key) if s])` — the token and the Pterodactyl key are handed to the redaction filter before anything can log.
-- `src/lamppost_fluxer/__main__.py:268` `last resort: log (redacted) and exit 1` — the last-resort catch-all logs through the redacting handler and returns 1. No raw traceback reaches stderr.
+- `src/lamppost_fluxer/__main__.py:251` `print(f"Configuration error: {exc}"` — one of the two panel prints (the other is the usage line below). It writes to stderr a configuration message, which names variables and never values.
+- `src/lamppost_fluxer/__main__.py:246` `print(USAGE, file=sys.stderr)` — the second panel print, for a bad command line. It writes the fixed `USAGE` text to stderr, which names no values.
+- `src/lamppost_fluxer/__main__.py:253` `setup_logging(config.log_level, [s for s in (config.token, config.pterodactyl_api_key) if s])` — the token and the Pterodactyl key are handed to the redaction filter before anything can log.
+- `src/lamppost_fluxer/__main__.py:270` `last resort: log (redacted) and exit 1` — the last-resort catch-all logs through the redacting handler and returns 1. No raw traceback reaches stderr.
 
 ## Logging
 
@@ -43,14 +43,14 @@ Paths are relative to this directory.
 
 ## Admin authorization
 
-- `src/lamppost_fluxer/admin.py:22` `def authorize(` — the single authorization check. Four conditions follow.
-- `src/lamppost_fluxer/admin.py:25` `event.guild_id is None` — admin commands work in DMs only. A command in a guild channel is refused.
-- `src/lamppost_fluxer/admin.py:26` `not event.author_is_bot` — bot authors are refused.
-- `src/lamppost_fluxer/admin.py:27` `is_snowflake(event.author_id)` — the author id must be a valid snowflake before it is compared.
-- `src/lamppost_fluxer/admin.py:28` `event.author_id in config.admin_user_ids` — exact membership in the configured admin list.
-- `src/lamppost_fluxer/admin.py:32` `def is_admin_id(` — the admin check for a guild reaction, where the DM-only rule of `authorize` cannot apply: a snowflake id that is exactly in the configured admin list.
-- `src/lamppost_fluxer/admin.py:61` `if not authorize(event, config):` — every admin subcommand passes through this check in `handle`.
-- `src/lamppost_fluxer/admin.py:62` `log_event(log, "admin_denied"` — a refusal is logged with the user and channel ids only.
+- `src/lamppost_fluxer/admin.py:31` `def authorize(` — the single authorization check. Four conditions follow.
+- `src/lamppost/usecases/admin.py:15` `if not direct:` — admin commands work in DMs only. A command in a guild channel is refused.
+- `src/lamppost/usecases/admin.py:17` `if is_bot:` — bot authors are refused.
+- `src/lamppost_fluxer/admin.py:34` `is_snowflake(event.author_id)` — the author id must be a valid snowflake before it is compared.
+- `src/lamppost/domain/policy.py:29` `return actor in self.actors` — exact membership in the configured admin list.
+- `src/lamppost_fluxer/admin.py:41` `def is_admin_id(` — the admin check for a guild reaction, where the DM-only rule of `authorize` cannot apply: a snowflake id that is exactly in the configured admin list.
+- `src/lamppost_fluxer/admin.py:70` `if not authorize(event, config):` — every admin subcommand passes through this check in `handle`.
+- `src/lamppost_fluxer/admin.py:71` `log_event(log, "admin_denied"` — a refusal is logged with the user and channel ids only.
 - `src/lamppost_fluxer/bot.py:65` `if msg.author_id == self.user_id:` — the bot skips its own messages, so its replies cannot loop. Every other message goes to `DmRouter.route`. Guild messages, bot or non-snowflake authors and admin heads still reach `admin.handle`, where `authorize` refuses a command from a bot or a guild channel.
 - `src/lamppost_fluxer/poll_commands.py:168` `return event.author_id == poll.starter_id or admin.authorize(event, self._config)` — a poll change (sort, shown, extend, close) needs the poll's starter or an admin. A `!poll vote` is a ballot reply and needs neither.
 - `src/lamppost/usecases/sessions.py:159` `return actor.id == session.proposer_id or deps.admins.is_admin(actor)` — the core's session permission check. It accepts any configured admin id and skips `admin.authorize`'s DM-only, non-bot and snowflake rules, so it is looser than `authorize`. It relies on the adapter's session commands calling `admin.authorize` first.
@@ -93,17 +93,17 @@ Paths are relative to this directory.
 
 ## Reactions and presses
 
-- `src/lamppost_fluxer/presses.py:203` `if event.guild_id is None or event.user_id == self._identity.user_id or event.user_is_bot:` — DM reactions, the bot's own reactions and another bot's reactions never reach the press adapter.
-- `src/lamppost_fluxer/presses.py:221` `in POLL_ACTION_EMOJI:` — 📅 and 🔁 on a poll message go to the poll flow before the kill switch and the rate limits, and only an add counts; a removal reaches nothing, because the poll flow removes the presser's reaction.
+- `src/lamppost_fluxer/presses.py:204` `if event.guild_id is None or event.user_id == self._identity.user_id or event.user_is_bot:` — DM reactions, the bot's own reactions and another bot's reactions never reach the press adapter.
+- `src/lamppost_fluxer/presses.py:222` `in POLL_ACTION_EMOJI:` — 📅 and 🔁 on a poll message go to the poll flow before the kill switch and the rate limits, and only an add counts; a removal reaches nothing, because the poll flow removes the presser's reaction.
 - `src/lamppost_fluxer/poll_flow.py:266` `if user_id != poll.starter_id and not admin.is_admin_id(user_id, self._config):` — a 📅 or 🔁 on a poll message acts only for the poll's starter or a listed admin; anyone else's is removed and does nothing.
 - `src/lamppost_fluxer/poll_flow.py:303` `runoff = await self._db.run(lambda c: polls.child_of(c, poll_id))` — 📅 on a poll refuses when a runoff was started from it, checked under the poll's lock, so 📅 and 🔁 on one poll cannot both act.
 - `src/lamppost_fluxer/poll_flow.py:348` `if view.poll.session_id is not None:` — 🔁 refuses when the winner is already scheduled, checked under the same lock as the 📅 path's check above it.
-- `src/lamppost_fluxer/presses.py:238` `if found is None or not found.switched_on:` — the kill switch, the global one and the card's own, is read before any rate limit, so a switched-off surface absorbs nothing and counts nothing.
-- `src/lamppost_fluxer/presses.py:289` `if last is not None and now - last < self._config.press_user_window_seconds:` — the per-user window. A repeated press from one user inside it is absorbed.
-- `src/lamppost_fluxer/presses.py:297` `if len(times) >= self._config.press_card_burst:` — the per-card burst limit. A card's presses past the burst are absorbed.
-- `src/lamppost_fluxer/presses.py:355` `await self._pacer.wait(event.channel_id)` — the reaction removal waits for the channel's shared budget before the call.
-- `src/lamppost_fluxer/presses.py:356` `await self._rest.remove_reaction(event.channel_id, event.message_id, event.emoji.name, event.user_id)` — after a press is handled, the user's reaction is removed, so the button resets for the next tap.
-- `src/lamppost_fluxer/presses.py:359` `newly = await self._db.run(lambda c: reaction_health.mark_degraded(c, channel, int(now)))` — a removal refused with 403 marks its channel degraded, and the admins are DMed once. A later press retries the removal at most once a day, and a success clears the mark.
+- `src/lamppost_fluxer/presses.py:239` `if found is None or not found.switched_on:` — the kill switch, the global one and the card's own, is read before any rate limit, so a switched-off surface absorbs nothing and counts nothing.
+- `src/lamppost/domain/policy.py:92` `if last is not None and now - last < self._user_window:` — the per-user window. A repeated press from one user inside it is absorbed.
+- `src/lamppost/domain/policy.py:100` `if len(times) >= self._card_burst:` — the per-card burst limit. A card's presses past the burst are absorbed.
+- `src/lamppost_fluxer/presses.py:319` `await self._pacer.wait(event.channel_id)` — the reaction removal waits for the channel's shared budget before the call.
+- `src/lamppost_fluxer/presses.py:320` `await self._rest.remove_reaction(event.channel_id, event.message_id, event.emoji.name, event.user_id)` — after a press is handled, the user's reaction is removed, so the button resets for the next tap.
+- `src/lamppost_fluxer/presses.py:323` `newly = await self._db.run(lambda c: reaction_health.mark_degraded(c, channel, int(now)))` — a removal refused with 403 marks its channel degraded, and the admins are DMed once. A later press retries the removal at most once a day, and a success clears the mark.
 
 ## Play-now mentions
 
@@ -125,11 +125,11 @@ Paths are relative to this directory.
 - `src/lamppost/jobs/purge.py:99` `def write_status(` — the status file is written atomically and holds only timestamps and counts, and the deferred count.
 - `src/lamppost/jobs/purge.py:120` `await db.checkpoint()` — a WAL checkpoint after each run. A checkpoint failure after the commit is reported as `ok: false`, though the rows may already be gone.
 - `src/lamppost/jobs/purge.py:148` `log.exception("purge_loop_error")` — the per-iteration catch-all. A failing iteration is logged, and the loop goes on.
-- `src/lamppost_fluxer/__main__.py:178` `purge_task = asyncio.create_task(purge_loop(` — the purge task and the poller start only once the gateway task exists, so a stop that wins discovery never starts either.
-- `src/lamppost_fluxer/__main__.py:179` `scrubber=session_post,` — the `run` purge gets the session scrubber. The `purge` subcommand passes none, so it defers due sessions instead of deleting them.
-- `src/lamppost_fluxer/__main__.py:197` `gw_task.cancel()` — `run()`'s finally cancels the gateway task first, so the session never closes under a live reconnect.
-- `src/lamppost_fluxer/__main__.py:202` `poller_task.cancel()` — the card poller is cancelled and awaited after the gateway task and before the purge task, so no card write is in flight when the session closes.
-- `src/lamppost_fluxer/__main__.py:209` `purge_task.cancel()` — the purge task is cancelled and awaited on every exit, after the poller.
+- `src/lamppost_fluxer/__main__.py:180` `purge_task = asyncio.create_task(purge_loop(` — the purge task and the poller start only once the gateway task exists, so a stop that wins discovery never starts either.
+- `src/lamppost_fluxer/__main__.py:181` `scrubber=session_post,` — the `run` purge gets the session scrubber. The `purge` subcommand passes none, so it defers due sessions instead of deleting them.
+- `src/lamppost_fluxer/__main__.py:199` `gw_task.cancel()` — `run()`'s finally cancels the gateway task first, so the session never closes under a live reconnect.
+- `src/lamppost_fluxer/__main__.py:204` `poller_task.cancel()` — the card poller is cancelled and awaited after the gateway task and before the purge task, so no card write is in flight when the session closes.
+- `src/lamppost_fluxer/__main__.py:211` `purge_task.cancel()` — the purge task is cancelled and awaited on every exit, after the poller.
 - `src/lamppost/store/migrations/0008_sessions.sql:11` `REFERENCES cards(id) ON DELETE RESTRICT` — a card that still has sessions cannot be deleted.
 - `src/lamppost/store/migrations/0008_sessions.sql:23` `state IN ('upcoming', 'ended', 'cancelled')` — the session states the purge reads.
 - `src/lamppost/store/migrations/0008_sessions.sql:29` `CHECK ((state = 'upcoming') = (closed_at IS NULL))` — a session has a close time exactly when it is no longer upcoming, so `closed_at` is the purge's clock.
@@ -282,7 +282,7 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 
 ## Card commands
 
-- `src/lamppost_fluxer/admin.py:65` `if head == "card":` — the `!card` branch runs only after `authorize` has passed, so card commands share the DM-only, admin-only check.
+- `src/lamppost_fluxer/admin.py:74` `if head == "card":` — the `!card` branch runs only after `authorize` has passed, so card commands share the DM-only, admin-only check.
 - `src/lamppost/ports.py:143` `super().__init__(f"{field}: {rule}")` — `CardFieldError` carries a field name and a rule key. The submitted value is never in the message.
 - `src/lamppost/domain/card_fields.py:41` `def suffix(field: str, value: str) -> str:` — the suffix validator. Suffixes are card text and will come from members later, so they are untrusted: composed to NFC, trimmed of spaces only (a newline is refused, not trimmed), runs of spaces collapsed, then 1 to 20 characters. A refusal names the field and the rule, never the value.
 - `src/lamppost/domain/card_fields.py:57` `def _suffix_char(` — the allowlist: Unicode letters, decimal digits and `SUFFIX_MARKS` (space and - + . '). Everything else is refused, parentheses, backticks, markdown, `@`, `<`, `#`, controls, format characters, bidi controls and emoji included, and so are the Hangul filler letters (`_BLANK_LETTERS`), which render blank.
@@ -310,7 +310,7 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 - `src/lamppost_fluxer/chat.py:617` `bindings.set_card_hash_if(c, card_id` — the rendered hash is stored only if the message is still the same one, so a delete during an edit is not written back.
 - `src/lamppost_fluxer/chat.py:41` `_DELETED_CAP = 256` — the remembered deletes are bounded. The oldest entries are evicted, which covers the window between a send and its commit.
 - `src/lamppost_fluxer/chat.py:214` `self._deleted[(channel_id, message_id)] = None` — a repeated delete keeps its place, so eviction is by insertion order.
-- `src/lamppost_fluxer/__main__.py:202` `poller_task.cancel()` — the poller is cancelled and awaited before the purge task, so no card write is in flight when the session closes.
+- `src/lamppost_fluxer/__main__.py:204` `poller_task.cancel()` — the poller is cancelled and awaited before the purge task, so no card write is in flight when the session closes.
 
 - `src/lamppost_fluxer/chat.py:291` `log_event(log, "board_sync_failed"` — a failed board post or edit is logged with the exception type only, and the next tick retries it. No title or status is logged.
 - `src/lamppost_fluxer/chat.py:347` `bindings.set_board_hash_if(c, channel_id` — the board hash is stored only while the board still holds that message, so a delete during an edit is not written back.
@@ -349,8 +349,8 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 - `src/lamppost/jobs/purge.py:81` `await scrubber.scrub(session)` — the scrub edits the message to its closed form without the location, while the row still exists.
 - `src/lamppost/jobs/purge.py:83` `"session_scrub_failed"` — a failed scrub is logged with the session id and the exception type only.
 - `src/lamppost/jobs/purge.py:86` `_purge_tx(conn, now, session_ids=session_ids` — the delete runs for every due id after the loop, even when a scrub failed. The delete re-checks the due rule, so a row that changed since it was read is kept.
-- `src/lamppost_fluxer/__main__.py:179` `scrubber=session_post,` — the `run` purge is the only caller that gets the scrubber.
-- `src/lamppost_fluxer/__main__.py:235` `scrubber=None,` — the `purge` subcommand passes no scrubber, so due sessions stay in place and are reported as deferred.
+- `src/lamppost_fluxer/__main__.py:181` `scrubber=session_post,` — the `run` purge is the only caller that gets the scrubber.
+- `src/lamppost_fluxer/__main__.py:237` `scrubber=None,` — the `purge` subcommand passes no scrubber, so due sessions stay in place and are reported as deferred.
 
 ## Session jobs (core)
 
@@ -436,15 +436,15 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 
 ## Non-admin DM path
 
-- `src/lamppost_fluxer/dm_router.py:138` `if event.guild_id is not None:` — a guild message goes to `admin.handle`, which refuses a command and gives no reply. Nothing from a guild channel reaches the session path.
-- `src/lamppost_fluxer/dm_router.py:141` `if event.author_is_bot or not is_snowflake(event.author_id):` — a bot or non-snowflake author goes to `admin.handle`, which refuses it and logs it.
-- `src/lamppost_fluxer/dm_router.py:144` `if _is_help(event.content, self._config.prefix):` — `help` and `!help` are answered only after the guild and bot checks, so the list is sent to a DM and never to a guild channel. A non-admin's help goes through the same limiter, and the admin heads are listed only when `admin.authorize` passes.
-- `src/lamppost_fluxer/dm_router.py:64` `def admit(self, user_id: str) -> bool:` — `NonAdminLimiter.admit` allows 5 commands, replies or DM reactions per 60 seconds per non-admin user.
-- `src/lamppost_fluxer/dm_router.py:65` `if user_id in self._config.admin_user_ids:` — admins are exempt from the limit.
-- `src/lamppost_fluxer/dm_router.py:151` `if not self._limiter.admit(event.author_id):` — a `!session` command from a non-admin is rate limited before it is parsed.
-- `src/lamppost_fluxer/dm_router.py:156` `poll_head = _head(event.content, self._config.prefix, "poll")` — a `!poll` command from a non-admin is admitted through the same non-admin limiter as `!session` (the admit call is the next branch), before it is parsed or reaches the poll commands.
-- `src/lamppost_fluxer/dm_router.py:163` `if admin.parse_head(event.content, self._config.prefix) is not None:` — admin heads (`!admin`, `!card`, `!request`) go to `admin.handle` unchanged, and `authorize` checks them there.
-- `src/lamppost_fluxer/session_flow.py:237` `if not self._limiter.admit(user):` — a 📅 reaction in a DM uses the same limiter.
+- `src/lamppost_fluxer/dm_router.py:96` `if event.guild_id is not None:` — a guild message goes to `admin.handle`, which refuses a command and gives no reply. Nothing from a guild channel reaches the session path.
+- `src/lamppost_fluxer/dm_router.py:99` `if event.author_is_bot or not is_snowflake(event.author_id):` — a bot or non-snowflake author goes to `admin.handle`, which refuses it and logs it.
+- `src/lamppost_fluxer/dm_router.py:102` `if _is_help(event.content, self._config.prefix):` — `help` and `!help` are answered only after the guild and bot checks, so the list is sent to a DM and never to a guild channel. A non-admin's help goes through the same limiter, and the admin heads are listed only when `admin.authorize` passes.
+- `src/lamppost/domain/policy.py:45` `def admit(self, actor: ActorRef) -> bool:` — `NonAdminLimiter.admit` allows 5 commands, replies or DM reactions per 60 seconds per non-admin user.
+- `src/lamppost/domain/policy.py:46` `if self._admins.is_admin(actor):` — admins are exempt from the limit.
+- `src/lamppost_fluxer/dm_router.py:109` `if not self._limiter.admit(ActorRef("fluxer", event.author_id)):` — a `!session` command from a non-admin is rate limited before it is parsed.
+- `src/lamppost_fluxer/dm_router.py:114` `poll_head = _head(event.content, self._config.prefix, "poll")` — a `!poll` command from a non-admin is admitted through the same non-admin limiter as `!session` (the admit call is the next branch), before it is parsed or reaches the poll commands.
+- `src/lamppost_fluxer/dm_router.py:121` `if admin.parse_head(event.content, self._config.prefix) is not None:` — admin heads (`!admin`, `!card`, `!request`) go to `admin.handle` unchanged, and `authorize` checks them there.
+- `src/lamppost_fluxer/session_flow.py:237` `if not self._limiter.admit(ActorRef("fluxer", user)):` — a 📅 reaction in a DM uses the same limiter.
 - `src/lamppost_fluxer/session_commands.py:145` `return event.author_id == session.proposer_id or admin.authorize(event, self._config)` — a session change needs the proposer or an admin.
 
 ## DM backoff

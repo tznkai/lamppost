@@ -28,6 +28,7 @@ from fluxer_client.rest import FluxerREST
 from fluxer_client.roles import RoleCache
 from tests import fluxer_seed
 from tests.dbutil import open_test_db
+from lamppost_fluxer.admin import admins_of
 from lamppost.domain import play_now, polls, wake_requests
 from lamppost_fluxer import admin, mirrors, render, text
 from lamppost.domain import sessions
@@ -40,7 +41,7 @@ from lamppost.domain.locks import CardLocks
 from lamppost_fluxer.config import Config
 from lamppost.store.db import Database
 from lamppost.domain.dm_backoff import DmBackoff
-from lamppost_fluxer.dm_router import NonAdminLimiter
+from lamppost.domain.policy import NonAdminLimiter
 from lamppost_fluxer.games import BotIdentity, GamesGuild
 from lamppost_fluxer.interactions import Interactions
 from lamppost.logs import FIELDS_ATTR, setup_logging
@@ -2027,7 +2028,7 @@ def wired_session_jobs(world: World, poller: Poller) -> SessionJobs:
                        games_guild=GamesGuild(world.rest, world.config), pacer=pacer,
                        identity=BotIdentity(user_id=WAKE_BOT),
                        backoff=DmBackoff(world.config.dm_backoff_seconds, clock=world.clock),
-                       limiter=NonAdminLimiter(world.config, clock=world.clock), clock=world.clock)
+                       limiter=NonAdminLimiter(admins_of(world.config), clock=world.clock), clock=world.clock)
     jobs = SessionJobs(db=world.db, rest=world.rest, config=world.config, locks=world.locks, session_post=post,
                        session_flow=flow, status_of=poller.status_of, clock=world.clock)
     poller.set_session_jobs(jobs)
