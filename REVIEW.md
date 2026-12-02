@@ -107,11 +107,11 @@ Paths are relative to this directory.
 
 ## Play-now mentions
 
-- `src/lamppost_fluxer/interactions.py:83` `return {"parse": []}` — a play-now message with no follow role mentions nobody.
-- `src/lamppost_fluxer/interactions.py:84` `return {"parse": [], "roles": [role_id], "replied_user": False}` — the play-now role ping. Only the follow role of the play-now post's own scope can be mentioned, and only when `_scope_role_in` has matched it.
-- `src/lamppost_fluxer/interactions.py:90` `return role.role_id if role is not None and role.guild_id == guild_id else None` — the scope-role community check: a role from another community is never mentioned.
-- `src/lamppost_fluxer/interactions.py:448` `if channel_id == self._config.games_channel_id:` — the play-now guard in `send_play_now`. A play-now message is never sent to the games channel.
-- `src/lamppost_fluxer/interactions.py:449` `raise GamesChannelRefused` — the refusal happens before any REST call.
+- `src/lamppost_fluxer/interactions.py:85` `return {"parse": []}` — a play-now message with no follow role mentions nobody.
+- `src/lamppost_fluxer/interactions.py:86` `return {"parse": [], "roles": [role_id], "replied_user": False}` — the play-now role ping. Only the follow role of the play-now post's own scope can be mentioned, and only when the core's `mention_role` has matched it (`_scope_role_in` turns that reference back into the id).
+- `src/lamppost/usecases/play_now.py:55` `if role is None or community is None or role.guild_id != community:` — the scope-role community check, made by the core: a role from another community is never mentioned.
+- `src/lamppost_fluxer/interactions.py:473` `if channel_id == self._config.games_channel_id:` — the play-now guard in `send_play_now`. A play-now message is never sent to the games channel.
+- `src/lamppost_fluxer/interactions.py:474` `raise GamesChannelRefused` — the refusal happens before any REST call.
 
 ## Purge deletion
 
@@ -388,15 +388,15 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 - `src/lamppost_fluxer/session_post.py:61` `raise GamesChannelRefused` — the refusal for a session post.
 - `src/lamppost_fluxer/session_post.py:94` `if session.channel_id == self._config.games_channel_id:` — `edit_session` makes the same check against the session's stored channel.
 - `src/lamppost_fluxer/session_post.py:95` `raise GamesChannelRefused` — the refusal for a session edit.
-- `src/lamppost_fluxer/session_chat.py:75` `send_session(session.channel_id, self._render(view))` — a recurrence posts the next occurrence to the session's own channel, which the guard above keeps out of the games channel.
+- `src/lamppost_fluxer/session_chat.py:78` `sent = await self._post.send_session(session.channel_id, self._render(view))` — a recurrence posts the next occurrence to the session's own channel, which the guard above keeps out of the games channel.
 - `src/lamppost_fluxer/mirror_post.py:164` `if channel_id == self._config.games_channel_id:` — `MirrorPost` checks the games channel before any post, edit or delete of a mirror, so a mirror never reaches the games community's channel.
 
 ## Mirror links and mentions
 
 - `src/lamppost_fluxer/mirror_post.py:82` `allowed_mentions if allowed_mentions is not None else NO_MENTIONS` — the first post of a mirror carries the caller's allowed mentions (a play-now mirror pings only its own copy's role), and every other post carries none.
 - `src/lamppost_fluxer/mirror_post.py:140` `allowed_mentions=NO_MENTIONS, **_content_field(payload))` — every mirror edit sends empty allowed mentions, so an edit never re-pings anyone.
-- `src/lamppost_fluxer/interactions.py:392` `allowed_mentions=play_now_mentions(role_id))` — a play-now mirror's post mentions only the role its own copy resolved, or nobody.
-- `src/lamppost_fluxer/interactions.py:406` `role = _scope_role_in(scope.scope_for_sub(conn, card, sub), sub.guild_id)` — a mirror takes only the copy's own community role, so no other subscription's role can be mentioned in it.
+- `src/lamppost_fluxer/interactions.py:417` `allowed_mentions=play_now_mentions(role_id))` — a play-now mirror's post mentions only the role its own copy resolved, or nobody.
+- `src/lamppost_fluxer/interactions.py:431` `role = _scope_role_in(scope.scope_for_sub(conn, card, sub), sub.guild_id)` — a mirror takes only the copy's own community role, so no other subscription's role can be mentioned in it.
 - `src/lamppost_fluxer/poll_post.py:89` `if via_sub_id is None:` — a home ballot links the home poll, and a far ballot links only its subscription's mirror, or nothing.
 - `src/lamppost_fluxer/poll_post.py:120` `None if poll.session_id is None else session_jump(conn, poll.session_id, row.sub_id)` — each poll mirror's session link is its own copy's session mirror, or plain text: never the home session (AC3.6).
 - `src/lamppost_fluxer/session_post.py:36` `via = sessions.presence_via(conn, session.id, user_id)` — a session DM links a far user's own mirror, and the home message only for a user with no far origin.
@@ -472,8 +472,8 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 - `src/lamppost_fluxer/notify.py:28` `bypass: bool = False)` — the promotion, cancel, move and series-stopped DMs, and the wake request close DMs (ready, expired and cleared), pass `bypass`, so they go out even while the user is in backoff.
 - `src/lamppost_fluxer/notify.py:18` `async def dm_admins(` — admin DMs never take the backoff path, so an admin is always told.
 - `src/lamppost_fluxer/session_flow.py:173` `if self._backoff.blocked(user):` — a 📅 start is refused while the proposer is in backoff, before any DM is sent.
-- `src/lamppost_fluxer/session_chat.py:35` `BYPASS_NOTICES = frozenset(` — the session notices that go out during a backoff: promotion, cancel, move and series-stopped. Adding a reason here changes who is DMed while in backoff. The exact set is pinned by a test.
-- `src/lamppost_fluxer/session_chat.py:37` `ADMIN_NOTICES = frozenset(` — the admin heads-up. It is one DM per admin through the admin path, which never consults the backoff, so an admin in backoff still gets it. The exact set is pinned by a test.
+- `src/lamppost_fluxer/session_chat.py:36` `BYPASS_NOTICES = frozenset(` — the session notices that go out during a backoff: promotion, cancel, move and series-stopped. Adding a reason here changes who is DMed while in backoff. The exact set is pinned by a test.
+- `src/lamppost_fluxer/session_chat.py:40` `ADMIN_NOTICES = frozenset(` — the admin heads-up. It is one DM per admin through the admin path, which never consults the backoff, so an admin in backoff still gets it. The exact set is pinned by a test.
 
 ## What the polls prompt got wrong
 

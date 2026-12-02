@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, TypeAlias
 
 from lamppost.domain.cards import Card
 from lamppost.domain.resolver import CardStatus
-from lamppost.ports import ActorRef, PowerAction
+from lamppost.ports import ActorRef, PlaceRef, PowerAction, RoleRef
 
 if TYPE_CHECKING:
     # Imported for the annotations only: domain.sessions imports this module, so a runtime import would be circular.
@@ -34,6 +34,27 @@ class PollView:
     votes: tuple[Vote, ...]
     recipients: int
     answered: int
+
+
+@dataclass(frozen=True)
+class PlayNowCall:
+    """What a play-now message shows, for one target. `mention_role` is the one mention the post may make: the follow
+    role of its own scope when that role belongs to the target's community, else None (nobody is mentioned).
+    `mirrored` marks a home call's target that each both copy mirrors. `community` is the target's community. The
+    adapter stores the row (its message id and channel are chat state) and turns the view into a message."""
+    card: Card
+    status: CardStatus | None
+    offers_wake: bool
+    state: str                       # "live" | "expired"
+    playing_count: int
+    expires_at: int
+    created_at: int
+    mention_role: RoleRef | None
+    presser: ActorRef
+    target: PlaceRef
+    community: PlaceRef
+    mirrored: bool
+    play_now_id: int | None = None   # None until the adapter has stored the call
 
 
 @dataclass(frozen=True)
@@ -82,4 +103,4 @@ class SessionView:
     provisional: bool = False
 
 
-View: TypeAlias = ServerCard | Board | SessionView | PollView
+View: TypeAlias = ServerCard | Board | SessionView | PollView | PlayNowCall

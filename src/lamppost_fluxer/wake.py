@@ -25,6 +25,9 @@ from lamppost.store.db import Database
 from lamppost.domain.dm_backoff import DmBackoff
 from lamppost.logs import log_event
 from lamppost.domain.resolver import CardStatus, StatusKind
+from lamppost.ports import ActorRef, Delivery, Done, Notice, Refused
+from lamppost.usecases import wake as uc
+from lamppost_fluxer.session_chat import BYPASS_NOTICES
 from lamppost_fluxer.status_text import status_label
 from lamppost_sources import pterodactyl
 from lamppost_sources.registry import Sources
@@ -32,6 +35,9 @@ from lamppost.domain.wake_requests import AdminDm
 
 log = logging.getLogger(__name__)
 NO_MENTIONS = {"parse": []}
+NAME = "fluxer"
+# The requester DM for each close notice. A close of any other kind has no wording and is not sent.
+_REQUESTER_TEXT = {"wake_ready": text.WAKE_READY, "wake_expired": text.WAKE_GAVE_UP, "wake_cleared": text.WAKE_GAVE_UP}
 
 
 def people(n: int) -> str:
@@ -51,6 +57,29 @@ class _Signal:
     requesters: list[str]
 
 
+class WakeNotices:
+    """The requester DMs of a wake close, as the core's notice sink. The wording and the DM are here; the backoff and its
+    bypass are `notify.dm_user`'s, decided by the reason key."""
+
+    name = NAME
+
+    def __init__(self, *, db: Database, rest: FluxerREST, backoff: DmBackoff | None) -> None:
+        self._db = db
+        self._rest = rest
+        self._backoff = backoff
+
+    async def notify(self, actor: ActorRef, notice: Notice) -> Delivery:
+        template = _REQUESTER_TEXT.get(notice.reason)
+        if template is None or notice.card_id is None:
+            return Delivery.UNDELIVERABLE
+        card = await self._db.run(lambda c: cards.get_by_id(c, notice.card_id))
+        if card is None:
+            return Delivery.UNDELIVERABLE
+        sent = await notify.dm_user(self._rest, actor.id, template.format(card=render.escape(card.title)),
+                                    backoff=self._backoff, bypass=notice.reason in BYPASS_NOTICES)
+        return Delivery.DELIVERED if sent is not None else Delivery.UNDELIVERABLE
+
+
 class WakeRequests:
     def __init__(self, *, db: Database, rest: FluxerREST, config: Config, sources: Sources, locks: CardLocks,
                  status_of: Callable[[int], CardStatus | None], clock: Callable[[], float] = time.time,
@@ -64,6 +93,7 @@ class WakeRequests:
         self._clock = clock
         self._kick = kick
         self._backoff = backoff   # the press reply's DM backoff; the close DM bypasses it (AC7.2)
+        self._core = uc.WakeDeps(db=db, clock=clock, chat=WakeNotices(db=db, rest=rest, backoff=backoff))
         self._signals: dict[int, _Signal] = {}     # lost on restart, by design
 
     async def press(self, card_id: int, user_id: str) -> None:
@@ -74,11 +104,11 @@ class WakeRequests:
             status = self._status_of(card.id)
             now = int(self._clock())
             capable = wake_capable(card, self._sources)
-            opens = status is not None and status.kind is StatusKind.ASLEEP and capable
-            outcome = "signal"
-            if opens:
-                added = await self._db.run(lambda c: wake_requests.add_open(c, card.id, user_id, now))
-                outcome = "opened" if added else "repeat"
+            decided = await uc.press_wake(self._core, actor=ActorRef(NAME, user_id), card_id=card.id,
+                                          wake_capable=capable, status=status)
+            # A repeat is still a request: the requester and the admins hear about it as a new one, as before.
+            opens = isinstance(decided, Done) or decided == Refused("repeat")
+            outcome = "opened" if isinstance(decided, Done) else "repeat" if opens else "signal"
             await self._dm_requester(card, user_id, opens, status, capable)
 
             sig = self._signals.get(card.id)
@@ -170,25 +200,20 @@ class WakeRequests:
             card = await self._db.run(lambda c: cards.get_by_id(c, card_id))
             if card is None:
                 return 0
-            now = int(self._clock())
-            user_ids = await self._db.run(lambda c: wake_requests.close(c, card_id, status, now))
-            if not user_ids:
+            # The rows close first and each requester is told once, both in the core (the DMs bypass the backoff).
+            closed = await uc.close_requests(self._core, card_id=card_id, status=status)
+            if closed == 0:
                 return 0
             title = render.escape(card.title)
-            requester_text = text.WAKE_READY if status == "ready" else text.WAKE_GAVE_UP
-            for user_id in user_ids:
-                await notify.dm_user(self._rest, user_id, requester_text.format(card=title),
-                                     backoff=self._backoff, bypass=True)
-            admin_text = text.WAKE_ADMIN_CLOSED[status].format(card=title, slug=card.slug,
-                                                               people=people(len(user_ids)))
+            admin_text = text.WAKE_ADMIN_CLOSED[status].format(card=title, slug=card.slug, people=people(closed))
             # A failed non-404 edit leaves that admin with the stale message, by design: it is logged, and nothing retries.
             for dm in await self._db.run(lambda c: wake_requests.get_dms(c, card_id)):
                 await self._patch_admin_dm(card, dm, admin_text)
             await self._db.run(lambda c: wake_requests.drop_dms(c, card_id))
             self._signals.pop(card_id, None)
             self._kick()
-            log_event(log, "wake_closed", card_id=card_id, outcome=status, count=len(user_ids))
-            return len(user_ids)
+            log_event(log, "wake_closed", card_id=card_id, outcome=status, count=closed)
+            return closed
 
     async def close_due(self) -> None:
         """Closes a card's requests as ready when it is Ready, or as expired when its oldest open row is older than the

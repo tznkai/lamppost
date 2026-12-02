@@ -31,10 +31,13 @@ from lamppost_fluxer.session_post import SessionPost, promotion_content
 log = logging.getLogger(__name__)
 
 NAME = "fluxer"
-# The notices that bypass the DM backoff: the same rule as the adapter's DMs before the move.
-BYPASS_NOTICES = frozenset({"session_promoted", "session_cancelled", "session_moved", "session_series_stopped"})
-# The notices to an admin: one DM per admin, with no DM backoff, as `notify.dm_admins` has always sent them.
-ADMIN_NOTICES = frozenset({"session_headsup"})
+# The notices that bypass the DM backoff: the same rule as the adapter's DMs before the move. The wake close DMs
+# (ready, expired, cleared) bypass it too, as `wake.py` has always sent them.
+BYPASS_NOTICES = frozenset({"session_promoted", "session_cancelled", "session_moved", "session_series_stopped",
+                            "wake_ready", "wake_expired", "wake_cleared"})
+# The notices to an admin: one DM per admin, with no DM backoff, as `notify.dm_admins` has always sent them. A wake
+# request's admin DM is built and edited by `wake.py` (it needs the message id), and it has no backoff either.
+ADMIN_NOTICES = frozenset({"session_headsup", "wake_request"})
 
 
 def _failure_fields(exc: Exception) -> dict[str, Any]:

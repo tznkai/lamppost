@@ -173,9 +173,10 @@ async def test_an_admin_heads_up_is_sent_to_an_admin_in_backoff(tmp_path: Path) 
 
 
 def test_the_notices_that_bypass_the_backoff_are_exactly_the_player_notices() -> None:
+    # The wake close DMs (ready, expired, cleared) are player notices too: each requester is told once, past the backoff.
     assert BYPASS_NOTICES == frozenset({"session_promoted", "session_cancelled", "session_moved",
-                                        "session_series_stopped"})
+                                        "session_series_stopped", "wake_ready", "wake_expired", "wake_cleared"})
 
 
-def test_the_admin_notices_are_exactly_the_heads_up() -> None:
-    assert ADMIN_NOTICES == frozenset({"session_headsup"})
+def test_the_admin_notices_are_exactly_the_heads_up_and_the_wake_request() -> None:
+    assert ADMIN_NOTICES == frozenset({"session_headsup", "wake_request"})

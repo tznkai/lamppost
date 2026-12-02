@@ -36,13 +36,15 @@ from lamppost.logs import log_event
 from lamppost_fluxer.mirror_post import MirrorPost
 from lamppost_fluxer.pacer import ChannelPacer
 from lamppost_fluxer.presses import PLAY_NOW_EMOJI, WAKE_EMOJI, Action, Press, Surface
-from lamppost.domain.resolver import CardStatus, StatusKind
-from lamppost.ports import ActorRef
+from lamppost.domain.resolver import CardStatus
+from lamppost.ports import ActorRef, PlaceRef, Refused, ShowOutcome, SurfaceRef
+from lamppost.usecases import play_now as uc_play_now
 from lamppost.usecases import sessions as uc
 from lamppost.usecases.sessions import Deps, Holder, SessionSurfaces, Tickets
 from lamppost_fluxer.seeding import Seeder
-from lamppost_fluxer.session_chat import SessionChat, make_deps
+from lamppost_fluxer.session_chat import NAME as CHAT_NAME, SessionChat, make_deps
 from lamppost_fluxer.wake import WakeRequests
+from lamppost.views import PlayNowCall
 
 if TYPE_CHECKING:   # type-only imports: they would otherwise be circular
     from lamppost_fluxer.poll_flow import PollFlow
@@ -85,9 +87,10 @@ def play_now_mentions(role_id: str | None) -> dict[str, Any]:
 
 
 def _scope_role_in(scope_: scope.Scope, guild_id: str) -> str | None:
-    """The scope's follow role when it belongs to `guild_id`. A role is never mentioned in another community."""
-    role = scope_.role
-    return role.role_id if role is not None and role.guild_id == guild_id else None
+    """The scope's follow role when it belongs to `guild_id`. A role is never mentioned in another community. The core
+    makes the decision (`usecases/play_now.mention_role`); this only turns its reference back into the role id."""
+    role = uc_play_now.mention_role(CHAT_NAME, scope_, guild_id)
+    return None if role is None else role.id
 
 
 def _failure_fields(exc: Exception) -> dict[str, Any]:
@@ -95,6 +98,38 @@ def _failure_fields(exc: Exception) -> dict[str, Any]:
     if isinstance(exc, FluxerHTTPError):
         return {"status": exc.status}
     return {"reason": type(exc).__name__}
+
+
+class _PlayNowPress:
+    """The chat side of one play-now press, made for each press under the card's lock. The core shows it each target; it
+    posts the message, stores the row once per successful post, and mirrors a home call's first post. It keeps what it
+    posted and what failed, so the press can seed the messages after the lock and answer the presser."""
+
+    name = CHAT_NAME
+
+    def __init__(self, owner: Interactions, card: Card) -> None:
+        self._owner = owner
+        self._card = card
+        self.posted: list[tuple[str, str]] = []          # (channel id, message id) of each message this press posted
+        self.mirror_posted: list[tuple[str, str]] = []   # the both-copy mirrors of a home call, posted under the lock
+        self.failures: list[Exception] = []
+        self.offers_wake = False
+
+    async def show(self, surface: SurfaceRef, view: object) -> ShowOutcome:
+        if surface.kind != "play_now" or not isinstance(view, PlayNowCall):
+            return ShowOutcome.FAILED
+        self.offers_wake = view.offers_wake
+        channel_id = view.target.id
+        try:
+            message_id, row_id = await self._owner._send_and_store(self._card, view, surface.scope_sub_id)
+        except Exception as exc:  # noqa: BLE001 - a failed target is logged; another target can still post
+            self.failures.append(exc)
+            self._owner._log_target_failure(self._card.id, channel_id, exc)
+            return ShowOutcome.FAILED
+        self.posted.append((channel_id, message_id))
+        if view.mirrored:
+            self.mirror_posted.extend(await self._owner._post_mirrors(self._card, row_id))
+        return ShowOutcome.OK
 
 
 class Interactions:
@@ -266,43 +301,32 @@ class Interactions:
         if targets is None:
             return
         status = self._status_of(card.id)
-        offers_wake = status is not None and status.kind is StatusKind.ASLEEP
-        wanted = [PLAY_NOW_EMOJI] + ([WAKE_EMOJI] if offers_wake else [])
-        now = int(self._clock())
-        cooling = None
-        posted: list[tuple[str, str]] = []   # (channel id, message id) of each message this press posted
-        mirror_posted: list[tuple[str, str]] = []   # the both-copy mirrors of a home call, posted under the lock
-        failures: list[Exception] = []
         home_channel = scope.scope_target(card, self._config, scope.home_scope(card, None))
-        # The cooldown check and the posts share the card's lock, so two presses cannot both post (AC4.7). One press
-        # counts once for the cooldown, however many messages it posts. The cooldown is per scope: a local press and a
-        # home press do not cool each other down. A home call's mirrors are posted under the lock with their row, and
-        # seeded after it, as the home message is.
+        # AC3.7: only a home call is mirrored. A subscription's own call stays in its channel.
+        calls = [uc_play_now.PlayNowTarget(
+                     place=PlaceRef(CHAT_NAME, channel_id), community=PlaceRef(CHAT_NAME, guild_id),
+                     mirrored=resolved.sub_id is None and channel_id == home_channel)
+                 for channel_id, guild_id in targets]
+        chat = _PlayNowPress(self, card)
+        deps = uc_play_now.PlayNowDeps(db=self._db, clock=self._clock, chat=chat,
+                                       cooldown_seconds=self._config.play_now_cooldown_seconds,
+                                       expiry_seconds=self._config.play_now_expiry_seconds)
+        # The cooldown check and the posts share the card's lock, so two presses cannot both post (AC4.7). The core
+        # runs both under it. A home call's mirrors are posted under the lock with their row, and seeded after it.
         async with self._locks.get(card.id):
-            last = await self._db.run(lambda c: play_now.latest_for_scope(c, card.id, resolved.sub_id))
-            if last is not None and now - last.created_at < self._config.play_now_cooldown_seconds:
-                cooling = last
-            else:
-                for channel_id, guild_id in targets:
-                    try:
-                        message_id, row_id = await self._send_and_store(
-                            card, channel_id, guild_id, _scope_role_in(resolved, guild_id), press.user_id,
-                            offers_wake=offers_wake, now=now, scope_sub_id=resolved.sub_id)
-                    except Exception as exc:  # noqa: BLE001 - a failed target is logged; another target can still post
-                        failures.append(exc)
-                        self._log_target_failure(card.id, channel_id, exc)
-                        continue
-                    posted.append((channel_id, message_id))
-                    # AC3.7: only a home call is mirrored. A subscription's own call stays in its channel.
-                    if resolved.sub_id is None and channel_id == home_channel:
-                        mirror_posted.extend(await self._post_mirrors(card, row_id))
+            outcome = await uc_play_now.press_play_now(deps, actor=ActorRef(CHAT_NAME, press.user_id), card=card,
+                                                       scope=resolved, status=status, targets=calls)
+            cooling = None
+            if isinstance(outcome, Refused) and outcome.reason == "cooling":
+                cooling = await self._db.run(lambda c: play_now.latest_for_scope(c, card.id, resolved.sub_id))
         if cooling is not None:
             await self._dm_cooldown(press.user_id, card, cooling)
             return
-        if not posted:
-            await self._press_failed(press, card, failures)
+        if isinstance(outcome, Refused):
+            await self._press_failed(press, card, chat.failures)
             return
-        for channel_id, message_id in posted + mirror_posted:
+        wanted = [PLAY_NOW_EMOJI] + ([WAKE_EMOJI] if chat.offers_wake else [])
+        for channel_id, message_id in chat.posted + chat.mirror_posted:
             await self._seeder.seed(channel_id, message_id, wanted, card_id=card.id)   # outside the card lock
             log_event(log, "play_now_posted", card_id=card.id, channel_id=channel_id)
 
@@ -356,20 +380,21 @@ class Interactions:
         """The play-now target of the card's home scope (scope.checked_target), logged as a play-now failure."""
         return await scope.checked_target(self._rest, self._config, card, scope.home_scope(card, None))
 
-    async def _send_and_store(self, card: Card, channel_id: str, guild_id: str, role_id: str | None, presser_id: str,
-                              *, offers_wake: bool, now: int, scope_sub_id: int | None = None) -> tuple[str, int]:
-        """Sends the play-now message and stores its row in the scope. Runs under the card's lock. Returns the new
-        message's id and the new row's id."""
-        payload = render.play_now_message(card, role_id=role_id, playing=1, ended=False,
+    async def _send_and_store(self, card: Card, view: PlayNowCall, scope_sub_id: int | None) -> tuple[str, int]:
+        """Sends the play-now message the core showed and stores its row in the scope. Runs under the card's lock. Returns
+        the new message's id and the new row's id. The message mentions only the view's `mention_role`."""
+        role_id = None if view.mention_role is None else view.mention_role.id
+        channel_id = view.target.id
+        payload = render.play_now_message(card, role_id=role_id, playing=view.playing_count, ended=False,
                                           instance_url=self._config.instance_url)
         sent = await self.send_play_now(channel_id, payload, role_id)
         message_id = str(sent["id"])
-        expires_at = now + self._config.play_now_expiry_seconds
         try:
-            row_id = await self._db.run(lambda c: play_now.add(c, card_id=card.id, guild_id=guild_id,
+            row_id = await self._db.run(lambda c: play_now.add(c, card_id=card.id, guild_id=view.community.id,
                                                                channel_id=channel_id, message_id=message_id,
-                                                               presser_id=presser_id, offers_wake=offers_wake, now=now,
-                                                               expires_at=expires_at, scope_sub_id=scope_sub_id))
+                                                               presser_id=view.presser.id,
+                                                               offers_wake=view.offers_wake, now=view.created_at,
+                                                               expires_at=view.expires_at, scope_sub_id=scope_sub_id))
         except Exception:
             # With no row the message would never expire, so it is deleted; the press then fails as any other press does.
             log_event(log, "play_now_store_failed", level=logging.WARNING, card_id=card.id)
