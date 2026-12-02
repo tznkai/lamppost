@@ -61,6 +61,12 @@ ALLOWED_COLUMNS: dict[str, set[str]] = {
     "fluxer_rsvp_origin": {"session_id", "user_id", "choice", "via_message_id"},
     "fluxer_wake_dm": {"card_id", "admin_id", "kind", "channel_id", "message_id", "opened_at"},
     "fluxer_reaction_degraded": {"channel_id", "alerted_at", "last_retry_at"},
+    "stat_sample": {"server_id", "ts", "state", "online", "max"},
+    "stat_bucket": {"server_id", "start_ts", "min", "max", "mean", "median", "observed_s", "capacity"},
+    "stat_sweep": {"id", "watermark_ts"},
+    "stat_grid": {"server_id", "weekday", "slot", "sum", "n"},
+    "stat_report": {"week_start", "claimed_at", "done_at"},
+    "stat_adoption": {"source_server_id", "target_server_id", "adopted_at"},
 }
 
 STRICT_TABLES = {"card_location", "card_voice", "card_text_channel", "card_address", "card_manager", "card_probe",
@@ -70,7 +76,8 @@ STRICT_TABLES = {"card_location", "card_voice", "card_text_channel", "card_addre
                  "polls", "poll_options", "poll_ballots", "poll_votes", "subscription_follow_role",
                  "fluxer_card_message", "fluxer_copy_message", "fluxer_board_message", "fluxer_session_message",
                  "fluxer_poll_message", "fluxer_ballot_message", "fluxer_play_now_message", "fluxer_mirror_message",
-                 "fluxer_rsvp_origin", "fluxer_wake_dm", "fluxer_reaction_degraded"}
+                 "fluxer_rsvp_origin", "fluxer_wake_dm", "fluxer_reaction_degraded",
+                 "stat_sample", "stat_bucket", "stat_sweep", "stat_grid", "stat_report", "stat_adoption"}
 
 FORBIDDEN_TOKENS = {"nick", "nickname", "age", "birth", "birthday", "dob", "gender",
                     "member", "membership", "group"}

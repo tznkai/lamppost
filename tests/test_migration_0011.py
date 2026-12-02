@@ -100,12 +100,12 @@ def test_v10_file_is_refused_by_a_v10_only_build_and_left_untouched(tmp_path: Pa
 
 # AC2.2 ------------------------------------------------------------------------------------------------
 
-def test_core_version_16_in_schema_versions_is_refused_and_untouched(tmp_path: Path,
+def test_core_version_17_in_schema_versions_is_refused_and_untouched(tmp_path: Path,
                                                                      monkeypatch: pytest.MonkeyPatch) -> None:
     path = tmp_path / "panel.db"
     open_at(path, monkeypatch, core=11).close()
     with contextlib.closing(sqlite3.connect(path)) as c:
-        c.execute("UPDATE schema_versions SET version = 16 WHERE component = 'core'")
+        c.execute("UPDATE schema_versions SET version = 17 WHERE component = 'core'")
         c.commit()
     before = _bytes_and_mtime(path)
 

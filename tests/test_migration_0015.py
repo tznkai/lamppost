@@ -149,4 +149,4 @@ def test_a_v10_file_migrates_through_open_database_to_the_latest_schema(tmp_path
 
     assert _rows(path, "SELECT poll_id, message_id FROM fluxer_poll_message") == [(rows.poll_id, rows.poll_message_id)]
     assert _rows(path, "SELECT play_now_id, message_id FROM fluxer_play_now_message") == [(1, rows.play_now_message_id)]
-    assert _rows(path, "PRAGMA user_version") == [(15,)]
+    assert _rows(path, "PRAGMA user_version") == [(16,)]
