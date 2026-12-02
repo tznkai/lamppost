@@ -18,6 +18,7 @@ import aiohttp
 import pytest
 
 from fluxer_client.rest import FluxerHTTPError, FluxerREST
+from tests.binding_util import add_play_now
 from tests.dbutil import open_test_db
 from lamppost_fluxer import bindings
 from lamppost_fluxer import render
@@ -139,9 +140,11 @@ def _request(conn: sqlite3.Connection, card_id: int, *, status: str, created_at:
 
 
 def _play_now(conn: sqlite3.Connection, card_id: int, *, state: str, created_at: int, message_id: str) -> None:
-    conn.execute("INSERT INTO play_now (card_id, guild_id, channel_id, message_id, presser_id, offers_wake, state, "
-                 "created_at, expires_at) VALUES (?, '1001', '1002', ?, '1001', 0, ?, ?, ?)",
-                 (card_id, message_id, state, created_at, created_at + 3600))
+    """A play-now post with its message bound, as the adapter stores one. The state is written directly."""
+    row_id = add_play_now(conn, message_id=message_id, card_id=card_id, guild_id="1001", channel_id="1002",
+                          presser_id="1001", offers_wake=False, now=created_at, expires_at=created_at + 3600)
+    if state != "live":
+        conn.execute("UPDATE play_now SET state = ? WHERE id = ?", (state, row_id))
 
 
 def _count(conn: sqlite3.Connection, table: str) -> int:

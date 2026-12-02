@@ -121,15 +121,21 @@ async def test_v10_subscription_table_keeps_its_snowflake_checks(db: Database) -
                                          "VALUES (1, '12a', '2001', 0)"))
 
 
-async def test_v10_rsvp_via_message_id_keeps_its_snowflake_check(db: Database) -> None:
+async def test_the_origin_message_id_keeps_its_snowflake_check(db: Database) -> None:
+    """The RSVP origin's message id is the adapter's `fluxer_rsvp_origin` (core 15 moved it out of the presence table),
+    and its snowflake check still refuses a value that is not a snowflake."""
     def seed(c: sqlite3.Connection) -> int:
         card_id = cards.create_card(c, slug="mc", title="Lobby", author_id="1001", now=1)
-        return sessions.add(c, card_id=card_id, guild_id="3001", channel_id="3002", starts_at=100,
-                            ends_at=200, proposer_id="1001", now=1)
+        session_id = sessions.add(c, card_id=card_id, guild_id="3001", channel_id="3002", starts_at=100,
+                                  ends_at=200, proposer_id="1001", now=1)
+        c.execute("INSERT INTO rsvp_presence (session_id, user_id, choice, added_at, seq, implicit) "
+                  "VALUES (?, '1002', 'going', 1, 2, 0)", (session_id,))
+        return session_id
     session_id = await db.run(seed)
     for bad in ("", "12a", "1" * 26):
         def write(c: sqlite3.Connection, value: str = bad) -> None:
-            c.execute("UPDATE rsvp_reaction SET via_message_id = ? WHERE session_id = ?", (value, session_id))
+            c.execute("INSERT INTO fluxer_rsvp_origin (session_id, user_id, choice, via_message_id) "
+                      "VALUES (?, '1002', 'going', ?)", (session_id, value))
         with pytest.raises(sqlite3.IntegrityError, match="CHECK constraint failed"):
             await db.run(write)
 

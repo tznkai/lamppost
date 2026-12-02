@@ -27,9 +27,10 @@ from fluxer_client.gateway import Gateway
 from fluxer_client.rest import FluxerREST
 from fluxer_client.roles import RoleCache
 from tests import fluxer_seed
+from tests.binding_util import add_play_now
 from tests.dbutil import open_test_db
 from lamppost_fluxer.admin import admins_of
-from lamppost.domain import play_now, polls, wake_requests
+from lamppost.domain import polls, wake_requests
 from lamppost_fluxer import admin, mirrors, render, text
 from lamppost.domain import sessions
 from tests.session_util import shown_session
@@ -1998,7 +1999,7 @@ def wire_interactions(world: World, poller: Poller) -> Interactions:
 
 async def test_a_due_play_now_message_ends_on_a_tick_even_without_a_games_channel(world: World, db: Database):
     card_id = await seed(db, "alpha", title=CARD_TITLE)
-    await db.run(lambda c: play_now.add(c, card_id=card_id, guild_id=GUILD, channel_id=GAMES,
+    await db.run(lambda c: add_play_now(c, card_id=card_id, guild_id=GUILD, channel_id=GAMES,
                                         message_id=PLAY_MESSAGE, presser_id=WAKER, offers_wake=False,
                                         now=0, expires_at=100))
     poller = world.make_poller(config=no_games_config())

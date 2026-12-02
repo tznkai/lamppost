@@ -3,7 +3,7 @@
 
 # LampPost
 
-Last verified: 2026-12-01
+Last verified: 2026-12-02
 
 Standalone project. Its packages under `src/` are `lamppost` (the chat-neutral core), `lamppost_sources` (the game
 inputs), `fluxer_client` (a panel-agnostic Fluxer REST and gateway client) and `lamppost_fluxer` (the LampPost bot
@@ -54,7 +54,7 @@ Migrations: core migrations live in `src/lamppost/store/migrations/`. From core 
   `SessionView`, and `ports.py` holds the `Scrubber` port.
 - `src/lamppost_sources/`: game inputs. `base.py` (result types re-exported from `lamppost.ports`, plus the probe
   helpers), `registry.py` (the kind-to-plugin map), `pterodactyl.py`, `minecraft.py`, `a2s.py`, `_probe_util.py`.
-- `src/lamppost_fluxer/`: `__main__.py` (`run|purge` entry point), `config.py`, `admin.py`, `bot.py`. `bindings.py` is the only module that reads or writes the `fluxer_*` tables (where a card, a copy or the board is
+- `src/lamppost_fluxer/`: `__main__.py` (`run|purge` entry point), `config.py`, `admin.py`, `bot.py`. `bindings.py` holds the card, copy, board, session, poll, ballot, play-now and wake DM bindings (where each is
   posted; migration set `fluxer`, `migrations/`). `chat.py` (`FluxerChat`, the `ChatAdapter` the core calls: it renders,
   posts, edits, reposts and seeds the messages it is given, and remembers their ids through `bindings`). Sessions:
   `scope.py` (the Fluxer scope targets and the checked play-now channel; its `resolve_scope` wraps the core's
@@ -80,7 +80,7 @@ Migrations: core migrations live in `src/lamppost/store/migrations/`. From core 
   and the job loop). The card ticks, the summary board and each card's copies are decided in the core
   (`jobs/server_tick.py`, `views.py`) and sent through `chat.py`. The summary board's single-row store is `bindings.py`
   (the board's Fluxer message, in `fluxer_board_message`). Card subscriptions (copies of a card in other text channels) are stored by `domain/subscriptions.py`.
-  The mirrors of home sessions, polls and play-now posts in a `both` copy are stored by `mirrors.py`. `mirror_post.py`
+  The mirrors of home sessions, polls and play-now posts in a `both` copy are stored by `mirrors.py` (`fluxer_mirror_message`), and the RSVP origins (the message an RSVP reaction was seen on, `fluxer_rsvp_origin`) by `session_presence.py`, which the core calls through its `RsvpOrigins` port inside the presence write's transaction. `reaction_health.py` stores the degraded channels. Those are the only modules that write a `fluxer_*` table besides `bindings.py`. `mirror_post.py`
   makes every REST call on a mirror, `mirror_backfill.py` posts a both copy's mirrors when it enters both, and
   core `domain/games_guard.py` holds the `GamesChannelRefused` check that session, poll and mirror posts share. Reactions:
   `presses.py` (filters, rate limits and removals for presses; the only module that knows presses are reactions),
@@ -324,7 +324,7 @@ Any change that moves referenced code must update `REVIEW.md` in the same change
   `WHERE EXISTS`).
 - A home session, poll or play-now call is mirrored when it is published (`SessionPost.sync_mirrors`,
   `PollFlow._mirror_new_poll`, `Interactions._post_mirrors`); later edits update only the stored mirrors.
-  An RSVP on a mirror counts for the home session (`rsvp_reaction.via_sub_id`), and a far user's DM links to that mirror.
+  An RSVP on a mirror counts for the home session (`rsvp_presence.via_sub_id`), and a far user's DM links to that mirror.
 - The poller never back-fills a mirror. Back-fill runs only when a copy enters `both` (`mirror_backfill.py`), under the
   card lock, and a mirror the copy lost on a 404 stays gone until it enters `both` again.
 - No reaction REST call runs under the card lock. A mirror's reactions are seeded after the lock is released, as the
@@ -368,9 +368,9 @@ a session message), `session_commands.py` (`!session`), `session_chat.py` (the c
   a real row whose origin mirror is unreadable (403, dropped on 404, or no longer stored because the copy left both or
   was unsubscribed): it stays with its origin, unless a readable message shows that user with the same choice
   (`interactions._carry_unreadable`). A row made before its origin's current mirror was posted is carried the same way,
-  since that mirror cannot show it: the row's `via_message_id` is no longer the origin's current mirror message
-  (core `sessions.predated_origin_rows`). A mirror reaction records the mirror message it was seen on, and a re-reaction
-  on a newer mirror updates only that id (core `sessions.add_presence`), never the seq, so the effective choice does not
+  since that mirror cannot show it: the message its origin row holds is no longer the origin's current mirror message
+  (adapter `session_presence.predated_rows`, over `fluxer_rsvp_origin`). A mirror reaction records the mirror message it was seen on, and a re-reaction
+  on a newer mirror updates only that id (core `sessions.add_presence`, with the origin written by `session_presence.py` in the same transaction), never the seq, so the effective choice does not
   change. A removal the bot can see is read at the next startup.
 - The non-admin paths are adapter code: `dm_router` with `help`/`!help` (the command heads; admin heads only when
   `admin.authorize` passes; answered before a draft or ballot takes the reply), `!session` (`session_commands.py`), `!poll`,
@@ -584,8 +584,9 @@ a session message), `session_commands.py` (`!session`), `session_chat.py` (the c
   are unconditional and run under the card lock. This migration copied the core's message columns (`cards.channel_id`,
   `cards.message_id`, `card_runtime.rendered_hash`, `card_subscription.message_id` and `content_hash`, and `board`'s
   message columns); core 0012 then dropped them.
-  Only `lamppost_fluxer/bindings.py` reads or writes `fluxer_*` tables. Core tables hold no card, copy or board message
-  ids. Play-now, mirrors, RSVPs and wake DMs still hold theirs until Phase 5 moves them.
+  Core tables hold no message id, hash or origin (core 15). Each `fluxer_*` table is read and written only by its adapter
+  store: `bindings.py` (card, copy, board, session, poll, ballot, play-now and wake DM), `mirrors.py` (mirrors),
+  `session_presence.py` (RSVP origins) and `reaction_health.py` (degraded channels).
 - Session message binding (`lamppost_fluxer` migration 0002, `after-core: 12`, `fluxer_session_message`, keyed by session
   id): core 13 drops `sessions.message_id` after this copy (`-- needs-extra-sets`, `-- foreign-keys: off`, 12-step
   rebuild). A session is stored first and shown second: a stored session with no binding is never shown, and a failed
@@ -602,15 +603,16 @@ a session message), `session_commands.py` (`!session`), `session_chat.py` (the c
   reads the columns that core 0014 drops; the core test pins at `core=14`. Only `bindings.py` reads these tables
   (`poll_message`, `set_poll_message`, `poll_for_message`, `is_bound_poll`, `ballot_message`, `ballot_messages`,
   `set_ballot_message`, `clear_poll_message_if`, `clear_unbound_open_polls`). Core polls hold no poll message or DM id.
+- Remaining binding tables (`lamppost_fluxer` migration 0004, `after-core: 14`; core 0015, `-- needs-extra-sets`, `-- foreign-keys: off`, 12-step rebuilds of `play_now` and `rsvp_reaction`): `fluxer_play_now_message` (play-now id, message id), `fluxer_mirror_message` (the core `mirror_message` columns and CHECKs, `content_hash` included), `fluxer_rsvp_origin` (session, user, choice and the message the reaction was seen on; its foreign key names `rsvp_presence` and cascades with the presence row), `fluxer_wake_dm` (the admin DMs about a wake request) and `fluxer_reaction_degraded`. Core 0015 drops `mirror_message`, `wake_request_dm`, `reaction_degraded`, `play_now.message_id` and `rsvp_reaction.via_message_id`, and renames `rsvp_reaction` to `rsvp_presence` (the rename rewrites the origin's foreign key; `rsvp_presence_seq` has the old index's definition). Both rebuilt tables keep their ids: neither is AUTOINCREMENT, as before, so a purged play-now id can be reused. That is safe, because the purge cascades its binding and its mirrors. A play-now post is stored and bound in one transaction (`interactions._store_play_now`), so no committed post lacks its message and no startup cleanup is needed for it. The fluxer test pins at `core=14, extra={"fluxer": 4}` and the core test at `core=15, extra={"fluxer": 4}`. `tests/test_schema_bindings.py` runs at the latest schema: every seeded id is in its `fluxer_*` table and nowhere else.
 - Reaction tables (migration 0006): `requests` is rebuilt with statuses `open`, `ready`, `expired` and `cleared`, and a
   partial unique index `requests_open_once` keeps one open row per card and requester. New tables: `wake_request_dm`
   (the admin DMs about a request), `card_follow_role` (`role_id` unique: a role follows one card), `card_play_now_channel`,
   `play_now`, `interactions` (one row, the global switch), `card_interactions_off` and `reaction_degraded`.
 - Session tables (migration 0008): `sessions` is rebuilt, since migration 0001 created it with `group_role_id` and no state
   columns. Its `state` is `upcoming`, `ended` or `cancelled`, and `closed_at` is set exactly when it is not upcoming.
-  It also has `recurrence`, `series_id`, `next_posted` and `moved`. `rsvp_reaction` holds the presence rows (`implicit = 1`
+  It also has `recurrence`, `series_id`, `next_posted` and `moved`. `rsvp_reaction` (renamed `rsvp_presence` in core 0015) holds the presence rows (`implicit = 1`
   for the proposer's going and a scheduled poll's voters' maybes), and `rsvps` is rebuilt as the computed state (`waitlist_pos` for a waiting user).
-  Both `rsvps` and `rsvp_reaction` cascade with their session.
+  Both `rsvps` and `rsvp_presence` cascade with their session.
 - Schema: every table is `STRICT`. Ids are `TEXT` with CHECKs that they are digits only and at most 25 long; names are
   not stored, except a verified voice or text channel's display name (`card_voice.channel_name`,
   `card_text_channel.channel_name`). The snowflake bound is 25 in code and schema; Fluxer documents at most 19, so do
@@ -627,9 +629,9 @@ a session message), `session_commands.py` (`!session`), `session_chat.py` (the c
   id above. `subscription_follow_role` (`sub_id` primary key, `role_id` unique) holds one follow role per subscription,
   cascading with it. `sessions`, `polls` and `play_now` gain `scope_sub_id` (NULL is the home scope) with
   `ON DELETE RESTRICT`, so a subscription that owns scoped rows cannot be deleted by SQL. `poll_ballots.via_sub_id` and
-  `rsvp_reaction.via_sub_id` are plain integers with no foreign key, because an id is never reused.
-  `rsvp_reaction.via_message_id` (migration 0010) is the origin mirror's message id the reaction was seen on, or NULL
-  for home. `mirror_message` holds one row per home session, poll or play-now post re-posted in a `both` subscription
+  `rsvp_presence.via_sub_id` are plain integers with no foreign key, because an id is never reused.
+  `rsvp_reaction.via_message_id` (migration 0010) was the origin mirror's message id, or NULL
+  for home. Core 0015 dropped it; the origin message is `fluxer_rsvp_origin`. `mirror_message` (now `fluxer_mirror_message`) holds one row per home session, poll or play-now post re-posted in a `both` subscription
   (exactly one object id per row, cascading with the subscription and the object).
 - Migrations: `src/lamppost/store/migrations/NNNN_name.sql`, numbered and contiguous from `0001`. Never edit a migration
   after release; add a new file instead. Do not put `BEGIN`, `COMMIT` or `PRAGMA user_version` in a file: the runner adds them.

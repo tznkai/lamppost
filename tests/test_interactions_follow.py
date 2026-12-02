@@ -19,8 +19,8 @@ from fluxer_client import events
 from fluxer_client.rest import FluxerREST
 from fluxer_client.roles import RoleCache
 from tests import fluxer_seed
+from tests.binding_util import add_play_now
 from tests.dbutil import open_test_db
-from lamppost.domain import play_now
 from lamppost_fluxer import bindings, render, text
 from lamppost.domain import cards, subscriptions
 from lamppost.domain.locks import CardLocks
@@ -344,7 +344,7 @@ FAR_PLAY_MSG = "5999"   # a play-now post in OTHER_GUILD, in the local copy's ch
 
 
 async def far_play_now(h: Harness, scope_sub: int | None) -> None:
-    await h.db.run(lambda c: play_now.add(c, card_id=CARD_ID, guild_id=OTHER_GUILD, channel_id=FAR_LOCAL,
+    await h.db.run(lambda c: add_play_now(c, card_id=CARD_ID, guild_id=OTHER_GUILD, channel_id=FAR_LOCAL,
                                           message_id=FAR_PLAY_MSG, presser_id="6009", offers_wake=False, now=0,
                                           expires_at=10**9, scope_sub_id=scope_sub))
 

@@ -92,8 +92,6 @@ def test_the_rows_that_point_at_a_poll_still_do(tmp_path: Path, monkeypatch: pyt
         # A closed poll with its winner and session, and a mirror of it: both are references that must survive.
         c.execute("UPDATE polls SET state = 'closed', closed_at = 1, outcome = 'winner', winner_option_id = 1, session_id = ? "
                   "WHERE id = ?", (rows.session_id, rows.poll_id))
-        c.execute("INSERT INTO mirror_message (id, sub_id, channel_id, message_id, poll_id) "
-                  "VALUES (2, 2, '3004', '5011', 1)")
         c.commit()
 
     _migrate(path, monkeypatch)
@@ -128,4 +126,4 @@ def test_a_v10_file_migrates_through_open_database_to_the_latest_schema(tmp_path
     open_database(path).close()
 
     assert _rows(path, "SELECT poll_id, message_id FROM fluxer_poll_message") == [(rows.poll_id, rows.poll_message_id)]
-    assert _rows(path, "PRAGMA user_version") == [(14,)]
+    assert _rows(path, "PRAGMA user_version") == [(15,)]

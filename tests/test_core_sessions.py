@@ -81,7 +81,7 @@ async def _world(tmp_path: Path, *, length: int = LENGTH) -> World:
     clock = Clock(NOW)
     deps = uc.Deps(db=db, locks=CardLocks(), chat=chat, admins=Admins(frozenset({_actor(ADMIN), _actor(ADMIN_TWO)})),
                    clock=clock, settings=uc.SessionSettings(length_seconds=length),
-                   channel_for=lambda card, scope: CARD_CHANNEL)
+                   channel_for=lambda card, scope: CARD_CHANNEL, origins=uc.NoOrigins())
     return World(db, chat, deps, card_id, clock)
 
 

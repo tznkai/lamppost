@@ -20,8 +20,9 @@ import pytest
 from fluxer_client import events
 from fluxer_client.rest import FluxerREST, encode_emoji
 from tests import fluxer_seed
+from tests.binding_util import add_play_now
 from tests.dbutil import open_test_db
-from lamppost.domain import interaction_settings, play_now
+from lamppost.domain import interaction_settings
 from lamppost_fluxer import text, reaction_health
 from lamppost.domain import cards, subscriptions
 from lamppost_fluxer.config import Config
@@ -154,7 +155,7 @@ def seed(conn) -> None:
     subscriptions.add(conn, card, GUILD, PAUSED)
     fluxer_seed.copy(conn, card, PAUSED, PAUSED_MSG, HASH)
     subscriptions.pause(conn, card, PAUSED)
-    play_now.add(conn, card_id=card, guild_id=GUILD, channel_id=PLAY_NOW_CHANNEL, message_id=PLAY_NOW_MSG,
+    add_play_now(conn, card_id=card, guild_id=GUILD, channel_id=PLAY_NOW_CHANNEL, message_id=PLAY_NOW_MSG,
                  presser_id=PRESSER, offers_wake=True, now=1, expires_at=10**9)
     fluxer_seed.board(conn, GAMES, BOARD_MSG, HASH)
 

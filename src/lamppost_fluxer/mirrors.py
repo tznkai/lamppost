@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 K. Chen
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""The mirror_message store: a home session, poll or play-now post re-posted in a both subscription's channel.
+"""The fluxer_mirror_message store: a home session, poll or play-now post re-posted in a both subscription's channel.
 Synchronous SQL over one sqlite3 connection, run through `await db.run(fn)` like the subscription store.
 
 A mirror holds one of the three object ids, never two. Its writes are compare-and-set on the message id, as the
@@ -46,7 +46,7 @@ def add(conn: sqlite3.Connection, *, sub_id: int, channel_id: str, message_id: s
     object in the same subscription raises IntegrityError."""
     column = _OBJECT_COLUMN[kind]
     cur = conn.execute(
-        f"INSERT INTO mirror_message (sub_id, channel_id, message_id, content_hash, {column}) VALUES (?, ?, ?, ?, ?)",
+        f"INSERT INTO fluxer_mirror_message (sub_id, channel_id, message_id, content_hash, {column}) VALUES (?, ?, ?, ?, ?)",
         (sub_id, channel_id, message_id, content_hash, object_id))
     return int(cur.lastrowid)
 
@@ -59,7 +59,7 @@ def store_if_both(conn: sqlite3.Connection, *, sub_id: int, channel_id: str, mes
     raises IntegrityError, as `add` does."""
     column = _OBJECT_COLUMN[kind]
     cur = conn.execute(
-        f"INSERT INTO mirror_message (sub_id, channel_id, message_id, content_hash, {column}) "
+        f"INSERT INTO fluxer_mirror_message (sub_id, channel_id, message_id, content_hash, {column}) "
         "SELECT ?, ?, ?, ?, ? WHERE EXISTS "
         "(SELECT 1 FROM card_subscription WHERE id = ? AND mode = 'both' AND paused = 0)",
         (sub_id, channel_id, message_id, content_hash, object_id, sub_id))
@@ -68,44 +68,44 @@ def store_if_both(conn: sqlite3.Connection, *, sub_id: int, channel_id: str, mes
 
 def get(conn: sqlite3.Connection, kind: Kind, object_id: int, sub_id: int) -> Mirror | None:
     column = _OBJECT_COLUMN[kind]
-    row = conn.execute(f"SELECT {_COLUMNS} FROM mirror_message WHERE {column} = ? AND sub_id = ?",
+    row = conn.execute(f"SELECT {_COLUMNS} FROM fluxer_mirror_message WHERE {column} = ? AND sub_id = ?",
                        (object_id, sub_id)).fetchone()
     return None if row is None else _load(row)
 
 
 def get_by_message_id(conn: sqlite3.Connection, message_id: str) -> Mirror | None:
     """The mirror that holds this message, for a lookup from a reaction or a message event."""
-    row = conn.execute(f"SELECT {_COLUMNS} FROM mirror_message WHERE message_id = ?", (message_id,)).fetchone()
+    row = conn.execute(f"SELECT {_COLUMNS} FROM fluxer_mirror_message WHERE message_id = ?", (message_id,)).fetchone()
     return None if row is None else _load(row)
 
 
 def for_object(conn: sqlite3.Connection, kind: Kind, object_id: int) -> list[Mirror]:
     """Every mirror of one home object, in the order of the subscriptions."""
     column = _OBJECT_COLUMN[kind]
-    rows = conn.execute(f"SELECT {_COLUMNS} FROM mirror_message WHERE {column} = ? ORDER BY sub_id",
+    rows = conn.execute(f"SELECT {_COLUMNS} FROM fluxer_mirror_message WHERE {column} = ? ORDER BY sub_id",
                         (object_id,)).fetchall()
     return [_load(row) for row in rows]
 
 
 def for_sub(conn: sqlite3.Connection, sub_id: int) -> list[Mirror]:
-    rows = conn.execute(f"SELECT {_COLUMNS} FROM mirror_message WHERE sub_id = ? ORDER BY id", (sub_id,)).fetchall()
+    rows = conn.execute(f"SELECT {_COLUMNS} FROM fluxer_mirror_message WHERE sub_id = ? ORDER BY id", (sub_id,)).fetchall()
     return [_load(row) for row in rows]
 
 
 def set_hash_if(conn: sqlite3.Connection, mirror_id: int, message_id: str, content_hash: str) -> bool:
     """Stores the hash only while the mirror still holds this message. Returns whether a row changed."""
-    cur = conn.execute("UPDATE mirror_message SET content_hash = ? WHERE id = ? AND message_id = ?",
+    cur = conn.execute("UPDATE fluxer_mirror_message SET content_hash = ? WHERE id = ? AND message_id = ?",
                        (content_hash, mirror_id, message_id))
     return cur.rowcount == 1
 
 
 def delete_if(conn: sqlite3.Connection, mirror_id: int, message_id: str) -> bool:
     """Forgets a mirror only while it still holds this message (used on a 404 and on cleanup)."""
-    cur = conn.execute("DELETE FROM mirror_message WHERE id = ? AND message_id = ?", (mirror_id, message_id))
+    cur = conn.execute("DELETE FROM fluxer_mirror_message WHERE id = ? AND message_id = ?", (mirror_id, message_id))
     return cur.rowcount == 1
 
 
 def delete_for_sub(conn: sqlite3.Connection, sub_id: int) -> int:
     """Deletes every mirror of a subscription. Returns the number of rows removed."""
-    cur = conn.execute("DELETE FROM mirror_message WHERE sub_id = ?", (sub_id,))
+    cur = conn.execute("DELETE FROM fluxer_mirror_message WHERE sub_id = ?", (sub_id,))
     return int(cur.rowcount)

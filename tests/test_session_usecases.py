@@ -54,7 +54,7 @@ async def _world(tmp_path: Path) -> tuple[Any, FakeChatAdapter, uc.Deps, int]:
     chat = FakeChatAdapter(name="fake")
     deps = uc.Deps(db=db, locks=CardLocks(), chat=chat, admins=Admins(frozenset({_actor(ADMIN)})),
                    clock=Clock(NOW), settings=uc.SessionSettings(length_seconds=LENGTH),
-                   channel_for=lambda card, scope: CARD_CHANNEL)
+                   channel_for=lambda card, scope: CARD_CHANNEL, origins=uc.NoOrigins())
     return db, chat, deps, card_id
 
 

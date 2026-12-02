@@ -100,7 +100,8 @@ def _with_sessions(world: World) -> World:
     time is stored as a session the starter proposes, with the voters as maybe, and it is shown through the fake."""
     sessions_deps = uc_sessions.Deps(
         db=world.db, locks=world.deps.locks, chat=world.fake, admins=Admins(frozenset()), clock=world.clock,
-        settings=uc_sessions.SessionSettings(length_seconds=HOUR), channel_for=lambda card, scope: CHANNEL)
+        settings=uc_sessions.SessionSettings(length_seconds=HOUR), channel_for=lambda card, scope: CHANNEL,
+        origins=uc_sessions.NoOrigins())
 
     async def publish(card_id: int, proposer_id: str, starts_at: int, *, maybe: list[str],
                       scope_sub_id: int | None) -> uc.Scheduled:

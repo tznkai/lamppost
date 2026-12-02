@@ -53,7 +53,7 @@ Paths are relative to this directory.
 - `src/lamppost_fluxer/admin.py:71` `log_event(log, "admin_denied"` — a refusal is logged with the user and channel ids only.
 - `src/lamppost_fluxer/bot.py:65` `if msg.author_id == self.user_id:` — the bot skips its own messages, so its replies cannot loop. Every other message goes to `DmRouter.route`. Guild messages, bot or non-snowflake authors and admin heads still reach `admin.handle`, where `authorize` refuses a command from a bot or a guild channel.
 - `src/lamppost_fluxer/poll_commands.py:145` `return event.author_id == poll.starter_id or admin.authorize(event, self._config)` — a poll change (sort, shown, extend, close) needs the poll's starter or an admin. A `!poll vote` is a ballot reply and needs neither.
-- `src/lamppost/usecases/sessions.py:159` `return actor.id == session.proposer_id or deps.admins.is_admin(actor)` — the core's session permission check. It accepts any configured admin id and skips `admin.authorize`'s DM-only, non-bot and snowflake rules, so it is looser than `authorize`. It relies on the adapter's session commands calling `admin.authorize` first.
+- `src/lamppost/usecases/sessions.py:181` `return actor.id == session.proposer_id or deps.admins.is_admin(actor)` — the core's session permission check. It accepts any configured admin id and skips `admin.authorize`'s DM-only, non-bot and snowflake rules, so it is looser than `authorize`. It relies on the adapter's session commands calling `admin.authorize` first.
 
 ## Role assignment
 
@@ -107,11 +107,11 @@ Paths are relative to this directory.
 
 ## Play-now mentions
 
-- `src/lamppost_fluxer/interactions.py:86` `return {"parse": []}` — a play-now message with no follow role mentions nobody.
-- `src/lamppost_fluxer/interactions.py:87` `return {"parse": [], "roles": [role_id], "replied_user": False}` — the play-now role ping. Only the follow role of the play-now post's own scope can be mentioned, and only when the core's `mention_role` has matched it (`_scope_role_in` turns that reference back into the id).
+- `src/lamppost_fluxer/interactions.py:97` `return {"parse": []}` — a play-now message with no follow role mentions nobody.
+- `src/lamppost_fluxer/interactions.py:98` `return {"parse": [], "roles": [role_id], "replied_user": False}` — the play-now role ping. Only the follow role of the play-now post's own scope can be mentioned, and only when the core's `mention_role` has matched it (`_scope_role_in` turns that reference back into the id).
 - `src/lamppost/usecases/play_now.py:86` `if role is None or community is None or role.guild_id != community:` — the scope-role community check, made by the core: a role from another community is never mentioned.
-- `src/lamppost_fluxer/interactions.py:505` `if channel_id == self._config.games_channel_id:` — the play-now guard in `send_play_now`. A play-now message is never sent to the games channel.
-- `src/lamppost_fluxer/interactions.py:506` `raise GamesChannelRefused` — the refusal happens before any REST call.
+- `src/lamppost_fluxer/interactions.py:512` `if channel_id == self._config.games_channel_id:` — the play-now guard in `send_play_now`. A play-now message is never sent to the games channel.
+- `src/lamppost_fluxer/interactions.py:513` `raise GamesChannelRefused` — the refusal happens before any REST call.
 
 ## Purge deletion
 
@@ -321,7 +321,7 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 - `src/lamppost_fluxer/chat.py:512` `alert.format(slug=card.slug, channel_id=sub.channel_id)` — the pause DM takes a fixed text, the card's slug (a-z, 0-9 and -) and a channel id. No title or other card text reaches it, and the channel is shown as a mention.
 - `src/lamppost_fluxer/text.py:228` `SUBSCRIPTION_PAUSED_ALERT = (` — the 403 pause DM's text. Its placeholders are the card's slug and the channel id, and nothing else.
 - `src/lamppost_fluxer/text.py:231` `SUBSCRIPTION_CHANNEL_GONE_ALERT = (` — the 404 pause DM's text. Its placeholders are the card's slug and the channel id, and nothing else.
-- `src/lamppost_fluxer/bindings.py:62` `"WHERE card_id = ? AND channel_id = ? AND message_id = ?",` — a rendered hash is stored only while the binding still holds that message, so a message replaced or deleted during an edit is not written back.
+- `src/lamppost_fluxer/bindings.py:67` `"WHERE card_id = ? AND channel_id = ? AND message_id = ?",` — a rendered hash is stored only while the binding still holds that message, so a message replaced or deleted during an edit is not written back.
 - `src/lamppost/jobs/server_tick.py:169` `async with self._locks.get(card_id):` — every send, edit and store for a card in `publish` runs under the card's lock, the one `!card archive` also takes, so a card is never posted after its archive.
 - `src/lamppost/jobs/server_tick.py:171` `if fresh is not None and fresh.state == "live"` — the live re-check under that lock: the card is read again, so a card archived after its evaluation is not published.
 - `src/lamppost/jobs/server_tick.py:178` `await self._chat.after_publish(card_id)` — reaction seeding runs after the lock is released, so no reaction call holds the card lock.
@@ -363,10 +363,10 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 
 ## Session changes (core)
 
-- `src/lamppost/usecases/sessions.py:231` `async with deps.locks.get(found.card_id):` — an RSVP change takes the card lock, and the change is one transaction that reads the session again, so a state read before the lock is not trusted.
-- `src/lamppost/usecases/sessions.py:271` `if not sessions.move_if(conn, session_id, starts_at=starts, ends_at=starts + length):` — the move is a compare-and-set that changes only an upcoming session, so a move that lost a race is refused.
-- `src/lamppost/usecases/sessions.py:329` `changed = await deps.db.run(lambda c: sessions.set_location_if(c, session_id, location))` — the location write is a compare-and-set on an upcoming session.
-- `src/lamppost/usecases/sessions.py:343` `if not sessions.set_seats_if(conn, session_id, seats):` — the seats write is a compare-and-set on an upcoming session, so a seats change that lost a race is refused.
+- `src/lamppost/usecases/sessions.py:256` `async with deps.locks.get(found.card_id):` — an RSVP change takes the card lock, and the change is one transaction that reads the session again, so a state read before the lock is not trusted.
+- `src/lamppost/usecases/sessions.py:296` `if not sessions.move_if(conn, session_id, starts_at=starts, ends_at=starts + length):` — the move is a compare-and-set that changes only an upcoming session, so a move that lost a race is refused.
+- `src/lamppost/usecases/sessions.py:354` `changed = await deps.db.run(lambda c: sessions.set_location_if(c, session_id, location))` — the location write is a compare-and-set on an upcoming session.
+- `src/lamppost/usecases/sessions.py:368` `if not sessions.set_seats_if(conn, session_id, seats):` — the seats write is a compare-and-set on an upcoming session, so a seats change that lost a race is refused.
 - `src/lamppost/domain/sessions.py:341` `DELETE FROM sessions WHERE id = ? AND state = 'upcoming'` — the startup cleanup deletes a stored-but-never-shown upcoming session only while it is still upcoming. It runs once, before the gateway connects, in the same transaction that found the row unbound, so no show can bind it in between.
 
 ## Waitlist promotion
@@ -375,12 +375,13 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 - `src/lamppost/domain/rsvp.py:51` `newcomers = sorted(` — a new reaction is queued by the order it was added. A newcomer who finds the seats full joins the back of the waiting list.
 - `src/lamppost/domain/rsvp.py:59` `while waiting and (seats is None or len(going) < seats):` — the promotion loop fills free seats from the front of the waiting list.
 - `src/lamppost/domain/rsvp.py:62` `if state[u] == "waiting":` — `promoted` lists only users who were waiting before this run. A newcomer who takes a free seat is not reported as promoted.
-- `src/lamppost/domain/sessions.py:421` `DELETE FROM rsvp_reaction WHERE session_id` — a user's first real reaction replaces their implicit row (the proposer's going, or a poll voter's maybe), so both rows never coexist.
+- `src/lamppost/domain/sessions.py:420` `DELETE FROM rsvp_presence WHERE session_id` — a user's first real reaction replaces their implicit row (the proposer's going, or a poll voter's maybe), so both rows never coexist.
+- `src/lamppost_fluxer/session_presence.py:28` `if row is not None and row[0] == via_sub_id:` — a reaction moves its origin only when the stored row came through that same mirror, or home. A reaction through another mirror leaves a predated origin predated, so the startup reconcile still carries it.
 - `src/lamppost_fluxer/session_post.py:272` `async def dm_promoted(` — one promotion DM per promoted user. It bypasses the DM backoff.
-- `src/lamppost/usecases/sessions.py:173` `async with deps.locks.get(card_id):` — the propose's store and show run under the card lock, and the target is checked again inside it.
-- `src/lamppost/usecases/sessions.py:102` `if not sessions.cancel_if(conn, session_id, now):` — the cancel is a compare-and-set: it changes only an upcoming session, so a cancel that lost a race is refused.
-- `src/lamppost/usecases/sessions.py:199` `await deps.db.run(lambda c: sessions.delete(c, session_id))` — a session whose show failed is removed in the same use case, so nothing stays stored without a message.
-- `src/lamppost/usecases/sessions.py:239` `if deps.tickets.is_latest(session_id, ticket):` — an older RSVP change does not edit the message over a newer one, so the last edit shows the newest state.
+- `src/lamppost/usecases/sessions.py:195` `async with deps.locks.get(card_id):` — the propose's store and show run under the card lock, and the target is checked again inside it.
+- `src/lamppost/usecases/sessions.py:124` `if not sessions.cancel_if(conn, session_id, now):` — the cancel is a compare-and-set: it changes only an upcoming session, so a cancel that lost a race is refused.
+- `src/lamppost/usecases/sessions.py:221` `await deps.db.run(lambda c: sessions.delete(c, session_id))` — a session whose show failed is removed in the same use case, so nothing stays stored without a message.
+- `src/lamppost/usecases/sessions.py:264` `if deps.tickets.is_latest(session_id, ticket):` — an older RSVP change does not edit the message over a newer one, so the last edit shows the newest state.
 
 ## Session channel guard
 
@@ -388,15 +389,15 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 - `src/lamppost_fluxer/session_post.py:61` `raise GamesChannelRefused` — the refusal for a session post.
 - `src/lamppost_fluxer/session_post.py:94` `if session.channel_id == self._config.games_channel_id:` — `edit_session` makes the same check against the session's stored channel.
 - `src/lamppost_fluxer/session_post.py:95` `raise GamesChannelRefused` — the refusal for a session edit.
-- `src/lamppost_fluxer/session_chat.py:78` `sent = await self._post.send_session(session.channel_id, self._render(view))` — a recurrence posts the next occurrence to the session's own channel, which the guard above keeps out of the games channel.
+- `src/lamppost_fluxer/session_chat.py:79` `sent = await self._post.send_session(session.channel_id, self._render(view))` — a recurrence posts the next occurrence to the session's own channel, which the guard above keeps out of the games channel.
 - `src/lamppost_fluxer/mirror_post.py:164` `if channel_id == self._config.games_channel_id:` — `MirrorPost` checks the games channel before any post, edit or delete of a mirror, so a mirror never reaches the games community's channel.
 
 ## Mirror links and mentions
 
 - `src/lamppost_fluxer/mirror_post.py:82` `allowed_mentions if allowed_mentions is not None else NO_MENTIONS` — the first post of a mirror carries the caller's allowed mentions (a play-now mirror pings only its own copy's role), and every other post carries none.
 - `src/lamppost_fluxer/mirror_post.py:140` `allowed_mentions=NO_MENTIONS, **_content_field(payload))` — every mirror edit sends empty allowed mentions, so an edit never re-pings anyone.
-- `src/lamppost_fluxer/interactions.py:449` `allowed_mentions=play_now_mentions(role_id))` — a play-now mirror's post mentions only the role its own copy resolved, or nobody.
-- `src/lamppost_fluxer/interactions.py:463` `role = _scope_role_in(scope.scope_for_sub(conn, card, sub), sub.guild_id)` — a mirror takes only the copy's own community role, so no other subscription's role can be mentioned in it.
+- `src/lamppost_fluxer/interactions.py:456` `allowed_mentions=play_now_mentions(role_id))` — a play-now mirror's post mentions only the role its own copy resolved, or nobody.
+- `src/lamppost_fluxer/interactions.py:470` `role = _scope_role_in(scope.scope_for_sub(conn, card, sub), sub.guild_id)` — a mirror takes only the copy's own community role, so no other subscription's role can be mentioned in it.
 - `src/lamppost_fluxer/poll_post.py:89` `if via_sub_id is None:` — a home ballot links the home poll, and a far ballot links only its subscription's mirror, or nothing.
 - `src/lamppost_fluxer/poll_post.py:120` `None if poll.session_id is None else session_jump(conn, poll.session_id, row.sub_id)` — each poll mirror's session link is its own copy's session mirror, or plain text: never the home session (AC3.6).
 - `src/lamppost_fluxer/session_post.py:36` `via = sessions.presence_via(conn, session.id, user_id)` — a session DM links a far user's own mirror, and the home message only for a user with no far origin.
@@ -420,6 +421,7 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 - `src/lamppost_fluxer/card_commands.py:693` `close_locked(poll.id, outcome_override="none")` — archive closes every open poll of the card, in every scope, with no winner (`polls.open_for_card_any`). A failed close is logged and the archive goes on.
 - `src/lamppost_fluxer/card_commands.py:633` `end_play_now_locked(live, counts)` — archive expires every live play-now post of every scope, and their mirrors get the end edit. The reactions of each post and of its mirrors are listed before the mirror rows are deleted, and cleared after the lock.
 - `src/lamppost/usecases/play_now.py:131` `if not await deps.db.run(lambda c, row_id=pn.id: play_now.expire_if(c, row_id)):` — the play-now expiry is a compare-and-set: a row another caller already expired is skipped, so its message is edited once.
+- `src/lamppost_fluxer/interactions.py:91` `bindings.set_play_now_message(conn, row_id, message_id)` — a play-now row and its message binding are stored in one transaction, so a stored post always has its message. A failed bind deletes the posted message.
 - `src/lamppost/usecases/play_now.py:154` `async with deps.locks.get(pn.card_id):` — each due call expires under its card's lock, and its reactions are cleared only after that lock is released.
 - `src/lamppost_fluxer/card_commands.py:638` `delete_mirrors_locked(ctx, sub.id)` — archive deletes each subscription's mirrors before the copies and the card's message. Any failed mirror delete (not a 404) is named in the reply and never stops the archive.
 - `src/lamppost/jobs/server_tick.py:221` `if not await self._db.run(lambda c: subscriptions.pause(` — the copy-pause compare-and-set: only the call that changes an active row sends the admin DMs, so a paused copy is announced once.
@@ -474,8 +476,8 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 - `src/lamppost_fluxer/notify.py:28` `bypass: bool = False)` — the promotion, cancel, move and series-stopped DMs, and the wake request close DMs (ready, expired and cleared), pass `bypass`, so they go out even while the user is in backoff.
 - `src/lamppost_fluxer/notify.py:18` `async def dm_admins(` — admin DMs never take the backoff path, so an admin is always told.
 - `src/lamppost_fluxer/session_flow.py:173` `if self._backoff.blocked(user):` — a 📅 start is refused while the proposer is in backoff, before any DM is sent.
-- `src/lamppost_fluxer/session_chat.py:36` `BYPASS_NOTICES = frozenset(` — the session notices that go out during a backoff: promotion, cancel, move and series-stopped. Adding a reason here changes who is DMed while in backoff. The exact set is pinned by a test.
-- `src/lamppost_fluxer/session_chat.py:40` `ADMIN_NOTICES = frozenset(` — the admin heads-up. It is one DM per admin through the admin path, which never consults the backoff, so an admin in backoff still gets it. The exact set is pinned by a test.
+- `src/lamppost_fluxer/session_chat.py:37` `BYPASS_NOTICES = frozenset(` — the session notices that go out during a backoff: promotion, cancel, move and series-stopped. Adding a reason here changes who is DMed while in backoff. The exact set is pinned by a test.
+- `src/lamppost_fluxer/session_chat.py:41` `ADMIN_NOTICES = frozenset(` — the admin heads-up. It is one DM per admin through the admin path, which never consults the backoff, so an admin in backoff still gets it. The exact set is pinned by a test.
 
 ## What the polls prompt got wrong
 

@@ -18,9 +18,10 @@ import pytest
 from fluxer_client import events
 from fluxer_client.roles import RoleCache
 from tests import fluxer_seed
+from tests.binding_util import add_play_now
 from tests.dbutil import open_test_db
 from lamppost_fluxer.admin import admins_of
-from lamppost.domain import play_now, polls
+from lamppost.domain import polls
 from lamppost_fluxer import bindings, card_commands, mirrors, text, rsvp_reactions, poll_view
 from lamppost.domain import sessions
 from tests.session_util import shown_session
@@ -217,7 +218,7 @@ async def seed_scope(world: World, card_id: int, sub_id: int) -> dict[str, int]:
                             ballot_size=6, options=[(STARTS, "offered"), (STARTS + 3600, "offered")],
                             recipients=[ATTENDEE], scope_sub_id=sub_id)
         assert poll is not None
-        live = play_now.add(conn, card_id=card_id, guild_id=FAR, channel_id=FAR_PLAY, message_id=PLAY_NOW_MSG,
+        live = add_play_now(conn, card_id=card_id, guild_id=FAR, channel_id=FAR_PLAY, message_id=PLAY_NOW_MSG,
                             presser_id=PLAYER, offers_wake=False, now=NOW, expires_at=NOW + 3600,
                             scope_sub_id=sub_id)
         mirrors.add(conn, sub_id=sub_id, channel_id=FAR_COPY, message_id=MIRROR_MSG, kind="session",
@@ -415,7 +416,7 @@ async def test_leaving_local_for_redirect_ends_the_scope_and_keeps_the_role(mode
     assert home is not None and home.state == "upcoming"
     poll = await modes_world.db.run(lambda c: polls.get(c, ids["poll"]))
     assert poll is not None and (poll.state, poll.outcome) == ("closed", "none")
-    assert await modes_world.db.run(lambda c: play_now.get_live_by_message(c, PLAY_NOW_MSG)) is None
+    assert await modes_world.db.run(lambda c: bindings.live_play_now_for_message(c, PLAY_NOW_MSG)) is None
     assert await modes_world.db.run(lambda c: mirrors.get_by_message_id(c, MIRROR_MSG)) is None
     assert (FAR_COPY, MIRROR_MSG) in modes_world.state.deleted
     assert dm_texts(modes_world, ATTENDEE)          # the attendee of the cancelled session is told
@@ -468,7 +469,7 @@ async def test_unsubscribe_cleans_the_scope_deletes_its_history_and_keeps_the_ro
     assert (FAR_COPY, COPY_MSG) in modes_world.state.deleted
     assert await modes_world.db.run(lambda c: sessions.get(c, ids["scope_session"])) is None
     assert await modes_world.db.run(lambda c: polls.get(c, ids["poll"])) is None
-    assert await modes_world.db.run(lambda c: play_now.get_live_by_message(c, PLAY_NOW_MSG)) is None
+    assert await modes_world.db.run(lambda c: bindings.live_play_now_for_message(c, PLAY_NOW_MSG)) is None
     assert await sub_of(modes_world, card.id) is None
     assert await modes_world.db.run(lambda c: sessions.get(c, ids["home"])) is not None   # home rows untouched
     assert deletes_to(modes_world, "/roles") == []
@@ -597,8 +598,8 @@ async def test_back_fill_reactions_run_after_the_card_lock_is_released(modes_wor
     await modes_world.run(f"!card subscribe mc {FAR} {FAR_COPY} mode=local")
     session_id, _ = await seed_home(modes_world, card.id)
     state = modes_world.state
-    mirror_message = str(state.next_message_id)      # the back-fill's first post: the session mirror
-    key = f"PUT /api/v1/channels/{FAR_COPY}/messages/{mirror_message}/reactions/{rsvp_reactions.GOING_EMOJI}/@me"
+    fluxer_mirror_message = str(state.next_message_id)      # the back-fill's first post: the session mirror
+    key = f"PUT /api/v1/channels/{FAR_COPY}/messages/{fluxer_mirror_message}/reactions/{rsvp_reactions.GOING_EMOJI}/@me"
     state.gates[key] = asyncio.Event()
     subscribe = asyncio.create_task(modes_world.run(f"!card subscribe mc {FAR} {FAR_COPY} mode=both"))
     try:
@@ -612,7 +613,7 @@ async def test_back_fill_reactions_run_after_the_card_lock_is_released(modes_wor
     sub = await sub_of(modes_world, card.id)
     assert sub is not None
     session_mirror = await modes_world.db.run(lambda c: mirrors.get(c, "session", session_id, sub.id))
-    assert session_mirror is not None and session_mirror.message_id == mirror_message
+    assert session_mirror is not None and session_mirror.message_id == fluxer_mirror_message
 
 
 async def test_both_to_local_to_both_posts_the_session_mirror_again(modes_world: World) -> None:
@@ -711,8 +712,8 @@ async def test_a_channel_change_on_a_both_copy_moves_its_mirrors_to_the_new_chan
 async def test_the_moved_mirrors_reactions_run_after_the_card_lock_is_released(modes_world: World) -> None:
     card, _sub, _session_id = await enter_both_with_home_objects(modes_world)
     state = modes_world.state
-    mirror_message = str(state.next_message_id)      # the move's first post: the session mirror in the new channel
-    key = f"PUT /api/v1/channels/{FAR_LOCAL}/messages/{mirror_message}/reactions/{rsvp_reactions.GOING_EMOJI}/@me"
+    fluxer_mirror_message = str(state.next_message_id)      # the move's first post: the session mirror in the new channel
+    key = f"PUT /api/v1/channels/{FAR_LOCAL}/messages/{fluxer_mirror_message}/reactions/{rsvp_reactions.GOING_EMOJI}/@me"
     state.gates[key] = asyncio.Event()
     change = asyncio.create_task(modes_world.run(f"!card subscribe mc {FAR} {FAR_COPY} channel={FAR_LOCAL}"))
     try:

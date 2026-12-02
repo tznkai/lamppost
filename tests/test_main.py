@@ -510,8 +510,8 @@ def _seed_purge_rows(conn: sqlite3.Connection, now: int) -> None:
                      (session_id, now))
     conn.execute("INSERT INTO requests (kind, card_id, requester_id, status, created_at, closed_at) "
                  "VALUES ('wake', ?, '5000', 'cleared', ?, ?)", (card, now - 31 * DAY, now - 31 * DAY))
-    conn.execute("INSERT INTO play_now (card_id, guild_id, channel_id, message_id, presser_id, offers_wake, state, "
-                 "created_at, expires_at) VALUES (?, '1003', '1004', '6000', '5000', 0, 'expired', ?, ?)",
+    conn.execute("INSERT INTO play_now (card_id, guild_id, channel_id, presser_id, offers_wake, state, "
+                 "created_at, expires_at) VALUES (?, '1003', '1004', '5000', 0, 'expired', ?, ?)",
                  (card, now - 31 * DAY, now - 31 * DAY + 3600))
     conn.execute("INSERT INTO requests (kind, card_id, requester_id, status, created_at) "
                  "VALUES ('wake', ?, '5000', 'open', ?)", (card, now))
@@ -1090,13 +1090,13 @@ async def test_read_only_db_exits_3_as_unavailable_and_is_untouched(tmp_path):
     assert "Traceback" not in err
 
 
-async def test_schema_versions_core_15_exits_3_and_leaves_file_unchanged(tmp_path, monkeypatch):
+async def test_schema_versions_core_16_exits_3_and_leaves_file_unchanged(tmp_path, monkeypatch):
     from tests.migration_util import open_at
 
     db = tmp_path / "panel.db"
     open_at(db, monkeypatch, core=11).close()
     with contextlib.closing(sqlite3.connect(db)) as conn:
-        conn.execute("UPDATE schema_versions SET version = 15 WHERE component = 'core'")
+        conn.execute("UPDATE schema_versions SET version = 16 WHERE component = 'core'")
         conn.commit()
     before = db.read_bytes()
     mtime = db.stat().st_mtime_ns

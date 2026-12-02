@@ -85,6 +85,27 @@ class Holder:
 ChannelFor = Callable[[Card, Scope], str | None]
 
 
+class RsvpOrigins(Protocol):
+    """The adapter's record of the message an RSVP reaction was seen on. The core keeps only the mirror the reaction came
+    through (`via_sub_id`). The adapter writes its origin in the same transaction, after each presence write."""
+
+    def after_presence(self, conn: sqlite3.Connection, session_id: int, user_id: str, choice: str,
+                       via_sub_id: int | None) -> None: ...
+
+    def after_hold(self, conn: sqlite3.Connection, session_id: int, user_id: str) -> None: ...
+
+
+class NoOrigins:
+    """Records nothing. For a caller with no message to record, such as the core alone under test."""
+
+    def after_presence(self, conn: sqlite3.Connection, session_id: int, user_id: str, choice: str,
+                       via_sub_id: int | None) -> None:
+        return None
+
+    def after_hold(self, conn: sqlite3.Connection, session_id: int, user_id: str) -> None:
+        return None
+
+
 @dataclass(frozen=True)
 class Deps:
     db: Database
@@ -94,6 +115,7 @@ class Deps:
     clock: Callable[[], float]
     settings: SessionSettings
     channel_for: ChannelFor   # the channel a scope posts in, read without I/O; the adapter supplies it
+    origins: RsvpOrigins
     tickets: Tickets = field(default_factory=Tickets)
 
 
@@ -221,9 +243,12 @@ async def set_rsvp(deps: Deps, *, actor: ActorRef, session_id: int, choice: rsvp
         session, card = current
         if holder is not None:
             sessions.set_presence_via(c, session_id, actor.id, holder.origin)
+            deps.origins.after_hold(c, session_id, actor.id)
             return "held_elsewhere"
         changed = (sessions.add_presence(c, session, actor.id, choice, now, via_sub_id=via_sub_id) if present
                    else sessions.remove_presence(c, session_id, actor.id, choice))
+        if present:
+            deps.origins.after_presence(c, session_id, actor.id, choice, via_sub_id)
         if not changed:
             return "unchanged"
         return session, card, sessions.recompute(c, session, sessions.effective_seats(session, card), now)

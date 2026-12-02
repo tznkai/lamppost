@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 K. Chen
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""The mirror_message store against a real SQLite file: one row per home object and both subscription, found by
+"""The fluxer_mirror_message store against a real SQLite file: one row per home object and both subscription, found by
 object, by message and by subscription, with compare-and-set writes and cascades from the home object."""
 
 from __future__ import annotations
@@ -12,8 +12,8 @@ from pathlib import Path
 import pytest
 
 from tests import fluxer_seed
+from tests.binding_util import add_play_now
 from tests.dbutil import open_test_db
-from lamppost.domain import play_now
 from lamppost_fluxer import mirrors
 from tests.session_util import shown_session
 from lamppost.domain import cards, subscriptions
@@ -54,7 +54,7 @@ async def world(db: Database) -> dict[str, int]:
         poll_id = fluxer_seed.create_poll(conn, card_id=card_id, guild_id=GUILD, channel_id=HOME_CHANNEL, message_id="5002",
                                starter_id="1101", kind="approval", parent_poll_id=None, now=1, closes_at=9000,
                                ballot_size=1, options=[(1000, "offered")], recipients=[])
-        play_now_id = play_now.add(conn, card_id=card_id, guild_id=GUILD, channel_id=HOME_CHANNEL,
+        play_now_id = add_play_now(conn, card_id=card_id, guild_id=GUILD, channel_id=HOME_CHANNEL,
                                    message_id="5003", presser_id="1101", offers_wake=False, now=1, expires_at=9000)
         return {"card": card_id, "sub_a": sub_a, "sub_b": sub_b, "session": session_id, "poll": poll_id,
                 "play_now": play_now_id}

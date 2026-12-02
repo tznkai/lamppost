@@ -27,6 +27,7 @@ from lamppost_fluxer.config import Config
 from lamppost.domain.dm_backoff import DmBackoff
 from lamppost_fluxer.scope import scope_target
 from lamppost_fluxer.session_post import SessionPost, promotion_content
+from lamppost_fluxer.session_presence import PresenceOrigins
 
 log = logging.getLogger(__name__)
 
@@ -178,4 +179,5 @@ def make_deps(*, db: Database, locks: CardLocks, chat: Any, config: Config, cloc
                 admins=Admins(frozenset(ActorRef(NAME, user_id) for user_id in config.admin_user_ids)),
                 clock=clock, settings=SessionSettings(length_seconds=config.session_length_seconds),
                 channel_for=lambda card, scope: scope_target(card, config, scope),
+                origins=PresenceOrigins(),
                 tickets=Tickets() if tickets is None else tickets)

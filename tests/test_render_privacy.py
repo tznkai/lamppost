@@ -20,6 +20,7 @@ import pytest
 
 from fluxer_client.rest import FluxerREST
 from tests import fluxer_seed
+from tests.binding_util import add_play_now
 from tests.dbutil import open_test_db
 from lamppost.domain import play_now, wake_requests
 from lamppost_fluxer import render
@@ -80,7 +81,7 @@ def seed(conn) -> int:
     cards.set_follow_role(conn, card, GUILD, ROLE)
     cards.set_play_now_channel(conn, card, ChannelLink(GUILD, PLAY_CH, None, True))
     assert wake_requests.add_open(conn, card, REQUESTER, 1) is True
-    play_now.add(conn, card_id=card, guild_id=GUILD, channel_id=PLAY_CH, message_id=PLAY_NOW_MSG,
+    add_play_now(conn, card_id=card, guild_id=GUILD, channel_id=PLAY_CH, message_id=PLAY_NOW_MSG,
                  presser_id=PRESSER, offers_wake=True, now=1, expires_at=10**9)
     fluxer_seed.board(conn, GAMES, BOARD_MSG, "0" * 64)
     return card

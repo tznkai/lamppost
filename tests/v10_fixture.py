@@ -47,6 +47,9 @@ class V10Rows:
     mirror_message_id: str
     play_now_message_id: str
     wake_message_id: str
+    poll_mirror_message_id: str
+    play_now_mirror_message_id: str
+    origin_message_id: str
     session_id: int
     poll_id: int
     sub_id: int
@@ -107,6 +110,9 @@ def seed_v10(path: Path, monkeypatch: pytest.MonkeyPatch) -> V10Rows:
         c.execute("INSERT INTO rsvp_reaction (session_id, user_id, choice, added_at, seq, implicit) "
                   "VALUES (1, ?, 'going', 1, 1, 0)", (VOTER,))
         c.execute("INSERT INTO rsvps (session_id, user_id, choice, responded_at) VALUES (1, ?, 'going', 1)", (VOTER,))
+        # The voter's going came through the both copy's session mirror, and its origin is that mirror's message.
+        c.execute("UPDATE rsvp_reaction SET via_sub_id = 2, via_message_id = '5007' WHERE session_id = 1 AND user_id = ?",
+                  (VOTER,))
         c.execute("INSERT INTO mirror_message (id, sub_id, channel_id, message_id, content_hash, session_id) "
                   "VALUES (1, 2, ?, '5007', ?, 1)", (BOTH_CHANNEL, HASH))
         c.execute("INSERT INTO polls (id, card_id, guild_id, channel_id, message_id, starter_id, kind, state, "
@@ -121,6 +127,10 @@ def seed_v10(path: Path, monkeypatch: pytest.MonkeyPatch) -> V10Rows:
         c.execute("INSERT INTO play_now (id, card_id, guild_id, channel_id, message_id, presser_id, offers_wake, "
                   "state, created_at, expires_at) VALUES (1, 1, ?, ?, '5008', ?, 0, 'live', 1, ?)",
                   (GUILD, PLAY_NOW_CHANNEL, VOTER, FAR_FUTURE))
+        c.execute("INSERT INTO mirror_message (id, sub_id, channel_id, message_id, poll_id) "
+                  "VALUES (2, 2, ?, '5010', 1)", (BOTH_CHANNEL,))
+        c.execute("INSERT INTO mirror_message (id, sub_id, channel_id, message_id, play_now_id) "
+                  "VALUES (3, 2, ?, '5011', 1)", (BOTH_CHANNEL,))
         c.execute("INSERT INTO requests (id, kind, card_id, requester_id, status, created_at) "
                   "VALUES (1, 'wake', 1, ?, 'open', 1)", (VOTER,))
         c.execute("INSERT INTO wake_request_dm (card_id, admin_id, kind, channel_id, message_id, opened_at) "
@@ -132,5 +142,6 @@ def seed_v10(path: Path, monkeypatch: pytest.MonkeyPatch) -> V10Rows:
         card_id=1, card_message_id="5001", board_message_id="5003", copy_message_id="5002",
         session_message_id="5004", poll_message_id="5005", ballot_message_id="5006",
         mirror_message_id="5007", play_now_message_id="5008", wake_message_id="5009",
+        poll_mirror_message_id="5010", play_now_mirror_message_id="5011", origin_message_id="5007",
         session_id=1, poll_id=1, sub_id=1, both_sub_id=2,
     )

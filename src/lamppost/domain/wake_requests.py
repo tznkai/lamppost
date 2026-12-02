@@ -22,16 +22,6 @@ class OpenSummary:
     oldest_at: int    # min(created_at) of the open rows
 
 
-@dataclass(frozen=True)
-class AdminDm:
-    card_id: int
-    admin_id: str
-    kind: str         # 'request' | 'signal'
-    channel_id: str
-    message_id: str
-    opened_at: int
-
-
 def add_open(conn: sqlite3.Connection, card_id: int, requester_id: str, now: int) -> bool:
     """Insert an open request. Returns False (no row) when this requester already has one open on this card."""
     cur = conn.execute(
@@ -66,22 +56,3 @@ def close(conn: sqlite3.Connection, card_id: int, status: str, now: int) -> list
     rows = conn.execute("UPDATE requests SET status = ?, closed_at = ? WHERE card_id = ? AND status = 'open' "
                         "RETURNING requester_id", (status, now, card_id)).fetchall()
     return sorted(row[0] for row in rows)
-
-
-def get_dms(conn: sqlite3.Connection, card_id: int) -> list[AdminDm]:
-    rows = conn.execute("SELECT card_id, admin_id, kind, channel_id, message_id, opened_at FROM wake_request_dm "
-                        "WHERE card_id = ? ORDER BY admin_id", (card_id,)).fetchall()
-    return [AdminDm(*row) for row in rows]
-
-
-def put_dm(conn: sqlite3.Connection, dm: AdminDm) -> None:
-    conn.execute(
-        "INSERT INTO wake_request_dm (card_id, admin_id, kind, channel_id, message_id, opened_at) "
-        "VALUES (?, ?, ?, ?, ?, ?) "
-        "ON CONFLICT (card_id, admin_id) DO UPDATE SET kind = excluded.kind, channel_id = excluded.channel_id, "
-        "message_id = excluded.message_id, opened_at = excluded.opened_at",
-        (dm.card_id, dm.admin_id, dm.kind, dm.channel_id, dm.message_id, dm.opened_at))
-
-
-def drop_dms(conn: sqlite3.Connection, card_id: int) -> None:
-    conn.execute("DELETE FROM wake_request_dm WHERE card_id = ?", (card_id,))

@@ -126,7 +126,7 @@ def _find_surface(conn, channel_id: str, message_id: str
         if copied is None or copied.state != "live":
             return None
         return copied.id, "copy", sub, None
-    post = play_now.get_live_by_message(conn, message_id)
+    post = bindings.live_play_now_for_message(conn, message_id)
     if post is not None and post.channel_id == channel_id:
         owner = cards.get_by_id(conn, post.card_id)
         if owner is not None and owner.state == "live":
@@ -139,7 +139,7 @@ def _find_surface(conn, channel_id: str, message_id: str
             return None
         owner = cards.get_by_id(conn, home.card_id)
         if owner is not None and owner.state == "live":
-            return owner.id, "play_now", None, home.message_id
+            return owner.id, "play_now", None, bindings.play_now_message(conn, home.id)
     return None
 
 

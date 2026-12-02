@@ -358,7 +358,7 @@ class PollView:
     recipients: int                                  # ballot rows
     answered: int                                    # ballots with answered = 1
     reached: int                                     # ballots with a DM message id
-    session_link: tuple[str, str, str] | None        # (guild_id, channel_id, message_id) of the scheduled session
+    session_link: tuple[str, str, str] | None        # an opaque jump target the adapter fills for the scheduled session
 
 
 def provisional_view(*, card_id: int, card_title: str, guild_id: str, channel_id: str, starter_id: str, now: int,

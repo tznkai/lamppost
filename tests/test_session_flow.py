@@ -22,9 +22,10 @@ from fluxer_client import events
 from fluxer_client.roles import RoleCache
 from fluxer_client.rest import FluxerREST, encode_emoji
 from tests import fluxer_seed
+from tests.binding_util import add_play_now
 from tests.dbutil import open_test_db
 from lamppost_fluxer.admin import admins_of
-from lamppost.domain import interaction_settings, play_now
+from lamppost.domain import interaction_settings
 from lamppost_fluxer import bindings, text, rsvp_reactions
 from lamppost.domain import sessions
 from tests.session_util import shown_session, session_by_message
@@ -946,7 +947,7 @@ async def test_a_calendar_press_on_a_play_now_post_sends_nothing(build: Any) -> 
     world = await build()
 
     def post(c: Any) -> None:
-        play_now.add(c, card_id=world.card_id, guild_id=GUILD, channel_id=PLAY_NOW, message_id=PLAY_MSG,
+        add_play_now(c, card_id=world.card_id, guild_id=GUILD, channel_id=PLAY_NOW, message_id=PLAY_MSG,
                      presser_id=PROPOSER, offers_wake=False, now=int(NOW), expires_at=int(NOW) + 3600)
 
     await world.db.run(post)

@@ -20,7 +20,7 @@ from fluxer_client.ids import is_snowflake
 from fluxer_client.rest import FluxerHTTPError, FluxerREST
 from fluxer_client.roles import RoleCache
 from lamppost.domain import play_now
-from lamppost_fluxer import bindings, follow_roles, mirrors, notify, render, scope, text, rsvp_reactions
+from lamppost_fluxer import bindings, follow_roles, mirrors, notify, render, scope, session_presence, text, rsvp_reactions
 from lamppost.domain import sessions
 from lamppost.domain import rsvp
 from lamppost.domain import cards, subscriptions
@@ -79,6 +79,17 @@ class _Holds:
         if self.home_holds or not self.mirror_subs:
             return None
         return self.mirror_subs[0]
+
+
+def _store_play_now(conn: Any, card: Card, view: PlayNowCall, channel_id: str, message_id: str,
+                    scope_sub_id: int | None) -> int:
+    """Stores one live play-now post and binds its message in the same transaction, so a stored post always has its
+    message. Returns the new post's id."""
+    row_id = play_now.add(conn, card_id=card.id, guild_id=view.community.id, channel_id=channel_id,
+                          presser_id=view.presser.id, offers_wake=view.offers_wake, now=view.created_at,
+                          expires_at=view.expires_at, scope_sub_id=scope_sub_id)
+    bindings.set_play_now_message(conn, row_id, message_id)
+    return row_id
 
 
 def play_now_mentions(role_id: str | None) -> dict[str, Any]:
@@ -422,11 +433,7 @@ class Interactions:
         sent = await self.send_play_now(channel_id, payload, role_id)
         message_id = str(sent["id"])
         try:
-            row_id = await self._db.run(lambda c: play_now.add(c, card_id=card.id, guild_id=view.community.id,
-                                                               channel_id=channel_id, message_id=message_id,
-                                                               presser_id=view.presser.id,
-                                                               offers_wake=view.offers_wake, now=view.created_at,
-                                                               expires_at=view.expires_at, scope_sub_id=scope_sub_id))
+            row_id = await self._db.run(lambda c: _store_play_now(c, card, view, channel_id, message_id, scope_sub_id))
         except Exception:
             # With no row the message would never expire, so it is deleted; the press then fails as any other press does.
             log_event(log, "play_now_store_failed", level=logging.WARNING, card_id=card.id)
@@ -509,11 +516,12 @@ class Interactions:
 
     async def _dm_cooldown(self, user_id: str, card: Card, last: play_now.PlayNow) -> None:
         title = render.escape(card.title)
-        if self._config.instance_url is None:
+        message_id = await self._db.run(lambda c: bindings.play_now_message(c, last.id))
+        if self._config.instance_url is None or message_id is None:
             content = text.PLAY_NOW_COOLDOWN_NO_LINK.format(card=title)
         else:
             link = render.jump_link(text.JUMP_LABEL_MESSAGE, self._config.instance_url, last.guild_id,
-                                    last.channel_id, last.message_id)
+                                    last.channel_id, message_id)
             content = text.PLAY_NOW_COOLDOWN.format(card=title, link=link)
         await notify.dm_user(self._rest, user_id, content, backoff=self._backoff)
 
@@ -525,9 +533,12 @@ class Interactions:
         message. Overlapping recounts can therefore finish in any order, and the newest count still stands.
         `user_id` is not needed: the count is read from the message, not from the event."""
         # A mirror's press counts toward its home call: the home message id is the one the call is keyed by.
-        pn = await self._db.run(lambda c: play_now.get_live_by_message(c, surface.mirror_of or surface.message_id))
+        pn = await self._db.run(lambda c: bindings.live_play_now_for_message(c, surface.mirror_of or surface.message_id))
         if pn is None:
             return   # ended (AC4.10), or not a play-now message
+        message_id = await self._db.run(lambda c: bindings.play_now_message(c, pn.id))
+        if message_id is None:
+            return   # a stored post with no message cannot be read or edited
         ticket = next(self._recount_tickets)
         try:
             count = await self._count_playing(pn)
@@ -536,18 +547,18 @@ class Interactions:
                       **_failure_fields(exc))
             return
         async with self._locks.get(card_id):
-            live = await self._db.run(lambda c: play_now.get_live_by_message(c, pn.message_id))
+            live = await self._db.run(lambda c: bindings.live_play_now_for_message(c, message_id))
             card = await self._db.run(lambda c: cards.get_by_id(c, card_id))
             if live is None or card is None:
                 return
-            if ticket < self._recount_applied.get(pn.message_id, 0):
+            if ticket < self._recount_applied.get(message_id, 0):
                 return   # a newer recount has already been shown: this older count must not replace it
             try:
                 await self._edit_play_now(card, pn, playing=count, ended=False)
             except Exception as exc:  # noqa: BLE001 - a failed edit leaves the message as it is, and is logged
                 log_event(log, "play_now_edit_failed", level=logging.WARNING, card_id=card_id, **_failure_fields(exc))
                 return
-            self._recount_applied[pn.message_id] = ticket
+            self._recount_applied[message_id] = ticket
             await self._sync_play_now_mirrors(card, pn, playing=count, ended=False)
         log_event(log, "play_now_count", card_id=card_id, count=count)
 
@@ -557,7 +568,10 @@ class Interactions:
         is logged and left out, so the count is then a floor. Each page waits for the channel's budget. The reactor ids
         are read here and kept nowhere: not stored, not logged."""
         reactors: set[str] = set()
-        await self._read_reactors(pn.card_id, pn.channel_id, pn.message_id, reactors)
+        message_id = await self._db.run(lambda c: bindings.play_now_message(c, pn.id))
+        if message_id is None:
+            raise LookupError("play_now_unbound")
+        await self._read_reactors(pn.card_id, pn.channel_id, message_id, reactors)
         for row in await self._mirror_rows(pn.id):
             try:
                 await self._read_reactors(pn.card_id, row.channel_id, row.message_id, reactors)
@@ -629,8 +643,11 @@ class Interactions:
         mirror of it. It reads the database only, so it is safe under the card's lock. Call it before the mirror rows
         are deleted, because a mirror whose row is gone can no longer be named."""
         targets: list[tuple[str, str]] = []
-        for pn in rows:
-            targets.append((pn.channel_id, pn.message_id))
+        posts = list(rows)
+        homes = await self._db.run(lambda c: bindings.play_now_messages(c, [pn.id for pn in posts]))
+        for pn in posts:
+            if pn.id in homes:
+                targets.append((pn.channel_id, homes[pn.id]))
             targets.extend((row.channel_id, row.message_id) for row in await self._mirror_rows(pn.id))
         return targets
 
@@ -645,7 +662,9 @@ class Interactions:
         pn = await self._db.run(lambda c: play_now.get_by_id(c, view.play_now_id))
         if pn is None:
             return
-        self._recount_applied.pop(pn.message_id, None)   # an ended message keeps no recount ticket
+        home = await self._db.run(lambda c: bindings.play_now_message(c, pn.id))
+        if home is not None:
+            self._recount_applied.pop(home, None)   # an ended message keeps no recount ticket
         try:
             await self._edit_play_now(view.card, pn, playing=view.playing_count, ended=True)
         except Exception as exc:  # noqa: BLE001 - a failed edit is logged; the reactions are removed all the same
@@ -669,10 +688,13 @@ class Interactions:
     async def _edit_play_now(self, card: Card, pn: play_now.PlayNow, *, playing: int | None, ended: bool) -> None:
         """Rewrites the message from the card's current render. The edit allows no mention, so it never re-pings. The
         role named in the render is the row's own scope's role, never another scope's."""
+        message_id = await self._db.run(lambda c: bindings.play_now_message(c, pn.id))
+        if message_id is None:
+            return   # a post with no message has nothing to edit
         role_id = None if ended else await self._row_role_in(card, pn)
         payload = render.play_now_message(card, role_id=role_id, playing=playing, ended=ended,
                                           instance_url=self._config.instance_url)
-        await self._rest.edit_message(pn.channel_id, pn.message_id, content=payload["content"],
+        await self._rest.edit_message(pn.channel_id, message_id, content=payload["content"],
                                       embeds=payload["embeds"], allowed_mentions={"parse": []})
 
     async def _row_role_in(self, card: Card, pn: play_now.PlayNow) -> str | None:
@@ -793,7 +815,10 @@ class Interactions:
                 if card is None:
                     return None
                 carried_readings, carried_via, kept = _carry_unreadable(c, s.id, readings, via, readable)
-                if not sessions.reconcile_presence(c, s, carried_readings, now, via=carried_via, kept=kept):
+                changed = sessions.reconcile_presence(c, s, carried_readings, now, via=carried_via, kept=kept)
+                if carried_via is not None:
+                    session_presence.after_reconcile(c, s.id, carried_via, kept)
+                if not changed:
                     return s, card, None
                 return s, card, sessions.recompute(c, s, sessions.effective_seats(s, card), now)
 
@@ -901,7 +926,7 @@ def _carry_unreadable(conn: Any, session_id: int, readings: dict[rsvp.Choice, se
     same choice for that user: the bot cannot tell that the user left it. A user a readable message shows keeps the
     origin that reading gives (home wins). Every other row is reconciled as read."""
     unreadable = sessions.origin_subs(conn, session_id) - readable
-    held = sessions.presence_from_subs(conn, session_id, unreadable) + sessions.predated_origin_rows(conn, session_id)
+    held = sessions.presence_from_subs(conn, session_id, unreadable) + session_presence.predated_rows(conn, session_id)
     if not held:
         return readings, via, frozenset()
     carried: dict[rsvp.Choice, set[str]] = {choice: set(users) for choice, users in readings.items()}

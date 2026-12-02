@@ -16,7 +16,7 @@ from dataclasses import dataclass
 
 from fluxer_client.rest import FluxerHTTPError, FluxerREST
 from lamppost.domain import wake_requests
-from lamppost_fluxer import notify, render, text
+from lamppost_fluxer import bindings, notify, render, text
 from lamppost.domain import cards
 from lamppost.domain.locks import CardLocks
 from lamppost.domain.cards import Card
@@ -31,7 +31,6 @@ from lamppost_fluxer.session_chat import BYPASS_NOTICES
 from lamppost_fluxer.status_text import status_label
 from lamppost_sources import pterodactyl
 from lamppost_sources.registry import Sources
-from lamppost.domain.wake_requests import AdminDm
 
 log = logging.getLogger(__name__)
 NO_MENTIONS = {"parse": []}
@@ -124,7 +123,7 @@ class WakeRequests:
                     sig.requesters.append(user_id)
 
             open_ids, dms = await self._db.run(
-                lambda c: (wake_requests.open_requesters(c, card.id), wake_requests.get_dms(c, card.id)))
+                lambda c: (wake_requests.open_requesters(c, card.id), bindings.wake_dms(c, card.id)))
             names = list(open_ids) + [r for r in (sig.requesters if sig is not None else []) if r not in open_ids]
             kind = "request" if open_ids else "signal"
             content = self._admin_content(card, status, names, requested=bool(open_ids))
@@ -171,15 +170,15 @@ class WakeRequests:
                                          requesters=requesters)
         return (content + text.WAKE_ADMIN_OPEN) if requested else content
 
-    async def _edit_admin_dms(self, card: Card, dms: list[AdminDm], content: str, kind: str, now: int) -> None:
+    async def _edit_admin_dms(self, card: Card, dms: list[bindings.AdminDm], content: str, kind: str, now: int) -> None:
         for dm in dms:
             outcome = await self._patch_admin_dm(card, dm, content)
             if outcome == "gone":
                 await self._send_admin_dm(card, dm.admin_id, content, kind, now)
             elif outcome == "edited":
-                await self._put_dm(AdminDm(card.id, dm.admin_id, kind, dm.channel_id, dm.message_id, dm.opened_at))
+                await self._put_dm(bindings.AdminDm(card.id, dm.admin_id, kind, dm.channel_id, dm.message_id, dm.opened_at))
 
-    async def _patch_admin_dm(self, card: Card, dm: AdminDm, content: str) -> str:
+    async def _patch_admin_dm(self, card: Card, dm: bindings.AdminDm, content: str) -> str:
         """Edits one admin DM. Returns "edited", "gone" (a 404: the message was deleted) or "failed" (logged by type).
         One admin's failed edit never stops the other admins' DMs."""
         try:
@@ -207,9 +206,9 @@ class WakeRequests:
             title = render.escape(card.title)
             admin_text = text.WAKE_ADMIN_CLOSED[status].format(card=title, slug=card.slug, people=people(closed))
             # A failed non-404 edit leaves that admin with the stale message, by design: it is logged, and nothing retries.
-            for dm in await self._db.run(lambda c: wake_requests.get_dms(c, card_id)):
+            for dm in await self._db.run(lambda c: bindings.wake_dms(c, card_id)):
                 await self._patch_admin_dm(card, dm, admin_text)
-            await self._db.run(lambda c: wake_requests.drop_dms(c, card_id))
+            await self._db.run(lambda c: bindings.drop_wake_dms(c, card_id))
             self._signals.pop(card_id, None)
             self._kick()
             log_event(log, "wake_closed", card_id=card_id, outcome=status, count=closed)
@@ -227,7 +226,7 @@ class WakeRequests:
                 await self.close(summary.card_id, "expired")
 
     async def _send_admin_dms(self, card: Card, content: str, kind: str, now: int) -> None:
-        await self._db.run(lambda c: wake_requests.drop_dms(c, card.id))
+        await self._db.run(lambda c: bindings.drop_wake_dms(c, card.id))
         for admin in sorted(self._config.admin_user_ids):
             await self._send_admin_dm(card, admin, content, kind, now)
 
@@ -235,7 +234,7 @@ class WakeRequests:
         sent = await notify.dm_user(self._rest, admin_id, content)
         if sent is not None:
             channel_id, message_id = sent
-            await self._put_dm(AdminDm(card.id, admin_id, kind, channel_id, message_id, now))
+            await self._put_dm(bindings.AdminDm(card.id, admin_id, kind, channel_id, message_id, now))
 
-    async def _put_dm(self, row: AdminDm) -> None:
-        await self._db.run(lambda c: wake_requests.put_dm(c, row))
+    async def _put_dm(self, row: bindings.AdminDm) -> None:
+        await self._db.run(lambda c: bindings.put_wake_dm(c, row))

@@ -17,7 +17,8 @@ from pathlib import Path
 
 import pytest
 
-from lamppost.domain import cards, play_now
+from tests.binding_util import add_play_now
+from lamppost.domain import cards
 from lamppost.domain.cards import FollowRole
 from lamppost.domain.resolver import CardStatus, StatusKind
 from lamppost.domain.scope import Scope
@@ -119,7 +120,7 @@ async def test_a_press_mentions_the_scope_role_only_at_a_target_in_its_own_commu
 
 async def test_a_press_one_second_inside_the_cooldown_is_refused_and_posts_nothing(tmp_path: Path) -> None:
     db, card = await _card(tmp_path, "pn_just_inside.db")
-    await db.run(lambda c: play_now.add(c, card_id=card.id, guild_id=GUILD, channel_id=CHANNEL, message_id="9001",
+    await db.run(lambda c: add_play_now(c, card_id=card.id, guild_id=GUILD, channel_id=CHANNEL, message_id="9001",
                                         presser_id=PRESSER, offers_wake=False, now=NOW - COOLDOWN + 1,
                                         expires_at=NOW + EXPIRY))
     chat = FakeChatAdapter()

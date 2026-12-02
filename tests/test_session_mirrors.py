@@ -18,7 +18,7 @@ from fluxer_client.roles import RoleCache
 from fluxer_client.rest import FluxerREST
 from tests.dbutil import open_test_db
 from lamppost_fluxer.admin import admins_of
-from lamppost_fluxer import bindings, mirrors, rsvp_reactions
+from lamppost_fluxer import bindings, mirrors, rsvp_reactions, session_presence
 from lamppost.domain import sessions
 from lamppost.domain import cards, subscriptions
 from lamppost.domain.locks import CardLocks
@@ -244,7 +244,7 @@ def set_going(world: SimpleNamespace, channel_id: str, message_id: str, users: l
             world.state.reactions.pop((channel_id, message_id), None)
 
 
-async def mirror_message(world: SimpleNamespace, sub_id: int, session_id: int) -> str:
+async def fluxer_mirror_message(world: SimpleNamespace, sub_id: int, session_id: int) -> str:
     row = await mirror_row(world, sub_id, session_id)
     assert row is not None
     return row.message_id
@@ -274,7 +274,7 @@ def dm_contents(world: SimpleNamespace, user_id: str) -> list[str]:
 
 async def test_a_going_on_the_mirror_joins_the_home_roster_once(world: SimpleNamespace) -> None:
     session_id = await publish(world)
-    mirror_id = await mirror_message(world, world.sub_b, session_id)
+    mirror_id = await fluxer_mirror_message(world, world.sub_b, session_id)
     set_going(world, FAR_B, mirror_id, [FAR_USER])
     await world.presses.on_reaction(reaction(FAR_USER, FAR_B, mirror_id))
     assert await going(world, session_id) == sorted([PROPOSER, FAR_USER])
@@ -287,7 +287,7 @@ async def test_a_going_on_the_mirror_joins_the_home_roster_once(world: SimpleNam
 async def test_a_user_on_the_home_and_the_mirror_is_counted_once_and_is_home(world: SimpleNamespace) -> None:
     session_id = await publish(world)
     home_id = await home_message(world, session_id)
-    mirror_id = await mirror_message(world, world.sub_b, session_id)
+    mirror_id = await fluxer_mirror_message(world, world.sub_b, session_id)
     set_going(world, HOME, home_id, [FAR_USER])
     set_going(world, FAR_B, mirror_id, [FAR_USER])
     await world.presses.on_reaction(reaction(FAR_USER, HOME, home_id))
@@ -299,7 +299,7 @@ async def test_a_user_on_the_home_and_the_mirror_is_counted_once_and_is_home(wor
 async def test_removing_the_mirror_reaction_keeps_a_home_reaction(world: SimpleNamespace) -> None:
     session_id = await publish(world)
     home_id = await home_message(world, session_id)
-    mirror_id = await mirror_message(world, world.sub_b, session_id)
+    mirror_id = await fluxer_mirror_message(world, world.sub_b, session_id)
     set_going(world, HOME, home_id, [FAR_USER])
     set_going(world, FAR_B, mirror_id, [FAR_USER])
     await world.presses.on_reaction(reaction(FAR_USER, HOME, home_id))
@@ -311,7 +311,7 @@ async def test_removing_the_mirror_reaction_keeps_a_home_reaction(world: SimpleN
 
 async def test_removing_from_both_messages_drops_the_rsvp(world: SimpleNamespace) -> None:
     session_id = await publish(world)
-    mirror_id = await mirror_message(world, world.sub_b, session_id)
+    mirror_id = await fluxer_mirror_message(world, world.sub_b, session_id)
     set_going(world, FAR_B, mirror_id, [FAR_USER])
     await world.presses.on_reaction(reaction(FAR_USER, FAR_B, mirror_id))
     set_going(world, FAR_B, mirror_id, [])
@@ -323,7 +323,7 @@ async def test_removing_the_home_reaction_of_a_mirror_user_keeps_them_and_moves_
         world: SimpleNamespace) -> None:
     session_id = await publish(world)
     home_id = await home_message(world, session_id)
-    mirror_id = await mirror_message(world, world.sub_b, session_id)
+    mirror_id = await fluxer_mirror_message(world, world.sub_b, session_id)
     set_going(world, HOME, home_id, [FAR_USER])
     set_going(world, FAR_B, mirror_id, [FAR_USER])
     await world.presses.on_reaction(reaction(FAR_USER, HOME, home_id))
@@ -337,7 +337,7 @@ async def test_removing_the_home_reaction_of_a_mirror_user_keeps_them_and_moves_
 async def test_a_failed_recheck_keeps_the_rsvp(world: SimpleNamespace) -> None:
     session_id = await publish(world)
     home_id = await home_message(world, session_id)
-    mirror_id = await mirror_message(world, world.sub_b, session_id)
+    mirror_id = await fluxer_mirror_message(world, world.sub_b, session_id)
     set_going(world, FAR_B, mirror_id, [FAR_USER])
     await world.presses.on_reaction(reaction(FAR_USER, FAR_B, mirror_id))
     world.state.overrides[f"GET {messages_path(HOME, home_id)}/reactions/{rsvp_reactions.GOING_EMOJI}/users"] = Override(
@@ -350,7 +350,7 @@ async def test_a_failed_recheck_keeps_the_rsvp(world: SimpleNamespace) -> None:
 async def test_a_waiting_mirror_user_is_promoted_with_a_mirror_link(world: SimpleNamespace) -> None:
     session_id = await publish(world)
     home_id = await home_message(world, session_id)
-    mirror_id = await mirror_message(world, world.sub_b, session_id)
+    mirror_id = await fluxer_mirror_message(world, world.sub_b, session_id)
     await world.db.run(lambda c: sessions.set_seats_if(c, session_id, 2))
     session = await world.db.run(lambda c: sessions.get(c, session_id))
     assert session is not None
@@ -368,7 +368,7 @@ async def test_a_waiting_mirror_user_is_promoted_with_a_mirror_link(world: Simpl
 
 async def test_a_startup_reconcile_keeps_a_mirror_only_user_with_their_origin(world: SimpleNamespace) -> None:
     session_id = await publish(world)
-    mirror_id = await mirror_message(world, world.sub_b, session_id)
+    mirror_id = await fluxer_mirror_message(world, world.sub_b, session_id)
     set_going(world, FAR_B, mirror_id, [QUIET_FAR_USER])
     await world.interactions.reconcile_sessions()
     assert QUIET_FAR_USER in await going(world, session_id)
@@ -378,7 +378,7 @@ async def test_a_startup_reconcile_keeps_a_mirror_only_user_with_their_origin(wo
 async def test_a_far_user_s_move_dm_links_the_mirror_and_a_home_user_s_links_home(world: SimpleNamespace) -> None:
     session_id = await publish(world)
     home_id = await home_message(world, session_id)
-    mirror_id = await mirror_message(world, world.sub_b, session_id)
+    mirror_id = await fluxer_mirror_message(world, world.sub_b, session_id)
     set_going(world, FAR_B, mirror_id, [FAR_USER])
     await world.presses.on_reaction(reaction(FAR_USER, FAR_B, mirror_id))
     assert await origin(world, session_id, FAR_USER) == world.sub_b
@@ -394,7 +394,7 @@ async def test_a_far_user_s_move_dm_links_the_mirror_and_a_home_user_s_links_hom
 
 async def test_a_far_user_has_no_link_once_their_mirror_is_gone(world: SimpleNamespace) -> None:
     session_id = await publish(world)
-    mirror_id = await mirror_message(world, world.sub_b, session_id)
+    mirror_id = await fluxer_mirror_message(world, world.sub_b, session_id)
     session = await world.db.run(lambda c: sessions.get(c, session_id))
     assert session is not None
     set_going(world, FAR_B, mirror_id, [FAR_USER])
@@ -453,7 +453,7 @@ async def far_and_home_going(world: SimpleNamespace) -> tuple[int, str, str]:
     """A session with FAR_USER going on the home message and on B's mirror. Returns (session id, home id, mirror id)."""
     session_id = await publish(world)
     home_id = await home_message(world, session_id)
-    mirror_id = await mirror_message(world, world.sub_b, session_id)
+    mirror_id = await fluxer_mirror_message(world, world.sub_b, session_id)
     set_going(world, HOME, home_id, [FAR_USER])
     set_going(world, FAR_B, mirror_id, [FAR_USER])
     await world.presses.on_reaction(reaction(FAR_USER, HOME, home_id))
@@ -495,7 +495,7 @@ async def test_a_transient_failure_on_a_mirror_keeps_the_rsvp(world: SimpleNames
 async def test_a_startup_reconcile_with_a_403_mirror_still_reconciles_the_home_message(
         world: SimpleNamespace) -> None:
     session_id = await publish(world)
-    mirror_id = await mirror_message(world, world.sub_b, session_id)
+    mirror_id = await fluxer_mirror_message(world, world.sub_b, session_id)
     home_id = await home_message(world, session_id)
     set_going(world, HOME, home_id, [HOME_ONLY_USER])
     world.state.overrides[mirror_reactors_path(FAR_B, mirror_id)] = Override(
@@ -507,7 +507,7 @@ async def test_a_startup_reconcile_with_a_403_mirror_still_reconciles_the_home_m
 
 async def test_a_startup_reconcile_with_a_404_mirror_drops_that_mirror(world: SimpleNamespace) -> None:
     session_id = await publish(world)
-    mirror_id = await mirror_message(world, world.sub_b, session_id)
+    mirror_id = await fluxer_mirror_message(world, world.sub_b, session_id)
     world.state.overrides[mirror_reactors_path(FAR_B, mirror_id)] = Override(
         404, b'{"code": "UNKNOWN_MESSAGE", "message": "Unknown Message"}')
     await world.interactions.reconcile_sessions()
@@ -523,7 +523,7 @@ FORBIDDEN_BODY = b'{"code": "MISSING_PERMISSIONS", "message": "Missing Permissio
 async def test_a_user_whose_only_going_is_on_a_403_mirror_is_still_going_after_the_startup_reconcile(
         world: SimpleNamespace) -> None:
     session_id = await publish(world)
-    mirror_id = await mirror_message(world, world.sub_b, session_id)
+    mirror_id = await fluxer_mirror_message(world, world.sub_b, session_id)
     set_going(world, FAR_B, mirror_id, [FAR_USER])
     await world.presses.on_reaction(reaction(FAR_USER, FAR_B, mirror_id))
     assert await origin(world, session_id, FAR_USER) == world.sub_b
@@ -537,7 +537,7 @@ async def test_a_home_only_user_whose_home_reaction_is_gone_is_removed_by_the_sa
         world: SimpleNamespace) -> None:
     session_id = await publish(world)
     home_id = await home_message(world, session_id)
-    mirror_id = await mirror_message(world, world.sub_b, session_id)
+    mirror_id = await fluxer_mirror_message(world, world.sub_b, session_id)
     set_going(world, HOME, home_id, [HOME_ONLY_USER])
     await world.presses.on_reaction(reaction(HOME_ONLY_USER, HOME, home_id))
     set_going(world, HOME, home_id, [QUIET_FAR_USER])          # HOME_ONLY_USER un-reacted; another user reacted
@@ -550,7 +550,7 @@ async def test_a_home_only_user_whose_home_reaction_is_gone_is_removed_by_the_sa
 async def test_a_user_who_reacted_on_both_is_unaffected_by_a_403_mirror(world: SimpleNamespace) -> None:
     session_id = await publish(world)
     home_id = await home_message(world, session_id)
-    mirror_id = await mirror_message(world, world.sub_b, session_id)
+    mirror_id = await fluxer_mirror_message(world, world.sub_b, session_id)
     set_going(world, FAR_B, mirror_id, [FAR_USER])
     await world.presses.on_reaction(reaction(FAR_USER, FAR_B, mirror_id))
     set_going(world, HOME, home_id, [FAR_USER])                # also on the readable home message
@@ -566,7 +566,7 @@ async def test_a_user_who_reacted_on_both_is_unaffected_by_a_403_mirror(world: S
 async def real_rows(world: SimpleNamespace, session_id: int) -> list[tuple[str, str, int | None]]:
     """The stored real RSVP rows of a session as (user id, choice, origin), in the order they were made."""
     def read(conn: Any) -> list[tuple[str, str, int | None]]:
-        rows = conn.execute("SELECT user_id, choice, via_sub_id FROM rsvp_reaction WHERE session_id = ? "
+        rows = conn.execute("SELECT user_id, choice, via_sub_id FROM rsvp_presence WHERE session_id = ? "
                             "AND implicit = 0 ORDER BY seq", (session_id,)).fetchall()
         return [(user_id, choice, via) for user_id, choice, via in rows]
     return await world.db.run(read)
@@ -587,7 +587,7 @@ async def test_a_home_going_and_a_mirror_maybe_keep_the_maybe_through_a_403_reco
         world: SimpleNamespace) -> None:
     session_id = await publish(world)
     home_id = await home_message(world, session_id)
-    mirror_id = await mirror_message(world, world.sub_b, session_id)
+    mirror_id = await fluxer_mirror_message(world, world.sub_b, session_id)
     world.state.reactions.setdefault((HOME, home_id), {})[rsvp_reactions.GOING_EMOJI] = [FAR_USER]
     await world.presses.on_reaction(emoji_reaction(FAR_USER, HOME, home_id, rsvp_reactions.GOING_EMOJI))
     world.state.reactions.setdefault((FAR_B, mirror_id), {})[rsvp_reactions.MAYBE_EMOJI] = [FAR_USER]
@@ -604,7 +604,7 @@ async def test_a_mirror_going_and_a_home_maybe_keep_the_going_through_a_403_reco
         world: SimpleNamespace) -> None:
     session_id = await publish(world)
     home_id = await home_message(world, session_id)
-    mirror_id = await mirror_message(world, world.sub_b, session_id)
+    mirror_id = await fluxer_mirror_message(world, world.sub_b, session_id)
     world.state.reactions.setdefault((FAR_B, mirror_id), {})[rsvp_reactions.GOING_EMOJI] = [FAR_USER]
     await world.presses.on_reaction(emoji_reaction(FAR_USER, FAR_B, mirror_id, rsvp_reactions.GOING_EMOJI))
     world.state.reactions.setdefault((HOME, home_id), {})[rsvp_reactions.MAYBE_EMOJI] = [FAR_USER]
@@ -628,7 +628,7 @@ async def far_rsvp_via_b(world: SimpleNamespace) -> tuple[int, str, str]:
     Returns (session, home, mirror)."""
     session_id = await publish(world)
     home_id = await home_message(world, session_id)
-    mirror_id = await mirror_message(world, world.sub_b, session_id)
+    mirror_id = await fluxer_mirror_message(world, world.sub_b, session_id)
     set_going(world, FAR_B, mirror_id, [FAR_USER])
     await world.presses.on_reaction(reaction(FAR_USER, FAR_B, mirror_id))
     assert await origin(world, session_id, FAR_USER) == world.sub_b
@@ -727,7 +727,7 @@ async def test_a_user_who_reacts_on_the_new_mirror_and_then_removes_it_is_remove
         world: SimpleNamespace) -> None:
     session_id, _home_id, _mirror_id = await far_rsvp_via_b(world)
     await repost_mirror(world, session_id, FAR_L)
-    new_id = await mirror_message(world, world.sub_b, session_id)
+    new_id = await fluxer_mirror_message(world, world.sub_b, session_id)
     set_going(world, FAR_L, new_id, [FAR_USER])
     await world.presses.on_reaction(reaction(FAR_USER, FAR_L, new_id))
     set_going(world, FAR_L, new_id, [])                       # removed while the bot is down
@@ -761,7 +761,7 @@ async def test_a_re_reaction_on_a_new_mirror_leaves_the_effective_choice_alone(w
     home reaction must not flip the user to going."""
     session_id = await publish(world)
     home_id = await home_message(world, session_id)
-    mirror_id = await mirror_message(world, world.sub_b, session_id)
+    mirror_id = await fluxer_mirror_message(world, world.sub_b, session_id)
     world.state.reactions.setdefault((FAR_B, mirror_id), {})[rsvp_reactions.GOING_EMOJI] = [FAR_USER]
     await world.presses.on_reaction(emoji_reaction(FAR_USER, FAR_B, mirror_id, rsvp_reactions.GOING_EMOJI))
     world.state.reactions.setdefault((HOME, home_id), {})[rsvp_reactions.MAYBE_EMOJI] = [FAR_USER]
@@ -769,7 +769,7 @@ async def test_a_re_reaction_on_a_new_mirror_leaves_the_effective_choice_alone(w
     assert await state_of(world, session_id, FAR_USER) == "maybe"
 
     await repost_mirror(world, session_id, FAR_L)
-    new_id = await mirror_message(world, world.sub_b, session_id)
+    new_id = await fluxer_mirror_message(world, world.sub_b, session_id)
     world.state.reactions.setdefault((FAR_L, new_id), {})[rsvp_reactions.GOING_EMOJI] = [FAR_USER]
     await world.presses.on_reaction(emoji_reaction(FAR_USER, FAR_L, new_id, rsvp_reactions.GOING_EMOJI))
     assert await state_of(world, session_id, FAR_USER) == "maybe"
@@ -783,17 +783,20 @@ async def test_a_re_reaction_on_a_new_mirror_leaves_the_effective_choice_alone(w
 
 async def stored_row(world: SimpleNamespace, session_id: int,
                      user_id: str) -> list[tuple[str, int, int | None, str | None]]:
-    """The stored real RSVP rows of one user as (choice, seq, via_sub_id, via_message_id)."""
+    """The stored real RSVP rows of one user as (choice, seq, via_sub_id, via_message_id). The message is the adapter's
+    origin row, so it reads as None when there is none."""
     def read(conn: Any) -> list[tuple[str, int, int | None, str | None]]:
         return [(choice, seq, via, message) for choice, seq, via, message in conn.execute(
-            "SELECT choice, seq, via_sub_id, via_message_id FROM rsvp_reaction WHERE session_id = ? AND user_id = ? "
-            "AND implicit = 0", (session_id, user_id)).fetchall()]
+            "SELECT p.choice, p.seq, p.via_sub_id, o.via_message_id FROM rsvp_presence p "
+            "LEFT JOIN fluxer_rsvp_origin o ON o.session_id = p.session_id AND o.user_id = p.user_id "
+            "AND o.choice = p.choice WHERE p.session_id = ? AND p.user_id = ? AND p.implicit = 0",
+            (session_id, user_id)).fetchall()]
     return await world.db.run(read)
 
 
 async def test_a_mirror_reaction_records_the_current_mirror_message_id(world: SimpleNamespace) -> None:
     session_id = await publish(world)
-    mirror_id = await mirror_message(world, world.sub_b, session_id)
+    mirror_id = await fluxer_mirror_message(world, world.sub_b, session_id)
     set_going(world, FAR_B, mirror_id, [FAR_USER])
     await world.presses.on_reaction(reaction(FAR_USER, FAR_B, mirror_id))
     [(choice, _seq, via, message)] = await stored_row(world, session_id, FAR_USER)
@@ -803,7 +806,7 @@ async def test_a_mirror_reaction_records_the_current_mirror_message_id(world: Si
 async def test_a_home_re_reaction_clears_both_the_origin_and_the_message_id(world: SimpleNamespace) -> None:
     session_id = await publish(world)
     home_id = await home_message(world, session_id)
-    mirror_id = await mirror_message(world, world.sub_b, session_id)
+    mirror_id = await fluxer_mirror_message(world, world.sub_b, session_id)
     set_going(world, FAR_B, mirror_id, [FAR_USER])
     await world.presses.on_reaction(reaction(FAR_USER, FAR_B, mirror_id))
     set_going(world, HOME, home_id, [FAR_USER])
@@ -815,13 +818,13 @@ async def test_a_home_re_reaction_clears_both_the_origin_and_the_message_id(worl
 async def test_a_re_reaction_on_a_re_posted_mirror_updates_the_message_id_and_keeps_the_seq(
         world: SimpleNamespace) -> None:
     session_id = await publish(world)
-    old_id = await mirror_message(world, world.sub_b, session_id)
+    old_id = await fluxer_mirror_message(world, world.sub_b, session_id)
     set_going(world, FAR_B, old_id, [FAR_USER])
     await world.presses.on_reaction(reaction(FAR_USER, FAR_B, old_id))
     [(_choice, seq, _via, _message)] = await stored_row(world, session_id, FAR_USER)
 
     await repost_mirror(world, session_id, FAR_L)
-    new_id = await mirror_message(world, world.sub_b, session_id)
+    new_id = await fluxer_mirror_message(world, world.sub_b, session_id)
     assert new_id != old_id
     set_going(world, FAR_L, new_id, [FAR_USER])
     await world.presses.on_reaction(reaction(FAR_USER, FAR_L, new_id))
@@ -831,14 +834,14 @@ async def test_a_re_reaction_on_a_re_posted_mirror_updates_the_message_id_and_ke
 
 async def test_predated_origin_rows_lists_a_stale_row_and_leaves_out_a_current_one(world: SimpleNamespace) -> None:
     session_id = await publish(world)
-    old_id = await mirror_message(world, world.sub_b, session_id)
+    old_id = await fluxer_mirror_message(world, world.sub_b, session_id)
     set_going(world, FAR_B, old_id, [FAR_USER])
     await world.presses.on_reaction(reaction(FAR_USER, FAR_B, old_id))
     await repost_mirror(world, session_id, FAR_L)
-    new_id = await mirror_message(world, world.sub_b, session_id)
+    new_id = await fluxer_mirror_message(world, world.sub_b, session_id)
 
     def predated(conn: Any) -> list[tuple[str, str, int]]:
-        return sessions.predated_origin_rows(conn, session_id)
+        return session_presence.predated_rows(conn, session_id)
     assert await world.db.run(predated) == [(FAR_USER, "going", world.sub_b)]
 
     set_going(world, FAR_L, new_id, [QUIET_FAR_USER])

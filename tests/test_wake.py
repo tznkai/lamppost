@@ -18,7 +18,7 @@ from fluxer_client.rest import FluxerREST
 from tests import fluxer_seed
 from tests.dbutil import open_test_db
 from lamppost.domain import wake_requests
-from lamppost_fluxer import notify, render
+from lamppost_fluxer import bindings, notify, render
 from lamppost.domain import cards
 from lamppost.domain.locks import CardLocks
 from lamppost.domain.cards import ManagerRef
@@ -414,7 +414,7 @@ async def test_close_returns_the_count_once_and_edits_the_admin_dms_to_the_clear
     assert await open_counts(db) == {}
     cleared = "The request for Minecraft (mc) from 2 people was cleared."
     assert len(admin_edits(harness.state, cleared)) == 2
-    assert await db.run(lambda c: wake_requests.get_dms(c, card)) == []
+    assert await db.run(lambda c: bindings.wake_dms(c, card)) == []
 
 
 async def test_a_ready_card_closes_its_requests_and_tells_each_requester_once(db: Database, harness: Harness) -> None:
@@ -429,7 +429,7 @@ async def test_a_ready_card_closes_its_requests_and_tells_each_requester_once(db
     for user in (ALICE, BOB):
         assert contents_to(harness.state, user).count(READY_DM) == 1
     assert len(admin_edits(harness.state, READY_ADMIN)) == 2
-    assert await db.run(lambda c: wake_requests.get_dms(c, card)) == []
+    assert await db.run(lambda c: bindings.wake_dms(c, card)) == []
     assert await open_counts(db) == {}
 
 

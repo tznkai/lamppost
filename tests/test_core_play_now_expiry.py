@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 from pathlib import Path
 
+from tests.binding_util import add_play_now
 from lamppost.domain import cards, play_now
 from lamppost.domain.locks import CardLocks
 from lamppost.domain.play_now import PlayNow
@@ -48,7 +49,7 @@ async def _card(tmp_path: Path, name: str) -> tuple:
 
 
 async def _add_call(db, card_id: int, *, expires_at: int, message: str = "9001") -> int:
-    return await db.run(lambda c: play_now.add(
+    return await db.run(lambda c: add_play_now(
         c, card_id=card_id, guild_id=GUILD, channel_id=CHANNEL, message_id=message, presser_id=PRESSER,
         offers_wake=False, now=NOW - 3600, expires_at=expires_at))
 

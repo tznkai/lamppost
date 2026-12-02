@@ -286,7 +286,7 @@ async def sessions_all(world: World) -> list[tuple[int, str, int, str]]:
 async def rsvp_rows(world: World, session_id: int) -> set[tuple[str, str, int]]:
     def read(conn: Any) -> set[tuple[str, str, int]]:
         return {tuple(row) for row in conn.execute(
-            "SELECT user_id, choice, implicit FROM rsvp_reaction WHERE session_id = ?", (session_id,)).fetchall()}
+            "SELECT user_id, choice, implicit FROM rsvp_presence WHERE session_id = ?", (session_id,)).fetchall()}
 
     return await world.db.run(read)
 

@@ -27,7 +27,7 @@ RECURRENCE_LEAD = 86400   # a weekly series posts its next occurrence this long 
 HEADSUP_WINDOW = 1800     # the admins' heads-up goes out this long before a session with people going
 
 
-def _arrival_key(user_id: str) -> int:
+def arrival_key(user_id: str) -> int:
     """The order that reconcile and the voter list use for user ids: numeric, as they have always been sorted. Core user
     ids are opaque strings, so this is the one place that reads them as numbers, and it keeps today's order."""
     return int(user_id)
@@ -121,16 +121,16 @@ def add(conn: sqlite3.Connection, *, card_id: int, guild_id: str, channel_id: st
                  (series_id if series_id is not None else session_id, session_id))
     # The proposer's presence row and state: exactly what the Phase 2 engine gives for one implicit going row.
     # The proposer always takes the first seat, so the state carries no waitlist position.
-    conn.execute("INSERT INTO rsvp_reaction (session_id, user_id, choice, added_at, seq, implicit) "
+    conn.execute("INSERT INTO rsvp_presence (session_id, user_id, choice, added_at, seq, implicit) "
                  "VALUES (?, ?, 'going', ?, 1, 1)", (session_id, proposer_id, now))
     conn.execute("INSERT INTO rsvps (session_id, user_id, choice, responded_at, waitlist_pos) "
                  "VALUES (?, ?, 'going', ?, NULL)", (session_id, proposer_id, now))
-    voters = sorted(set(maybe) - {proposer_id}, key=_arrival_key)
+    voters = sorted(set(maybe) - {proposer_id}, key=arrival_key)
     if voters:
         for user_id in voters:
-            conn.execute("INSERT INTO rsvp_reaction (session_id, user_id, choice, added_at, seq, implicit) "
+            conn.execute("INSERT INTO rsvp_presence (session_id, user_id, choice, added_at, seq, implicit) "
                          "SELECT ?, ?, 'maybe', ?, COALESCE(MAX(seq), 0) + 1, 1 "
-                         "FROM rsvp_reaction WHERE session_id = ?",
+                         "FROM rsvp_presence WHERE session_id = ?",
                          (session_id, user_id, now, session_id))
         # Only the proposer is going, so the seat count cannot change the result: the session's own seats are passed.
         _settle(conn, session_id, seats, now)
@@ -394,7 +394,7 @@ def set_seats_if(conn: sqlite3.Connection, session_id: int, seats: int | None) -
 # caller runs them inside one db.run transaction.
 
 def presence_of(conn: sqlite3.Connection, session_id: int) -> list[rsvp.Presence]:
-    rows = conn.execute("SELECT user_id, choice, seq, implicit FROM rsvp_reaction WHERE session_id = ? ORDER BY seq",
+    rows = conn.execute("SELECT user_id, choice, seq, implicit FROM rsvp_presence WHERE session_id = ? ORDER BY seq",
                         (session_id,)).fetchall()
     return [rsvp.Presence(user_id=user_id, choice=choice, seq=seq, implicit=bool(implicit))
             for user_id, choice, seq, implicit in rows]
@@ -406,36 +406,29 @@ def rsvps_of(conn: sqlite3.Connection, session_id: int) -> rsvp.Rsvps:
     return {user_id: (state, pos) for user_id, state, pos in rows}
 
 
-# The message id of a session mirror of one subscription, or NULL when there is none (a None subscription).
-_MIRROR_MESSAGE = "(SELECT message_id FROM mirror_message WHERE session_id = ? AND sub_id = ?)"
-
+# The presence rows around the engine. The engine is rsvp.apply; these functions read and write the rows. Every
+# caller runs them inside one db.run transaction. The mirror a row came through is `via_sub_id`; the message it was
+# seen on is the adapter's (lamppost_fluxer/session_presence.py), written in the same transaction.
 
 def add_presence(conn: sqlite3.Connection, session: Session, user_id: str, choice: str, now: int, *,
                  via_sub_id: int | None = None) -> bool:
     """Adds one RSVP reaction. A user's implicit row goes first (the proposer's going, or a voter's maybe), so their
     first real reaction replaces it and both rows never coexist. Returns False when the same reaction is already there.
-    `via_sub_id` is the mirror the reaction came through (None for the home message). The row records that mirror's
-    current message id as `via_message_id`, the message the reaction was seen on. When the same reaction is already
-    stored, a home reaction clears its origin, and a mirror reaction of the same origin re-records the current message.
-    The seq is never changed here, so the row's place in the order of reactions (and its effective choice) stays put."""
-    conn.execute("DELETE FROM rsvp_reaction WHERE session_id = ? AND user_id = ? AND implicit = 1",
+    `via_sub_id` is the mirror the reaction came through (None for the home message). When the same reaction is already
+    stored, a home reaction clears its origin, and a mirror reaction leaves the stored origin as it is. The seq is never
+    changed here, so the row's place in the order of reactions (and its effective choice) stays put."""
+    conn.execute("DELETE FROM rsvp_presence WHERE session_id = ? AND user_id = ? AND implicit = 1",
                  (session.id, user_id))
     cur = conn.execute(
-        "INSERT INTO rsvp_reaction (session_id, user_id, choice, added_at, seq, implicit, via_sub_id, via_message_id) "
-        "SELECT ?, ?, ?, ?, COALESCE(MAX(seq), 0) + 1, 0, ?, "
-        f"{_MIRROR_MESSAGE} FROM rsvp_reaction WHERE session_id = ? "
+        "INSERT INTO rsvp_presence (session_id, user_id, choice, added_at, seq, implicit, via_sub_id) "
+        "SELECT ?, ?, ?, ?, COALESCE(MAX(seq), 0) + 1, 0, ? FROM rsvp_presence WHERE session_id = ? "
         "ON CONFLICT DO NOTHING",
-        (session.id, user_id, choice, now, via_sub_id, session.id, via_sub_id, session.id))
+        (session.id, user_id, choice, now, via_sub_id, session.id))
     if cur.rowcount == 1:
         return True
     if via_sub_id is None:
-        conn.execute("UPDATE rsvp_reaction SET via_sub_id = NULL, via_message_id = NULL WHERE session_id = ? "
+        conn.execute("UPDATE rsvp_presence SET via_sub_id = NULL WHERE session_id = ? "
                      "AND user_id = ? AND choice = ? AND implicit = 0", (session.id, user_id, choice))
-    else:
-        conn.execute(f"UPDATE rsvp_reaction SET via_message_id = {_MIRROR_MESSAGE} "
-                     "WHERE session_id = ? AND user_id = ? "
-                     "AND choice = ? AND implicit = 0 AND via_sub_id = ?",
-                     (session.id, via_sub_id, session.id, user_id, choice, via_sub_id))
     return False
 
 
@@ -443,7 +436,7 @@ def presence_via(conn: sqlite3.Connection, session_id: int, user_id: str) -> int
     """Where the user's RSVP came from: None when any of their rows came from the home message (home wins), else the
     smallest mirror subscription id. None too when the user has no rows."""
     origins = [row[0] for row in conn.execute(
-        "SELECT via_sub_id FROM rsvp_reaction WHERE session_id = ? AND user_id = ?", (session_id, user_id)).fetchall()]
+        "SELECT via_sub_id FROM rsvp_presence WHERE session_id = ? AND user_id = ?", (session_id, user_id)).fetchall()]
     if not origins or any(origin is None for origin in origins):
         return None
     return min(origins)
@@ -451,7 +444,7 @@ def presence_via(conn: sqlite3.Connection, session_id: int, user_id: str) -> int
 
 def remove_presence(conn: sqlite3.Connection, session_id: int, user_id: str, choice: str) -> bool:
     """Removes one real RSVP reaction. The implicit proposer row is never removed here."""
-    cur = conn.execute("DELETE FROM rsvp_reaction WHERE session_id = ? AND user_id = ? AND choice = ? AND implicit = 0",
+    cur = conn.execute("DELETE FROM rsvp_presence WHERE session_id = ? AND user_id = ? AND choice = ? AND implicit = 0",
                        (session_id, user_id, choice))
     return cur.rowcount == 1
 
@@ -462,20 +455,9 @@ RECONCILE_ORDER: tuple[rsvp.Choice, ...] = ("going", "maybe", "no")
 def origin_subs(conn: sqlite3.Connection, session_id: int) -> frozenset[int]:
     """The mirror subscriptions the session's real RSVP rows came through. A row keeps its origin after the mirror is
     gone, so this can name a subscription that no longer has a mirror of the session."""
-    rows = conn.execute("SELECT DISTINCT via_sub_id FROM rsvp_reaction WHERE session_id = ? AND implicit = 0 "
+    rows = conn.execute("SELECT DISTINCT via_sub_id FROM rsvp_presence WHERE session_id = ? AND implicit = 0 "
                         "AND via_sub_id IS NOT NULL", (session_id,)).fetchall()
     return frozenset(int(row[0]) for row in rows)
-
-
-def predated_origin_rows(conn: sqlite3.Connection, session_id: int) -> list[tuple[str, str, int]]:
-    """The real RSVP rows of a session whose origin's current mirror is not the message the row was made on or last
-    seen on (`via_message_id`). The mirror was posted after that, so it cannot show the reaction, and the startup
-    reconcile must not read the row as removed."""
-    rows = conn.execute(
-        "SELECT r.user_id, r.choice, r.via_sub_id FROM rsvp_reaction r JOIN mirror_message m "
-        "ON m.session_id = r.session_id AND m.sub_id = r.via_sub_id "
-        "WHERE r.session_id = ? AND r.implicit = 0 AND r.via_message_id IS NOT m.message_id", (session_id,)).fetchall()
-    return sorted(((user_id, choice, sub_id) for user_id, choice, sub_id in rows), key=lambda row: _arrival_key(row[0]))
 
 
 def presence_from_subs(conn: sqlite3.Connection, session_id: int, sub_ids: Iterable[int]) -> list[tuple[str, str, int]]:
@@ -486,18 +468,16 @@ def presence_from_subs(conn: sqlite3.Connection, session_id: int, sub_ids: Itera
         return []
     marks = ",".join("?" * len(ids))
     rows = conn.execute(
-        f"SELECT user_id, choice, via_sub_id FROM rsvp_reaction WHERE session_id = ? AND implicit = 0 "
+        f"SELECT user_id, choice, via_sub_id FROM rsvp_presence WHERE session_id = ? AND implicit = 0 "
         f"AND via_sub_id IN ({marks})", (session_id, *ids)).fetchall()
-    return sorted(((user_id, choice, sub_id) for user_id, choice, sub_id in rows), key=lambda row: _arrival_key(row[0]))
+    return sorted(((user_id, choice, sub_id) for user_id, choice, sub_id in rows), key=lambda row: arrival_key(row[0]))
 
 
 def set_presence_via(conn: sqlite3.Connection, session_id: int, user_id: str, via_sub_id: int | None) -> None:
-    """Sets where a user's real RSVP rows came from: None for the home message, else the mirror's subscription, and that
-    mirror's current message id. Only the startup reconcile and an ignored remove call it, so home always wins when the
-    reconcile computes it."""
-    conn.execute(f"UPDATE rsvp_reaction SET via_sub_id = ?, via_message_id = {_MIRROR_MESSAGE} "
-                 "WHERE session_id = ? AND user_id = ? AND implicit = 0",
-                 (via_sub_id, session_id, via_sub_id, session_id, user_id))
+    """Sets where a user's real RSVP rows came from: None for the home message, else the mirror's subscription. Only the
+    startup reconcile and an ignored remove call it, so home always wins when the reconcile computes it."""
+    conn.execute("UPDATE rsvp_presence SET via_sub_id = ? WHERE session_id = ? AND user_id = ? AND implicit = 0",
+                 (via_sub_id, session_id, user_id))
 
 
 def reconcile_presence(conn: sqlite3.Connection, session: Session, actual: dict[rsvp.Choice, set[str]], now: int,
@@ -514,18 +494,18 @@ def reconcile_presence(conn: sqlite3.Connection, session: Session, actual: dict[
     reactions were made while the bot was down is unknown, so this order is accepted. Returns whether a row changed (an
     origin change alone is not a change to the roster)."""
     changed = False
-    for user_id in sorted({user for users in actual.values() for user in users}, key=_arrival_key):
-        cur = conn.execute("DELETE FROM rsvp_reaction WHERE session_id = ? AND user_id = ? AND implicit = 1",
+    for user_id in sorted({user for users in actual.values() for user in users}, key=arrival_key):
+        cur = conn.execute("DELETE FROM rsvp_presence WHERE session_id = ? AND user_id = ? AND implicit = 1",
                            (session.id, user_id))
         if cur.rowcount > 0:
             changed = True
     for user_id, choice in conn.execute(
-            "SELECT user_id, choice FROM rsvp_reaction WHERE session_id = ? AND implicit = 0",
+            "SELECT user_id, choice FROM rsvp_presence WHERE session_id = ? AND implicit = 0",
             (session.id,)).fetchall():
         if user_id not in actual.get(choice, set()) and remove_presence(conn, session.id, user_id, choice):
             changed = True
     for choice in RECONCILE_ORDER:
-        for user_id in sorted(actual.get(choice, set()), key=_arrival_key):
+        for user_id in sorted(actual.get(choice, set()), key=arrival_key):
             if (user_id, choice) in kept:
                 continue
             origin = None if via is None else via.get(user_id)
@@ -533,13 +513,13 @@ def reconcile_presence(conn: sqlite3.Connection, session: Session, actual: dict[
                 changed = True
     if via is not None:
         for user_id, choice in conn.execute(
-                "SELECT user_id, choice FROM rsvp_reaction WHERE session_id = ? AND implicit = 0",
+                "SELECT user_id, choice FROM rsvp_presence WHERE session_id = ? AND implicit = 0",
                 (session.id,)).fetchall():
             if (user_id, choice) not in kept:
                 origin = via.get(user_id)
-                conn.execute(f"UPDATE rsvp_reaction SET via_sub_id = ?, via_message_id = {_MIRROR_MESSAGE} "
+                conn.execute("UPDATE rsvp_presence SET via_sub_id = ? "
                              "WHERE session_id = ? AND user_id = ? AND choice = ? AND implicit = 0",
-                             (origin, session.id, origin, session.id, user_id, choice))
+                             (origin, session.id, user_id, choice))
     return changed
 
 

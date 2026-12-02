@@ -29,6 +29,7 @@ from tests import fluxer_seed
 from tests.dbutil import open_test_db
 from lamppost.domain import play_now
 from lamppost.domain import cards
+from lamppost_fluxer import bindings
 from lamppost_fluxer.bot import Bot
 from lamppost.domain.locks import CardLocks
 from lamppost_fluxer.config import Config
@@ -193,7 +194,8 @@ async def run(tmp_path: Path, aiohttp_server: Any, session: aiohttp.ClientSessio
         # a me-too on the play-now post the press created
         post = await database.run(lambda c: play_now.latest_for_card(c, CARD_ID))
         assert post is not None
-        await react(PLAY_NOW_EMOJI, PRESSER_2, message=post.message_id, channel=PLAY_CH)
+        post_message = await database.run(lambda c: bindings.play_now_message(c, post.id))
+        await react(PLAY_NOW_EMOJI, PRESSER_2, message=post_message, channel=PLAY_CH)
         # ignored: a reaction that is not one of the three, and a removal of the follow emoji (never a press)
         await react(THUMBS_UP, PRESSER)
         await react(FOLLOW_EMOJI, PRESSER_2, event="MESSAGE_REACTION_REMOVE")

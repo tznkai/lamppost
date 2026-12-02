@@ -325,7 +325,9 @@ async def test_home_objects_never_reach_a_local_channel_and_local_objects_never_
         [row.channel_id for row in play_now.list_for_scope(c, s.local_id)]))
     assert all(channel == FAR_LOCAL for rows in local_rows for channel in rows)
     local_session_message = await s.db.run(lambda c: bindings.session_message(c, local_sessions[0].id))
-    local_message_ids = {LOCAL_MSG, local_session_message, (await fluxer_seed.shown_message(s.db, local_poll.id)), local_play.message_id}
+    local_play_message = await s.db.run(lambda c: bindings.play_now_message(c, local_play.id))
+    local_message_ids = {LOCAL_MSG, local_session_message, (await fluxer_seed.shown_message(s.db, local_poll.id)),
+                         local_play_message}
     for request in s.state.requests[local_mark:]:
         if request.path.startswith((PLAY_MESSAGES, GAMES_PATH)):
             assert not any(f"/messages/{mid}" in request.path for mid in local_message_ids), request.path

@@ -11,7 +11,7 @@ from __future__ import annotations
 import sqlite3
 from dataclasses import dataclass
 
-_COLUMNS = ("id, card_id, guild_id, channel_id, message_id, presser_id, offers_wake, state, created_at, expires_at, "
+_COLUMNS = ("id, card_id, guild_id, channel_id, presser_id, offers_wake, state, created_at, expires_at, "
             "scope_sub_id")
 
 
@@ -21,7 +21,6 @@ class PlayNow:
     card_id: int
     guild_id: str
     channel_id: str
-    message_id: str
     presser_id: str
     offers_wake: bool
     state: str          # 'live' | 'expired'
@@ -31,25 +30,20 @@ class PlayNow:
 
 
 def _load(row: tuple) -> PlayNow:
-    (row_id, card_id, guild_id, channel_id, message_id, presser_id, offers_wake, state,
+    (row_id, card_id, guild_id, channel_id, presser_id, offers_wake, state,
      created_at, expires_at, scope_sub_id) = row
-    return PlayNow(row_id, card_id, guild_id, channel_id, message_id, presser_id, bool(offers_wake), state,
+    return PlayNow(row_id, card_id, guild_id, channel_id, presser_id, bool(offers_wake), state,
                    created_at, expires_at, scope_sub_id)
 
 
-def add(conn: sqlite3.Connection, *, card_id: int, guild_id: str, channel_id: str, message_id: str,
-        presser_id: str, offers_wake: bool, now: int, expires_at: int, scope_sub_id: int | None = None) -> int:
+def add(conn: sqlite3.Connection, *, card_id: int, guild_id: str, channel_id: str, presser_id: str,
+        offers_wake: bool, now: int, expires_at: int, scope_sub_id: int | None = None) -> int:
+    """Stores one live post. The adapter binds its message in the same transaction."""
     cur = conn.execute(
-        "INSERT INTO play_now (card_id, guild_id, channel_id, message_id, presser_id, offers_wake, state, "
-        "created_at, expires_at, scope_sub_id) VALUES (?, ?, ?, ?, ?, ?, 'live', ?, ?, ?)",
-        (card_id, guild_id, channel_id, message_id, presser_id, int(offers_wake), now, expires_at, scope_sub_id))
+        "INSERT INTO play_now (card_id, guild_id, channel_id, presser_id, offers_wake, state, "
+        "created_at, expires_at, scope_sub_id) VALUES (?, ?, ?, ?, ?, 'live', ?, ?, ?)",
+        (card_id, guild_id, channel_id, presser_id, int(offers_wake), now, expires_at, scope_sub_id))
     return int(cur.lastrowid)
-
-
-def get_live_by_message(conn: sqlite3.Connection, message_id: str) -> PlayNow | None:
-    row = conn.execute(f"SELECT {_COLUMNS} FROM play_now WHERE message_id = ? AND state = 'live'",
-                       (message_id,)).fetchone()
-    return None if row is None else _load(row)
 
 
 def get_by_id(conn: sqlite3.Connection, play_now_id: int) -> PlayNow | None:

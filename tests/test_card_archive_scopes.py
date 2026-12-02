@@ -17,6 +17,7 @@ import pytest
 
 from fluxer_client.roles import RoleCache
 from tests import fluxer_seed
+from tests.binding_util import add_play_now
 from tests.dbutil import open_test_db
 from lamppost.domain import play_now, polls
 from lamppost_fluxer import mirrors, text
@@ -166,10 +167,10 @@ def seed(conn: Any, state: FakeFluxerState) -> dict[str, int]:
                               scope_sub_id=local_sub)
     assert home_poll is not None and local_poll is not None
 
-    home_play_now = play_now.add(conn, card_id=card_id, guild_id=GUILD, channel_id=PLAY_CH,
+    home_play_now = add_play_now(conn, card_id=card_id, guild_id=GUILD, channel_id=PLAY_CH,
                                  message_id=HOME_PLAY_NOW_MSG, presser_id=PLAYER, offers_wake=False, now=NOW,
                                  expires_at=NOW + 3600)
-    local_play_now = play_now.add(conn, card_id=card_id, guild_id=GUILD, channel_id=LOCAL_CH,
+    local_play_now = add_play_now(conn, card_id=card_id, guild_id=GUILD, channel_id=LOCAL_CH,
                                   message_id=LOCAL_PLAY_NOW_MSG, presser_id=PLAYER, offers_wake=False, now=NOW,
                                   expires_at=NOW + 3600, scope_sub_id=local_sub)
     mirrors.add(conn, sub_id=both_sub, channel_id=BOTH_CH, message_id=MIRROR_SESSION_MSG, kind="session",

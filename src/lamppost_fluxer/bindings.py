@@ -6,6 +6,9 @@ tables, so the core never sees a Fluxer id.
 Each compare-and-set names the message it expects and changes nothing when that message is no longer stored. A
 MESSAGE_DELETE can race the poller, so the clear and the hash write must not store over a newer message. Each
 returns the truthiness, or the card id, that the store function it replaces returned.
+
+The adapter's other stores of `fluxer_*` tables are the modules that name them: `mirrors.py` (the mirrors),
+`session_presence.py` (the RSVP origins) and `reaction_health.py` (the degraded channels). The core never sees one.
 """
 
 from __future__ import annotations
@@ -13,7 +16,9 @@ from __future__ import annotations
 import sqlite3
 from dataclasses import dataclass
 
-from lamppost.domain import cards, polls, sessions, subscriptions
+from collections.abc import Iterable
+
+from lamppost.domain import cards, play_now, polls, sessions, subscriptions
 from lamppost.ports import SurfaceRef
 
 
@@ -257,6 +262,72 @@ def set_ballot_message(conn: sqlite3.Connection, poll_id: int, user_id: str, *, 
         "INSERT INTO fluxer_ballot_message (poll_id, user_id, dm_channel_id, dm_message_id) VALUES (?, ?, ?, ?) "
         "ON CONFLICT (poll_id, user_id) DO UPDATE SET dm_channel_id = excluded.dm_channel_id, "
         "dm_message_id = excluded.dm_message_id", (poll_id, user_id, channel_id, message_id))
+
+
+# Play-now messages ---------------------------------------------------------------------------------------------
+
+def play_now_message(conn: sqlite3.Connection, play_now_id: int) -> str | None:
+    row = conn.execute("SELECT message_id FROM fluxer_play_now_message WHERE play_now_id = ?",
+                       (play_now_id,)).fetchone()
+    return None if row is None else row[0]
+
+
+def play_now_messages(conn: sqlite3.Connection, play_now_ids: Iterable[int]) -> dict[int, str]:
+    """The message of each given play-now post that has one, keyed by the post's id."""
+    ids = sorted(set(play_now_ids))
+    if not ids:
+        return {}
+    marks = ",".join("?" * len(ids))
+    rows = conn.execute(f"SELECT play_now_id, message_id FROM fluxer_play_now_message WHERE play_now_id IN ({marks})",
+                        ids).fetchall()
+    return {play_now_id: message_id for play_now_id, message_id in rows}
+
+
+def set_play_now_message(conn: sqlite3.Connection, play_now_id: int, message_id: str) -> None:
+    """Binds a stored play-now post to the message it was posted as. The adapter stores the post and binds it in one
+    transaction, so a post is never stored without its binding."""
+    conn.execute("INSERT INTO fluxer_play_now_message (play_now_id, message_id) VALUES (?, ?)",
+                 (play_now_id, message_id))
+
+
+def live_play_now_for_message(conn: sqlite3.Connection, message_id: str) -> play_now.PlayNow | None:
+    """The live play-now post this message is, or None."""
+    row = conn.execute("SELECT play_now_id FROM fluxer_play_now_message WHERE message_id = ?", (message_id,)).fetchone()
+    if row is None:
+        return None
+    post = play_now.get_by_id(conn, row[0])
+    return post if post is not None and post.state == "live" else None
+
+
+# Wake request DMs -----------------------------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class AdminDm:
+    card_id: int
+    admin_id: str
+    kind: str         # 'request' | 'signal'
+    channel_id: str
+    message_id: str
+    opened_at: int
+
+
+def wake_dms(conn: sqlite3.Connection, card_id: int) -> list[AdminDm]:
+    rows = conn.execute("SELECT card_id, admin_id, kind, channel_id, message_id, opened_at FROM fluxer_wake_dm "
+                        "WHERE card_id = ? ORDER BY admin_id", (card_id,)).fetchall()
+    return [AdminDm(*row) for row in rows]
+
+
+def put_wake_dm(conn: sqlite3.Connection, dm: AdminDm) -> None:
+    conn.execute(
+        "INSERT INTO fluxer_wake_dm (card_id, admin_id, kind, channel_id, message_id, opened_at) "
+        "VALUES (?, ?, ?, ?, ?, ?) "
+        "ON CONFLICT (card_id, admin_id) DO UPDATE SET kind = excluded.kind, channel_id = excluded.channel_id, "
+        "message_id = excluded.message_id, opened_at = excluded.opened_at",
+        (dm.card_id, dm.admin_id, dm.kind, dm.channel_id, dm.message_id, dm.opened_at))
+
+
+def drop_wake_dms(conn: sqlite3.Connection, card_id: int) -> None:
+    conn.execute("DELETE FROM fluxer_wake_dm WHERE card_id = ?", (card_id,))
 
 
 # Lookup -------------------------------------------------------------------------------------------------------

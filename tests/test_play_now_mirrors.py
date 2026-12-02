@@ -321,7 +321,7 @@ async def test_a_press_on_a_both_copy_posts_in_its_own_channel_only(world: Simpl
     assert len(posts_to(world.state, F1)) == 1
     assert posts_to(world.state, HOME) == []
     assert posts_to(world.state, F2) == []
-    assert await world.db.run(lambda c: c.execute("SELECT COUNT(*) FROM mirror_message").fetchone()[0]) == 0
+    assert await world.db.run(lambda c: c.execute("SELECT COUNT(*) FROM fluxer_mirror_message").fetchone()[0]) == 0
     row = await world.db.run(lambda c: play_now.live_for_scope(c, CARD_ID, world.sub_1))
     assert len(row) == 1
 

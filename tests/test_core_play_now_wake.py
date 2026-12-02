@@ -10,7 +10,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from lamppost.domain import cards, play_now, wake_requests
+from tests.binding_util import add_play_now
+from lamppost.domain import cards, wake_requests
 from lamppost.domain.cards import FollowRole
 from lamppost.domain.resolver import CardStatus, StatusKind
 from lamppost.domain.scope import Scope
@@ -106,7 +107,7 @@ async def test_a_press_shows_one_call_with_the_scope_role_and_the_wake_offer(tmp
 
 async def test_a_press_inside_the_scope_cooldown_is_refused_and_posts_nothing(tmp_path: Path) -> None:
     db, card = await _card(tmp_path, "play_cool.db")
-    await db.run(lambda c: play_now.add(c, card_id=card.id, guild_id=GUILD, channel_id=CHANNEL, message_id="9001",
+    await db.run(lambda c: add_play_now(c, card_id=card.id, guild_id=GUILD, channel_id=CHANNEL, message_id="9001",
                                         presser_id=PRESSER, offers_wake=False, now=NOW - 10,
                                         expires_at=NOW + EXPIRY))
     fake = FakeChatAdapter()
@@ -121,7 +122,7 @@ async def test_a_press_inside_the_scope_cooldown_is_refused_and_posts_nothing(tm
 
 async def test_a_press_after_the_cooldown_posts_again(tmp_path: Path) -> None:
     db, card = await _card(tmp_path, "play_after.db")
-    await db.run(lambda c: play_now.add(c, card_id=card.id, guild_id=GUILD, channel_id=CHANNEL, message_id="9001",
+    await db.run(lambda c: add_play_now(c, card_id=card.id, guild_id=GUILD, channel_id=CHANNEL, message_id="9001",
                                         presser_id=PRESSER, offers_wake=False, now=NOW - COOLDOWN,
                                         expires_at=NOW + EXPIRY))
     fake = FakeChatAdapter()

@@ -84,7 +84,7 @@ async def test_add_writes_the_proposers_implicit_presence_row_and_going_state(db
     session_id = await _add(db, card, proposer="1001")
 
     reactions = await db.run(lambda c: c.execute(
-        "SELECT user_id, choice, seq, implicit FROM rsvp_reaction WHERE session_id = ?", (session_id,)).fetchall())
+        "SELECT user_id, choice, seq, implicit FROM rsvp_presence WHERE session_id = ?", (session_id,)).fetchall())
     rsvps = await db.run(lambda c: c.execute(
         "SELECT user_id, choice, waitlist_pos FROM rsvps WHERE session_id = ?", (session_id,)).fetchall())
 
@@ -165,7 +165,7 @@ async def test_a_refused_add_inserts_nothing(db: Database) -> None:
         await _add(db, card, proposer="1001")
 
     assert await _count_rows(db) == before
-    reactions = await db.run(lambda c: c.execute("SELECT COUNT(*) FROM rsvp_reaction").fetchone()[0])
+    reactions = await db.run(lambda c: c.execute("SELECT COUNT(*) FROM rsvp_presence").fetchone()[0])
     assert reactions == 3
 
 

@@ -94,10 +94,11 @@ OBJECT_ROWS_SQL = ("SELECT 'session', s.id, s.scope_sub_id, s.channel_id, b.mess
                    "LEFT JOIN fluxer_session_message b ON b.session_id = s.id UNION ALL "
                    "SELECT 'poll', p.id, p.scope_sub_id, p.channel_id, b.message_id FROM polls p "
                    "LEFT JOIN fluxer_poll_message b ON b.poll_id = p.id UNION ALL "
-                   "SELECT 'play_now', id, scope_sub_id, channel_id, message_id FROM play_now")
+                   "SELECT 'play_now', p.id, p.scope_sub_id, p.channel_id, b.message_id FROM play_now p "
+                   "LEFT JOIN fluxer_play_now_message b ON b.play_now_id = p.id")
 MIRROR_ROWS_SQL = (
     "SELECT CASE WHEN session_id IS NOT NULL THEN 'session' WHEN poll_id IS NOT NULL THEN 'poll' ELSE 'play_now' END, "
-    "COALESCE(session_id, poll_id, play_now_id), sub_id, channel_id, message_id FROM mirror_message ORDER BY id")
+    "COALESCE(session_id, poll_id, play_now_id), sub_id, channel_id, message_id FROM fluxer_mirror_message ORDER BY id")
 
 
 def keycap(n: int) -> str:

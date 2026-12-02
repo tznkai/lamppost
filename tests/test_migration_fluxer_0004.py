@@ -20,19 +20,10 @@ ORIGIN_SQL = "SELECT session_id, user_id, choice, via_message_id FROM fluxer_rsv
 
 
 def _at_core_14_without_fluxer_4(path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A v10 fixture migrated to core 14 with the fluxer set at 3, plus the rows the fixture does not hold: a poll
-    mirror and a play-now mirror in the both copy, and an RSVP whose origin is the both copy's mirror."""
+    """A v10 fixture migrated to core 14 with the fluxer set at 3. The fixture holds every remaining message id: the
+    play-now post, the session, poll and play-now mirrors, the RSVP origin, the wake DM and the degraded channel."""
     seed_v10(path, monkeypatch)
     open_at(path, monkeypatch, core=14, extra={"fluxer": 3}).close()
-    with contextlib.closing(sqlite3.connect(path)) as c:
-        c.execute("PRAGMA foreign_keys = ON")
-        c.execute("INSERT INTO mirror_message (sub_id, channel_id, message_id, poll_id) "
-                  "VALUES (2, '3003', '5010', 1)")
-        c.execute("INSERT INTO mirror_message (sub_id, channel_id, message_id, play_now_id) "
-                  "VALUES (2, '3003', '5011', 1)")
-        c.execute("UPDATE rsvp_reaction SET via_sub_id = 2, via_message_id = '5007' WHERE session_id = 1 "
-                  "AND user_id = '1002'")
-        c.commit()
 
 
 def _rows(path: Path, sql: str) -> list[tuple]:
