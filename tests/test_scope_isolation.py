@@ -190,7 +190,7 @@ async def scenario(tmp_path: Path, aiohttp_server: Any) -> AsyncIterator[Scenari
             card_ctx = CardContext(db=database, rest=rest, config=config, sources=Sources(managers={}, probes={}),
                                    locks=locks, roles=RoleCache(rest), games_guild=games_guild, seeder=seeder,
                                    identity=identity, session_commands=session_commands, poll_closer=poll_closer,
-                                   play_now_ender=interactions)
+                                   play_now_ender=interactions, chat=poller.chat)
             router = DmRouter(config=config, rest=rest, card_ctx=card_ctx, limiter=limiter, session_flow=session_flow,
                               poll_flow=poll_flow, poll_commands=poll_commands.handle,
                               session_commands=session_commands.handle)

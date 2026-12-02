@@ -968,7 +968,8 @@ async def test_an_archive_during_a_probe_stops_the_post(world: World, poller: Po
     tick = asyncio.create_task(poller.tick())
     await wait_until(lambda: len(world.probe.calls) == 1)
 
-    ctx = CardContext(db=db, rest=world.rest, config=world.config, sources=world.sources, locks=world.locks)
+    ctx = CardContext(db=db, rest=world.rest, config=world.config, sources=world.sources, locks=world.locks,
+                      chat=poller.chat)
     await admin.handle(_admin_message("!card archive alpha"), world.config, world.rest, ctx)
     world.probe.gate.set()
     await tick
@@ -987,7 +988,8 @@ async def test_an_archive_during_a_post_waits_for_the_post_and_deletes_the_messa
     await asyncio.sleep(0.1)     # the POST is delayed 0.3 s, so it is still in flight here
     assert not tick.done()
 
-    ctx = CardContext(db=db, rest=world.rest, config=world.config, sources=world.sources, locks=world.locks)
+    ctx = CardContext(db=db, rest=world.rest, config=world.config, sources=world.sources, locks=world.locks,
+                      chat=poller.chat)
     await admin.handle(_admin_message("!card archive alpha"), world.config, world.rest, ctx)
     await tick
 

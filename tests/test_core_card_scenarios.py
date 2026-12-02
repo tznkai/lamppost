@@ -10,16 +10,22 @@ from __future__ import annotations
 
 import subprocess
 import sys
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from lamppost.domain import cards, subscriptions
+from lamppost.domain import polls as domain_polls
+from lamppost.domain import sessions as domain_sessions
 from lamppost.domain.locks import CardLocks
 from lamppost.domain.policy import Admins
 from lamppost.domain.resolver import StatusKind
 from lamppost.jobs.server_tick import ServerTick, TickSettings
-from lamppost.ports import ActorRef, PowerState, ShowOutcome, SurfaceRef
+from lamppost.ports import ActorRef, Done, PowerState, ShowOutcome, SurfaceRef
 from lamppost.store.db import Database
+from lamppost.usecases import polls as uc_polls
+from lamppost.usecases import scopes
+from lamppost.usecases import sessions as uc_sessions
 from lamppost.views import Board, NextSession, ServerCard
 from tests.dummy_source import DummyProbe
 from tests.fake_chat import FakeChatAdapter
@@ -207,3 +213,151 @@ async def test_the_board_lists_two_cards_in_sort_order_and_shows_a_status_change
     assert second.entries[1].status is not None and second.entries[1].status.kind is StatusKind.READY
     alpha_server = chat.updates_for(server(alpha))[-1]
     assert isinstance(alpha_server, ServerCard) and alpha_server.status == alpha_status
+
+
+# The archive: the plan's scenario through `lamppost.usecases.scopes` and FakeChatAdapter ---------------------------
+
+ARCHIVE_NOW = 1000.0
+ARCHIVE_HOME_GUILD = "3000"
+ARCHIVE_HOME_CHANNEL = "4900"
+ARCHIVE_SLOT = 5000
+
+
+@dataclass
+class ArchiveStore:
+    """The adapter's binding writes as the plan calls them. It records what was forgotten, and names the home channel."""
+    cards_forgotten: list[int] = field(default_factory=list)
+    copies_forgotten: list[tuple[int, ...]] = field(default_factory=list)
+
+    def card_channel(self, conn: Any, card_id: int) -> str | None:
+        return ARCHIVE_HOME_CHANNEL
+
+    def forget_card(self, conn: Any, card_id: int) -> None:
+        self.cards_forgotten.append(card_id)
+
+    def forget_copies(self, conn: Any, sub_ids: Any) -> None:
+        self.copies_forgotten.append(tuple(sub_ids))
+
+
+@dataclass
+class Archive:
+    db: Database
+    chat: FakeChatAdapter
+    store: ArchiveStore
+    locks: CardLocks
+    deps: scopes.ScopeDeps
+    card_id: int
+    sub_id: int
+    session_id: int
+    poll_id: int
+
+
+async def _archive_world(tmp_path: Path, *, mode: str = "local") -> Archive:
+    """A live card with one copy in `mode`, one upcoming session in that copy's scope, and one open home poll."""
+    db = Database.open(tmp_path / "archive.db", ())
+    chat = FakeChatAdapter()
+    clock = Clock(ARCHIVE_NOW)
+    locks = CardLocks()
+    store = ArchiveStore()
+    card_id = await create(db, "archive", ref="srv-archive")
+    await publish_live(db, card_id)
+    sub_id = await add_copy(db, card_id)
+    assert await db.run(lambda c: subscriptions.set_mode_if(c, sub_id, "redirect", mode))
+    sessions_deps = uc_sessions.Deps(
+        db=db, locks=locks, chat=chat, admins=ADMINS, clock=clock,
+        settings=uc_sessions.SessionSettings(length_seconds=3600),
+        channel_for=lambda card, scope: COPY_CHANNEL if scope.sub_id is not None else ARCHIVE_HOME_CHANNEL,
+        origins=uc_sessions.NoOrigins())
+    polls_deps = uc_polls.Deps(db=db, locks=locks, chat=chat, clock=clock)
+    deps = scopes.ScopeDeps(db=db, chat=chat, store=store, clock=clock, sessions=sessions_deps,
+                            polls=polls_deps, play_now=None)
+    proposed = await uc_sessions.propose_session(sessions_deps, actor=ADMIN_A, card_id=card_id, scope_sub_id=sub_id,
+                                                 slot=ARCHIVE_SLOT, channel_id=COPY_CHANNEL, guild_id=COPY_GUILD)
+    assert isinstance(proposed, Done) and proposed.object_id is not None
+    poll_id = await db.run(lambda c: domain_polls.create(
+        c, card_id=card_id, guild_id=ARCHIVE_HOME_GUILD, channel_id=ARCHIVE_HOME_CHANNEL, starter_id=ADMIN_A.id,
+        kind="approval", parent_poll_id=None, now=int(ARCHIVE_NOW), closes_at=int(ARCHIVE_NOW) + 86400, ballot_size=6,
+        options=[(ARCHIVE_SLOT, "offered"), (ARCHIVE_SLOT + 3600, "offered")], recipients=[]))
+    assert poll_id is not None
+    return Archive(db=db, chat=chat, store=store, locks=locks, deps=deps, card_id=card_id, sub_id=sub_id,
+                   session_id=proposed.object_id, poll_id=poll_id)
+
+
+async def _archive(world: Archive) -> scopes.ArchiveResult:
+    async with world.locks.get(world.card_id):
+        return await scopes.archive_server_locked(world.deps, card_id=world.card_id, actor=ADMIN_A, counts={})
+
+
+def _retires(chat: FakeChatAdapter) -> list[SurfaceRef]:
+    return [call.surface for call in chat.calls if call.method == "retire" and call.surface is not None]
+
+
+async def _card_state(world: Archive) -> str | None:
+    card = await world.db.run(lambda c: cards.get_by_id(c, world.card_id))
+    return None if card is None else card.state
+
+
+async def test_the_archive_cancels_the_session_closes_the_poll_then_retires_the_copy_then_the_card(
+        tmp_path: Path) -> None:
+    world = await _archive_world(tmp_path)
+
+    result = await _archive(world)
+
+    assert result.reason is None and result.left == ()
+    session = await world.db.run(lambda c: domain_sessions.get(c, world.session_id))
+    assert session is not None and session.state == "cancelled"
+    poll = await world.db.run(lambda c: domain_polls.get(c, world.poll_id))
+    assert poll is not None and poll.state == "closed" and poll.outcome == "none"
+    assert _retires(world.chat) == [SurfaceRef("mirror", object_id=world.sub_id),
+                                    copy_surface(world.card_id, world.sub_id), server(world.card_id)]
+    assert await _card_state(world) == "archived"
+    assert world.store.cards_forgotten == [world.card_id]
+
+
+async def test_a_copy_that_fails_to_delete_stops_the_archive_and_the_card_stays_live(tmp_path: Path) -> None:
+    world = await _archive_world(tmp_path)
+    world.chat.outcomes[copy_surface(world.card_id, world.sub_id)] = ShowOutcome.FAILED
+
+    result = await _archive(world)
+
+    assert result.reason == "retry" and result.copies_forgotten == ()
+    assert _retires(world.chat) == [SurfaceRef("mirror", object_id=world.sub_id),
+                                    copy_surface(world.card_id, world.sub_id)]
+    assert await _card_state(world) == "live"
+    assert world.store.cards_forgotten == [] and world.store.copies_forgotten == []
+
+
+async def test_a_card_that_fails_to_delete_forgets_the_copies_already_deleted_so_they_are_posted_again(
+        tmp_path: Path) -> None:
+    world = await _archive_world(tmp_path)
+    world.chat.outcomes[server(world.card_id)] = ShowOutcome.FAILED
+
+    result = await _archive(world)
+
+    assert result.reason == "retry" and result.copies_forgotten == (world.sub_id,)
+    assert world.store.copies_forgotten == [(world.sub_id,)]
+    assert await _card_state(world) == "live"
+
+
+async def test_a_copy_refused_with_forbidden_is_left_in_place_named_and_the_archive_goes_on(tmp_path: Path) -> None:
+    world = await _archive_world(tmp_path)
+    world.chat.outcomes[copy_surface(world.card_id, world.sub_id)] = ShowOutcome.FORBIDDEN
+
+    result = await _archive(world)
+
+    assert result.reason is None and result.left == (COPY_CHANNEL,)
+    assert _retires(world.chat)[-1] == server(world.card_id)
+    assert await _card_state(world) == "archived"
+
+
+async def test_a_both_copy_has_its_mirrors_retired_with_one_call_and_a_failed_mirror_is_named_not_stopping(
+        tmp_path: Path) -> None:
+    world = await _archive_world(tmp_path, mode="both")
+    mirror = SurfaceRef("mirror", object_id=world.sub_id)
+    world.chat.outcomes[mirror] = ShowOutcome.FAILED
+
+    result = await _archive(world)
+
+    assert [surface for surface in _retires(world.chat) if surface == mirror] == [mirror]
+    assert result.reason is None and result.left == (COPY_CHANNEL,)
+    assert await _card_state(world) == "archived"

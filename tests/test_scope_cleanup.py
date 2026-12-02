@@ -24,6 +24,7 @@ from tests.dbutil import open_test_db
 from lamppost_fluxer.admin import admins_of
 from lamppost.domain import play_now, polls
 from lamppost_fluxer import mirrors, scope_cleanup
+from lamppost_fluxer.chat import FluxerChat
 from lamppost.domain import sessions
 from tests.session_util import shown_session
 from lamppost.domain import cards, subscriptions
@@ -133,9 +134,11 @@ async def world(tmp_path: Path, aiohttp_server: Any) -> AsyncIterator[World]:
                                         games_guild=GamesGuild(rest, config),
                                         seeder=Seeder(rest=rest, pacer=pacer, db=database), pacer=pacer,
                                         identity=BotIdentity(user_id=BOT), roles=RoleCache(rest), clock=clock)
+            chat = FluxerChat(db=database, rest=rest, config=config, games_guild=GamesGuild(rest, config),
+                              seeder=None, clock=clock, kick=lambda: None)
             ctx = CardContext(db=database, rest=rest, config=config, sources=build_sources(client, config.source_settings()),
                               locks=locks, session_commands=commands, poll_closer=closer,
-                              play_now_ender=interactions)
+                              play_now_ender=interactions, chat=chat)
             try:
                 ids = await database.run(seed)
                 yield World(db=database, state=state, ctx=ctx, locks=locks, interactions=interactions,

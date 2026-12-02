@@ -266,6 +266,11 @@ class SessionCommands:
         self._kick()
         log_event(log, "session_message_gone", session_id=session_id)
 
+    @property
+    def core_deps(self) -> uc.Deps:
+        """The core's session use-case bundle, for a core plan that cancels sessions (scope_cleanup.scope_deps)."""
+        return self._deps
+
     async def cancel_card_sessions_locked(self, card_id: int, actor: str, *,
                                           scope: int | None | AllScopes = ALL_SCOPES) -> int:
         """Cancels the card's upcoming sessions and stops their series, then edits each message and DMs its attendees

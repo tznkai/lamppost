@@ -22,16 +22,18 @@ from fluxer_client.rest import FluxerREST
 from tests import fluxer_seed
 from tests.dbutil import open_test_db
 from lamppost.domain import polls
+from lamppost.usecases import polls as poll_uc
 from lamppost_fluxer import admin, render, text
 from lamppost.domain import sessions
 from tests.session_util import shown_session
 from lamppost.domain import cards
 from lamppost_fluxer.card_commands import LIST_CHUNK, CardContext, chunks, help_fields_reply
+from lamppost_fluxer.chat import FluxerChat
 from lamppost.domain.cards import ChannelLink
 from lamppost_fluxer.config import Config
 from lamppost.store.db import Database
 from lamppost.domain.dm_backoff import DmBackoff
-from lamppost_fluxer.games import BotIdentity
+from lamppost_fluxer.games import BotIdentity, GamesGuild
 from lamppost.logs import FIELDS_ATTR, setup_logging
 from lamppost_fluxer.poll_close import PollCloser
 from lamppost_fluxer.poll_post import PollPost
@@ -106,8 +108,10 @@ async def build(db: Database, state: FakeFluxerState, base: str, session: aiohtt
                               "ADMIN_USER_IDS": "1001", **env})
     rest = FluxerREST(session, f"{base}/api", TOKEN)
     kicks: list[int] = []
+    chat = FluxerChat(db=db, rest=rest, config=config, games_guild=GamesGuild(rest, config), seeder=None,
+                      clock=lambda: 0.0, kick=lambda: kicks.append(1))
     ctx = CardContext(db=db, rest=rest, config=config, sources=build_sources(session, config.source_settings()),
-                      kick=lambda: kicks.append(1))
+                      kick=lambda: kicks.append(1), chat=chat)
     return World(db=db, state=state, config=config, rest=rest, ctx=ctx, kicks=kicks)
 
 
@@ -1339,13 +1343,13 @@ async def test_archive_completes_when_the_poll_message_edit_fails(world, poll_po
 
 async def test_archive_completes_and_logs_when_closing_the_poll_raises(world, poll_post, caplog, monkeypatch) -> None:
     poll_id = await _card_with_open_poll(world, poll_post)
-    closer = world.ctx.poll_closer
-    assert closer is not None
+    assert world.ctx.poll_closer is not None
 
     async def broken_close(*_args: Any, **_kwargs: Any) -> None:
         raise RuntimeError("the close failed")
 
-    monkeypatch.setattr(closer, "close_locked", broken_close)
+    # The archive closes polls in the core plan, so the failure is injected at the core's close use case.
+    monkeypatch.setattr(poll_uc, "close_poll_locked", broken_close)
     caplog.set_level(logging.WARNING)
     await asyncio.wait_for(world.run("!card archive mc"), 5)
 

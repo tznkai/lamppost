@@ -620,6 +620,11 @@ class Interactions:
         run after it. A failure on one message is logged, and the other due messages still end."""
         await uc_play_now.expire_play_now(self._end_deps)
 
+    @property
+    def end_deps(self) -> uc_play_now.PlayNowEndDeps:
+        """The core's play-now expiry bundle, for a core plan that ends a scope's or a card's posts."""
+        return self._end_deps
+
     async def count_play_now(self, rows: Iterable[play_now.PlayNow]) -> dict[int, int]:
         """The reactor counts that ended messages will show, keyed by play-now id. Call before taking the card lock. A
         row whose count cannot be read has no entry, and its ended message leaves the count line out."""

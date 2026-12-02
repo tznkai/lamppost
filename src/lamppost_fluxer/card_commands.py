@@ -17,7 +17,7 @@ import aiohttp
 from fluxer_client.events import MessageCreate
 from fluxer_client.rest import FluxerHTTPError, FluxerREST
 from fluxer_client.roles import RoleCache
-from lamppost.domain import interaction_settings, play_now, polls
+from lamppost.domain import interaction_settings, play_now
 from lamppost_fluxer import bindings, card_fields, follow_roles, render, scope_cleanup, text
 from lamppost.domain import sessions
 from lamppost.domain import cards, subscriptions
@@ -27,12 +27,15 @@ from lamppost.domain.locks import CardLocks
 from lamppost.store.db import Database
 from lamppost_fluxer.games import BotIdentity, GamesGuild
 from lamppost.logs import log_event
+from lamppost.ports import ActorRef
+from lamppost.usecases import scopes
 from lamppost_fluxer.presses import FOLLOW_EMOJI, PLAY_NOW_EMOJI, POLL_EMOJI, SESSION_EMOJI, WAKE_EMOJI
 from lamppost_fluxer.seeding import Seeder, follow_for, has_play_now_target, has_session_channel, wanted_emoji
 from lamppost_sources.registry import PROBES, Sources, known_manager_kinds, manager_ref_hints
 
 if TYPE_CHECKING:
     # session_commands imports chunks from this module, so it is named for type checking only.
+    from lamppost_fluxer.chat import FluxerChat
     from lamppost_fluxer.interactions import Interactions
     from lamppost_fluxer.mirror_backfill import MirrorBackfill
     from lamppost_fluxer.poll_close import PollCloser
@@ -91,6 +94,7 @@ class CardContext:
     wake: WakeRequests | None = None
     session_commands: SessionCommands | None = None
     poll_closer: PollCloser | None = None     # `!card archive` closes the card's open poll through it
+    chat: FluxerChat | None = None           # the surfaces a scope or an archive retires (scope_cleanup.scope_deps)
     play_now_ender: Interactions | None = None   # ends a subscription's play-now posts (scope_cleanup)
     mirror_backfill: MirrorBackfill | None = None   # mirrors the home objects into a copy that enters both
 
@@ -591,83 +595,22 @@ async def _archive(event: MessageCreate, ctx: CardContext, rest: str) -> _Result
     # The reactor counts of every live play-now post are read before the lock, so no reactor read holds it.
     live_now = await ctx.db.run(lambda c: play_now.live_for_card(c, card_id))
     counts = await ctx.play_now_ender.count_play_now(live_now) if live_now and ctx.play_now_ender is not None else {}
-    reactions: list[tuple[str, str]] = []
     async with ctx.locks.get(card_id):
-        left = await _archive_locked(event, ctx, card_id, counts, reactions)
+        result = await scopes.archive_server_locked(scope_cleanup.scope_deps(ctx), card_id=card_id,
+                                                    actor=ActorRef("fluxer", event.author_id), counts=counts)
     # The reactions of the ended play-now posts and their mirrors come off after the lock, whatever the outcome.
-    if reactions and ctx.play_now_ender is not None:
-        await ctx.play_now_ender.clear_reactions(reactions)
-    if left is not None:
+    if result.reactions and ctx.play_now_ender is not None:
+        await ctx.play_now_ender.clear_reactions(result.reactions)
+    if result.reason is None:
         ctx.kick()
-        await _archive_reply(ctx, event, left)
+        await _archive_reply(ctx, event, list(result.left))
+    elif result.reason == "retry":
+        if result.copies_forgotten:
+            ctx.kick()
+        await _say(ctx, event, text.ARCHIVE_RETRY)
+    else:
+        await _say(ctx, event, text.NO_SUCH_CARD if result.reason == "no_such_card" else text.ALREADY_ARCHIVED)
     return _Result(card_id)
-
-
-async def _archive_locked(event: MessageCreate, ctx: CardContext, card_id: int, counts: Mapping[int, int],
-                          reactions: list[tuple[str, str]]) -> list[str] | None:
-    """The archive's steps under the card's lock. Returns the channels left, in reply order. Returns None when the
-    archive did not finish (already archived, gone, or stopped by a failed delete), its reply sent here. `reactions`
-    collects the (channel, message) pairs of the play-now posts this call expired and of their mirrors, whose
-    reactions are cleared after the lock is released."""
-    current = await ctx.db.run(lambda c: cards.get_by_id(c, card_id))
-    if current is None:  # deleted while this command waited for the lock
-        await _say(ctx, event, text.NO_SUCH_CARD)
-        return None
-    if current.state == "archived":
-        await _say(ctx, event, text.ALREADY_ARCHIVED)
-        return None
-    actor = event.author_id
-    subs = await ctx.db.run(lambda c: subscriptions.list_for_card(c, card_id))
-    # The sessions go first, while the lock is held: the cancel edits their messages and DMs their attendees.
-    # If a later step stops the archive (`_stop_archive`), the sessions stay cancelled while the card stays live.
-    # That is accepted, because an admin who meant to archive does not want those sessions either.
-    if ctx.session_commands is not None:
-        await ctx.session_commands.cancel_card_sessions_locked(card_id, actor)
-    # The open polls close with no winner, under the same lock, before the messages are deleted. Every scope is
-    # included: a redirect copy's scope can still own a poll, and a failed close must not leave it open.
-    await _close_open_polls_locked(ctx, card_id)
-    # Every live play-now post of every scope expires. Its mirrors get the end edit here. The reactions to clear are
-    # read now, while the mirror rows still exist.
-    live = await ctx.db.run(lambda c: play_now.live_for_card(c, card_id))
-    if live and ctx.play_now_ender is not None:
-        ended = await ctx.play_now_ender.end_play_now_locked(live, counts)
-        reactions.extend(await ctx.play_now_ender.reaction_targets(ended))
-    # The mirrors go next. Any failed mirror delete (not a 404) is named in the reply, and the archive goes on.
-    left: list[str] = []
-    for sub in subs:
-        left.extend(await scope_cleanup.delete_mirrors_locked(ctx, sub.id))
-    # Then the copies, and the card's own message last. A copy the bot is refused (403) stays where it is and is named
-    # in the reply. Any other failure stops the archive while the card's message is still there.
-    deleted_copies: list[tuple[str, str]] = []
-    for sub in subs:
-        copy = await ctx.db.run(lambda c, sub_id=sub.id: bindings.copy_message(c, sub_id))
-        if copy is None:
-            continue
-        outcome = await _delete_posted(ctx.rest, sub.channel_id, copy.message_id)
-        if outcome is _Delete.RETRY:
-            await _stop_archive(ctx, event, deleted_copies)
-            return None
-        if outcome is _Delete.LEFT:
-            left.append(sub.channel_id)
-        else:
-            deleted_copies.append((sub.channel_id, copy.message_id))
-    posted = await ctx.db.run(lambda c: bindings.card_message(c, card_id))
-    if posted is not None:
-        outcome = await _delete_posted(ctx.rest, posted.channel_id, posted.message_id)
-        if outcome is _Delete.RETRY:
-            await _stop_archive(ctx, event, deleted_copies)
-            return None
-        if outcome is _Delete.LEFT:
-            left.append(posted.channel_id)
-    now = int(ctx.clock())
-
-    def archive_tx(conn: Any) -> None:
-        bindings.forget_card_message(conn, card_id)
-        bindings.clear_copy_messages(conn, card_id)
-        cards.set_state(conn, card_id, "archived", now)
-
-    await ctx.db.run(archive_tx)
-    return list(dict.fromkeys(left))
 
 
 async def _archive_reply(ctx: CardContext, event: MessageCreate, left: list[str]) -> None:
@@ -681,21 +624,7 @@ async def _archive_reply(ctx: CardContext, event: MessageCreate, left: list[str]
         await _say(ctx, event, chunk)
 
 
-async def _close_open_polls_locked(ctx: CardContext, card_id: int) -> None:
-    """Closes every open poll of the card, in every scope, with no winner. The caller holds the card lock. A failed
-    close is logged per poll and the archive goes on: the card's messages are still deleted, and a poll stays open only
-    if its own close failed."""
-    if ctx.poll_closer is None:
-        return
-    open_polls = await ctx.db.run(lambda c: polls.open_for_card_any(c, card_id))
-    for poll in open_polls:
-        try:
-            await ctx.poll_closer.close_locked(poll.id, outcome_override="none")
-        except Exception as exc:  # noqa: BLE001 - a poll that cannot close must not stop the archive
-            log_event(log, "poll_archive_failed", level=logging.WARNING, card_id=card_id, reason=type(exc).__name__)
-
-
-class _Delete(enum.Enum):
+class Delete(enum.Enum):
     """What came of one delete. GONE: deleted, or already a 404. LEFT: refused with a 403, so the message stays where it
     is. RETRY: any other status, or a transport error."""
     GONE = "gone"
@@ -703,33 +632,20 @@ class _Delete(enum.Enum):
     RETRY = "retry"
 
 
-async def _stop_archive(ctx: CardContext, event: MessageCreate, deleted_copies: list[tuple[str, str]]) -> None:
-    """Replies that the archive stopped. The card stays live and its own message stays in place, so the copies this
-    archive already deleted are forgotten and the poller posts them again."""
-    if deleted_copies:
-        def forget(conn: Any) -> None:
-            for channel_id, message_id in deleted_copies:
-                bindings.clear_copy_message_if(conn, channel_id, message_id)
-
-        await ctx.db.run(forget)
-        ctx.kick()
-    await _say(ctx, event, text.ARCHIVE_RETRY)
-
-
-async def _delete_posted(rest: FluxerREST, channel_id: str, message_id: str) -> _Delete:
+async def delete_posted(rest: FluxerREST, channel_id: str, message_id: str) -> Delete:
     """Deletes one posted message and says what came of it. A failure is logged with the channel id and the exception
     type only."""
     try:
         await rest.delete_message(channel_id, message_id)
     except FluxerHTTPError as exc:
         if exc.status == 404:
-            return _Delete.GONE
+            return Delete.GONE
         log_event(log, "delete_failed", level=logging.WARNING, channel_id=channel_id, reason=type(exc).__name__)
-        return _Delete.LEFT if exc.status == 403 else _Delete.RETRY
+        return Delete.LEFT if exc.status == 403 else Delete.RETRY
     except (aiohttp.ClientError, TimeoutError) as exc:
         log_event(log, "delete_failed", level=logging.WARNING, channel_id=channel_id, reason=type(exc).__name__)
-        return _Delete.RETRY
-    return _Delete.GONE
+        return Delete.RETRY
+    return Delete.GONE
 
 
 # subscribe, unsubscribe ------------------------------------------------------------------------------
@@ -1016,7 +932,7 @@ async def _unsubscribe(event: MessageCreate, ctx: CardContext, rest: str) -> _Re
                 ended = await scope_cleanup.end_scope_locked(ctx, card.id, sub.id, event.author_id, counts=counts)
             copy = await ctx.db.run(lambda c: bindings.copy_message(c, sub.id))
             copy_gone = (copy is None
-                         or await _delete_posted(ctx.rest, channel_id, copy.message_id) is _Delete.GONE)
+                         or await delete_posted(ctx.rest, channel_id, copy.message_id) is Delete.GONE)
             if await ctx.db.run(lambda c: scope_cleanup.has_scope_rows(c, sub.id)):
                 await scope_cleanup.delete_scope_rows_locked(ctx, sub.id)
             await ctx.db.run(lambda c: subscriptions.remove_by_id(c, sub.id))

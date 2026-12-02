@@ -245,7 +245,7 @@ Any change that moves referenced code must update `REVIEW.md` in the same change
   of the card in one `cancel_card_sessions_locked` call, every scope included, and clears every weekly series of the
   card, ended occurrences included (their successors would still post). Their messages are edited and their
   attendees DMed); it closes every open poll of the card with no winner (`polls.open_for_card_any`, one
-  `close_locked(..., outcome_override="none")` per poll in `_close_open_polls_locked`; a failed close is logged as
+  `close_poll_locked(..., outcome_override="none")` per poll in `usecases/scopes.py` (`_close_open_polls_locked`); a failed close is logged as
   `poll_archive_failed` and the archive goes on); and it expires every live play-now post of every scope
   (`play_now.live_for_card`). Before the mirror rows are deleted, `reaction_targets` lists each expired post's message
   and its mirrors, and their reactions are cleared after the lock (`clear_reactions`), so a mirror whose delete fails
@@ -304,7 +304,7 @@ Any change that moves referenced code must update `REVIEW.md` in the same change
   are capped per scope: 10 upcoming per card and 3 per proposer, counted with the scope's own rows only
   (`sessions.check_caps`), so a full home scope never blocks a subscription's scope. A scope has one open poll at a time
   (`polls_open_once`).
-- Leaving a scope (a mode change away from `local` or `both`, or unsubscribe) goes through `scope_cleanup`: it ends
+- Leaving a scope (a mode change away from `local` or `both`, or unsubscribe) goes through `usecases/scopes.py` (the core plan, `end_scope_locked`) with `scope_cleanup` as its Fluxer executor: it ends
   the scope's upcoming sessions and open poll, clears every weekly series in the scope (ended occurrences included,
   through `cancel_card_sessions_locked`), expires its play-now posts, and deletes its mirrors. A series whose copy is
   gone, or no longer local or both, is cleared by `jobs/session_jobs.py` `_plan_tx` and posts nothing. A paused copy's series is

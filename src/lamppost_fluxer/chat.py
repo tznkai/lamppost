@@ -23,8 +23,8 @@ from lamppost.logs import log_event
 from lamppost.ports import ActorRef, Delivery, Notice, PlaceRef, RoleRef, ShowOutcome, SurfaceRef
 from lamppost.store.db import Database
 from lamppost.views import Board, ServerCard, SessionView
-from lamppost_fluxer import bindings, render, text
-from lamppost_fluxer.card_commands import TEXT_CHANNEL_TYPE, VOICE_CHANNEL_TYPE, channel_name
+from lamppost_fluxer import bindings, mirrors, render, text
+from lamppost_fluxer.card_commands import TEXT_CHANNEL_TYPE, VOICE_CHANNEL_TYPE, Delete, channel_name, delete_posted
 from lamppost_fluxer.config import Config
 from lamppost_fluxer.games import GamesGuild
 from lamppost_fluxer.seeding import Seeder, follow_for, has_play_now_target, has_session_channel, wanted_emoji
@@ -148,9 +148,58 @@ class FluxerChat:
         raise NotImplementedError("show is not used by the server tick yet")
 
     async def retire(self, surface: SurfaceRef) -> ShowOutcome:
+        """Deletes one surface's messages and says what came of it. A session goes to `SessionChat`. A "mirror" deletes
+        every mirror message of a copy and then its rows, whatever the deletes returned: OK when all are gone, FAILED when
+        any is left. A "copy" or "server" deletes the message its binding holds: GONE when deleted, already a 404, or never
+        stored, FORBIDDEN on a 403 (the message stays), FAILED on any other failure. The binding rows stay; the core's
+        store forgets them in its own transaction."""
         if surface.kind == "session":
             return await self._session_surface(lambda s: s.retire(surface))
-        raise NotImplementedError("retire is not used by the server tick yet")
+        if surface.kind == "mirror":
+            return await self._retire_mirrors(surface.object_id)
+        if surface.kind == "copy" and surface.scope_sub_id is not None:
+            return await self._retire_copy(surface.scope_sub_id)
+        if surface.kind == "server":
+            return await self._retire_card(surface.object_id)
+        raise NotImplementedError(f"retire does not handle the {surface.kind!r} surface")
+
+    async def _retire_mirrors(self, sub_id: int) -> ShowOutcome:
+        rows = await self._db.run(lambda c: mirrors.for_sub(c, sub_id))
+        all_gone = True
+        for mirror in rows:
+            if not await self._delete_mirror(sub_id, mirror.channel_id, mirror.message_id):
+                all_gone = False
+        await self._db.run(lambda c: mirrors.delete_for_sub(c, sub_id))
+        return ShowOutcome.OK if all_gone else ShowOutcome.FAILED
+
+    async def _delete_mirror(self, sub_id: int, channel_id: str, message_id: str) -> bool:
+        """True when the mirror message is deleted or already gone. False when it is left behind."""
+        try:
+            await self._rest.delete_message(channel_id, message_id)
+        except FluxerHTTPError as exc:
+            if exc.status == 404:
+                return True
+            log_event(log, "mirror_delete_failed", level=logging.WARNING, channel_id=channel_id, sub_id=sub_id,
+                      reason=type(exc).__name__)
+            return False
+        except Exception as exc:  # noqa: BLE001 - a failed delete is logged and the message counts as left
+            log_event(log, "mirror_delete_failed", level=logging.WARNING, channel_id=channel_id, sub_id=sub_id,
+                      reason=type(exc).__name__)
+            return False
+        return True
+
+    async def _retire_copy(self, sub_id: int) -> ShowOutcome:
+        sub = await self._db.run(lambda c: subscriptions.get_by_id(c, sub_id))
+        copy = await self._db.run(lambda c: bindings.copy_message(c, sub_id))
+        if sub is None or copy is None:
+            return ShowOutcome.GONE
+        return _posted_outcome(await delete_posted(self._rest, sub.channel_id, copy.message_id))
+
+    async def _retire_card(self, card_id: int) -> ShowOutcome:
+        posted = await self._db.run(lambda c: bindings.card_message(c, card_id))
+        if posted is None:
+            return ShowOutcome.GONE
+        return _posted_outcome(await delete_posted(self._rest, posted.channel_id, posted.message_id))
 
     async def _session_surface(self, call: Callable[[SessionChat], Awaitable[ShowOutcome]]) -> ShowOutcome:
         """A session surface goes to `SessionChat`. Without one wired, nothing is shown."""
@@ -615,6 +664,13 @@ class FluxerChat:
             await self._db.run(lambda c: bindings.set_copy_hash_if(c, sub_id, message_id, rendered))
         else:
             await self._db.run(lambda c: bindings.set_card_hash_if(c, card_id, channel_id, message_id, rendered))
+
+
+def _posted_outcome(delete: Delete) -> ShowOutcome:
+    """The chat port's outcome for one posted message's delete."""
+    if delete is Delete.GONE:
+        return ShowOutcome.GONE
+    return ShowOutcome.FORBIDDEN if delete is Delete.LEFT else ShowOutcome.FAILED
 
 
 def clear_posted(conn: Any, channel_id: str, message_id: str) -> bool:

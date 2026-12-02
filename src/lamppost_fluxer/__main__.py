@@ -103,6 +103,7 @@ async def run(config: Config, db: Database) -> None:
             poller = Poller(db=db, rest=rest, sources=sources, config=config, locks=card_ctx.locks,
                             games_guild=games_guild, seeder=seeder)
             card_ctx.kick = poller.kick
+            card_ctx.chat = poller.chat   # a scope or an archive deletes its messages through the chat port
             # The wake requests read the poller's statuses, so they are built after the poller and handed to it here.
             wake = WakeRequests(db=db, rest=rest, config=config, sources=sources, locks=card_ctx.locks,
                                 status_of=poller.status_of, kick=poller.kick, backoff=backoff)
