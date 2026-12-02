@@ -1467,6 +1467,18 @@ async def test_a_forbidden_post_pauses_the_copy_and_alerts_each_admin_once(world
     assert len(posts(world.fluxer)) == 1          # the card's own message is still posted
 
 
+async def test_a_paused_copy_is_logged_by_its_card_and_place_ids(world: World, poller: Poller, db: Database,
+                                                                 caplog: pytest.LogCaptureFixture):
+    card_id = await seed(db, "alpha")
+    await subscribe(db, card_id, SUB)
+    world.fluxer.overrides[f"POST {SUB_MESSAGES}"] = Override(403, b'{"code": "X", "message": "no"}')
+
+    await poller.tick()
+
+    [paused] = [r for r in caplog.records if r.getMessage() == "subscription_paused"]
+    assert paused.panel_fields == {"card_id": card_id, "place_id": SUB}
+
+
 async def test_a_copy_whose_channel_is_gone_is_paused_and_its_admins_told_once(world: World, poller: Poller,
                                                                               db: Database):
     card_id = await seed(db, "alpha")

@@ -9,15 +9,16 @@ import logging
 import math
 import re
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import UTC, datetime
 from typing import TextIO
 
-ID_KEYS = frozenset({"guild_id", "channel_id", "message_id", "user_id", "role_id"})
 OTHER_KEYS = frozenset({
     "event_type", "command", "status", "code", "count", "duration_ms", "card_id", "field", "kind", "reason",
     "action", "surface", "outcome", "session_id", "poll_id", "sub_id", "mode", "scope_sub_id", "via_sub_id", "mirror_id",
 })
+# The core's id keys: opaque decimal ids. An adapter adds its own through register_id_keys.
+_ID_KEYS: set[str] = {"actor_id", "place_id", "role_ref_id"}
 # Third-party loggers that log more than warnings. a2s logs raw packets at DEBUG (python-a2s 1.4.2).
 PINNED_LOGGERS = ("a2s", "mcstatus")
 _SAFE_TOKEN = re.compile(r"[A-Za-z0-9_.:-]{1,64}")   # str values of OTHER_KEYS must look like identifiers
@@ -30,10 +31,21 @@ def _is_decimal_id(value: object) -> bool:
     return isinstance(value, str) and _DECIMAL_ID.fullmatch(value) is not None
 
 
+def register_id_keys(keys: Iterable[str]) -> None:
+    """Lets an adapter allow its own id keys: a registered key is kept only when its value is a decimal id.
+
+    Idempotent. A key that is already an other key is refused, because the two rules would disagree about it.
+    """
+    new = set(keys)
+    if new & OTHER_KEYS:
+        raise ValueError("an other key cannot also be an id key")
+    _ID_KEYS.update(new)
+
+
 def clean_fields(fields: Mapping[str, object]) -> dict[str, object]:
     kept: dict[str, object] = {}
     for key, value in fields.items():
-        if key in ID_KEYS:
+        if key in _ID_KEYS:
             if _is_decimal_id(value):
                 kept[key] = value
         elif key in OTHER_KEYS:

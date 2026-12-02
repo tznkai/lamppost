@@ -967,3 +967,120 @@ def test_other_reaction_names_in_sql_are_flagged(tmp_path):
 def test_released_migrations_are_not_scanned(tmp_path):
     _core_tree(tmp_path, {"store/migrations/0010_released.sql": "CREATE TABLE reaction_x (id INTEGER);\n"})
     assert core_vocabulary_offenders(tmp_path) == []
+
+
+# The adapter's imports and the core's log keys (Task 12). The adapter may import the core's public modules, but never
+# a private (`_`-prefixed) module or name of the core or of lamppost_sources, and never lamppost_web or lamppost_draw.
+ADAPTER_FORBIDDEN = ("lamppost_web", "lamppost_draw")
+ADAPTER_PRIVATE_TOPS = ("lamppost", "lamppost_sources")
+# The Fluxer id keys. Only the adapter registers them (lamppost_fluxer/__init__.py); the core may never log them.
+FLUXER_LOG_KEYS = frozenset({"guild_id", "channel_id", "message_id", "user_id", "role_id"})
+
+
+def adapter_boundary_offenders(root: Path) -> list[str]:
+    """`path: module` for each absolute import under `root` that is a forbidden package, or reaches a private
+    (`_`-prefixed) module or name of the core or of lamppost_sources. Relative imports stay inside their package."""
+    offenders = boundary_offenders(root, forbidden=ADAPTER_FORBIDDEN)
+    for path in sorted(root.rglob("*.py")):
+        tree = ast.parse(path.read_text("utf-8"), filename=str(path))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                pairs = [(alias.name, None) for alias in node.names]
+            elif isinstance(node, ast.ImportFrom) and not node.level and node.module:
+                pairs = [(node.module, alias.name) for alias in node.names]
+            else:
+                continue
+            for module, name in pairs:
+                if module.split(".")[0] not in ADAPTER_PRIVATE_TOPS:
+                    continue
+                private_module = any(part.startswith("_") for part in module.split(".")[1:])
+                if private_module:
+                    offenders.append(f"{path.relative_to(root)}: {module}")
+                elif name is not None and name.startswith("_"):
+                    offenders.append(f"{path.relative_to(root)}: {module}.{name}")
+    return sorted(offenders)
+
+
+def test_adapter_boundary_flags_planted_violations(tmp_path):
+    pkg = tmp_path / "adapter"
+    pkg.mkdir()
+    (pkg / "a.py").write_text(
+        "from lamppost_web.app import X\n"
+        "from lamppost_sources._probe_util import Y\n"
+        "from lamppost.domain._hidden import Z\n"
+        "from lamppost.ports import _private\n"
+        "from lamppost.ports import ActorRef\n"
+        "from lamppost_sources.base import W\n"
+        "from lamppost.domain.cards import Card\n",
+        "utf-8",
+    )
+    assert adapter_boundary_offenders(tmp_path) == sorted([
+        "adapter/a.py: lamppost_web.app",
+        "adapter/a.py: lamppost_sources._probe_util",
+        "adapter/a.py: lamppost.domain._hidden",
+        "adapter/a.py: lamppost.ports._private",
+    ])
+
+
+def test_the_adapter_imports_no_web_draw_or_private_name():
+    # Guard against a vacuous pass: the adapter package must exist before its imports can be checked.
+    adapter = PROJECT / "src" / "lamppost_fluxer"
+    assert (adapter / "__init__.py").is_file(), "lamppost_fluxer package is missing"
+    assert adapter_boundary_offenders(adapter) == []
+
+
+def test_sources_boundary_flags_a_planted_core_import(tmp_path):
+    sources = tmp_path / "src" / "lamppost_sources"
+    sources.mkdir(parents=True)
+    (sources / "x.py").write_text("from lamppost.domain.cards import Card\nfrom lamppost.logs import log_event\n", "utf-8")
+    assert boundary_offenders(
+        sources, forbidden=SOURCES_FORBIDDEN, allowed_project=SOURCES_ALLOWED_PROJECT,
+    ) == ["x.py: lamppost.domain.cards"]
+
+
+def core_log_call_count(root: Path) -> int:
+    return sum(
+        1
+        for path in (root / "src" / "lamppost").rglob("*.py")
+        for node in ast.walk(ast.parse(path.read_text("utf-8"), filename=str(path)))
+        if isinstance(node, ast.Call) and _called_name(node) == "log_event"
+    )
+
+
+def core_fluxer_log_offenders(root: Path) -> list[str]:
+    """`path:line` for each core `log_event` call that passes a Fluxer id key as a keyword."""
+    offenders = []
+    for path in sorted((root / "src" / "lamppost").rglob("*.py")):
+        tree = ast.parse(path.read_text("utf-8"), filename=str(path))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call) and _called_name(node) == "log_event":
+                if any(keyword.arg in FLUXER_LOG_KEYS for keyword in node.keywords):
+                    offenders.append(f"{path.relative_to(root)}:{node.lineno}")
+    return offenders
+
+
+def test_no_core_log_call_passes_a_fluxer_key():
+    # Guard against a vacuous pass: the core must exist and log at least once before its log calls are checked.
+    assert (PROJECT / "src" / "lamppost" / "logs.py").is_file(), "lamppost core logs module is missing"
+    assert core_log_call_count(PROJECT) > 0
+    offenders = core_fluxer_log_offenders(PROJECT)
+    assert offenders == [], f"core log calls with a Fluxer key (path:line only): {offenders}"
+
+
+@pytest.mark.parametrize("keyword", sorted(FLUXER_LOG_KEYS))
+def test_core_log_call_with_a_fluxer_key_is_flagged(tmp_path, keyword):
+    _core_tree(tmp_path, {"m.py": f'log_event(log, "x", {keyword}="1001")\n'})
+    assert core_fluxer_log_offenders(tmp_path) == ["src/lamppost/m.py:1"]
+
+
+def test_a_multi_line_core_log_call_with_a_fluxer_key_is_flagged(tmp_path):
+    _core_tree(tmp_path, {"m.py": "logs.log_event(\n    log,\n    'x',\n    user_id='1001',\n)\n"})
+    assert core_fluxer_log_offenders(tmp_path) == ["src/lamppost/m.py:1"]
+
+
+def test_core_log_call_with_chat_neutral_keys_and_a_non_log_call_are_not_flagged(tmp_path):
+    _core_tree(tmp_path, {"m.py": (
+        'log_event(log, "x", actor_id="1001", place_id="2002", role_ref_id="3003")\n'
+        'polls.create(guild_id=1, channel_id=2, user_id=3)\n'
+    )})
+    assert core_fluxer_log_offenders(tmp_path) == []

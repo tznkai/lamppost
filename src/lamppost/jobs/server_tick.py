@@ -220,7 +220,7 @@ class ServerTick:
         """Pauses a copy and tells each admin once. The row changes only while it is active, so the notices go out once."""
         if not await self._db.run(lambda c: subscriptions.pause(c, card_id, sub.channel_id)):
             return
-        log_event(log, "subscription_paused", level=logging.WARNING, card_id=card_id, channel_id=sub.channel_id)
+        log_event(log, "subscription_paused", level=logging.WARNING, card_id=card_id, place_id=sub.channel_id)
         for admin in self._sorted_admins():
             await self._chat.notify(admin, Notice(reason, card_id=card_id, sub_id=sub.id))
 

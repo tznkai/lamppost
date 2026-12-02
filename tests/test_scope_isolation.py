@@ -37,7 +37,7 @@ from lamppost.domain.policy import NonAdminLimiter
 from lamppost_fluxer.dm_router import DmRouter
 from lamppost_fluxer.games import BotIdentity, GamesGuild
 from lamppost_fluxer.interactions import Interactions
-from lamppost.logs import FIELDS_ATTR, ID_KEYS, JsonFormatter
+from lamppost.logs import FIELDS_ATTR, JsonFormatter
 from lamppost_fluxer.mirror_post import MirrorPost
 from lamppost_fluxer.pacer import ChannelPacer
 from lamppost_fluxer.poll_close import PollCloser
@@ -88,7 +88,8 @@ STORED_ROLES = {HOME_ROLE, ROLE_L, ROLE_B}
 # The channel each scope's play-now posts may mention its own role in.
 ROLE_OF_CHANNEL = {PLAY: HOME_ROLE, FAR_L: ROLE_L, FAR_B: ROLE_B}
 SCOPE_EVENT_PREFIXES = ("scope_", "mirror_", "subscription_")
-SCOPE_LOG_FIELDS = ID_KEYS | {"sub_id", "mode", "count", "reason", "card_id", "kind", "mirror_id", "status", "outcome",
+FLUXER_ID_KEYS = frozenset({"guild_id", "channel_id", "message_id", "user_id", "role_id"})
+SCOPE_LOG_FIELDS = FLUXER_ID_KEYS | {"sub_id", "mode", "count", "reason", "card_id", "kind", "mirror_id", "status", "outcome",
                               "session_id", "poll_id", "scope_sub_id", "via_sub_id"}
 OBJECT_ROWS_SQL = ("SELECT 'session', s.id, s.scope_sub_id, s.channel_id, b.message_id FROM sessions s "
                    "LEFT JOIN fluxer_session_message b ON b.session_id = s.id UNION ALL "
