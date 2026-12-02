@@ -32,9 +32,9 @@ from lamppost_fluxer.session_presence import PresenceOrigins
 log = logging.getLogger(__name__)
 
 NAME = "fluxer"
-# The notices to an admin: one DM per admin, with no DM backoff, as `notify.dm_admins` has always sent them. A wake
-# request's admin DM is built and edited by `wake.py` (it needs the message id), and it has no backoff either.
-ADMIN_NOTICES = frozenset({"session_headsup", "wake_request"})
+# The notices to an admin: one DM per admin, with no DM backoff, as `notify.dm_admins` has always sent them. The core
+# sends no admin notice for a wake request: `wake.py` builds and edits that DM itself (it needs the message id).
+ADMIN_NOTICES = frozenset({"session_headsup"})
 
 
 def _failure_fields(exc: Exception) -> dict[str, Any]:

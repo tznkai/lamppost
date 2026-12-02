@@ -179,5 +179,5 @@ def test_the_notices_that_bypass_the_backoff_are_exactly_the_player_notices() ->
                                         "session_series_stopped", "wake_ready", "wake_expired", "wake_cleared"})
 
 
-def test_the_admin_notices_are_exactly_the_heads_up_and_the_wake_request() -> None:
-    assert ADMIN_NOTICES == frozenset({"session_headsup", "wake_request"})
+def test_the_admin_notices_are_exactly_the_session_heads_up() -> None:
+    assert ADMIN_NOTICES == frozenset({"session_headsup"})
