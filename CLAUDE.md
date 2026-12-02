@@ -475,9 +475,12 @@ the poll's mirrors), `poll_close.py` (`PollCloser`), `poll_commands.py` (`!poll`
   bind, so no ballot reaches a user before the poll is shown. A failed show deletes the stored poll (`_undo`), so nothing
   is left behind and no message is posted for a failed store. A failed bind deletes the posted message
   (`delete_unstored`) and the poll. A failed post, or a reply with no valid message id, is the same path, and the
-  adapter DMs the presser `POLL_POST_FAILED` (`poll_post.py`). A stored poll with no binding is not reachable: a vote
-  (`_vote_tx`), the DM reply lookup (`open_ballots`), the close job, the reminders, `!poll` (by number or link) and the
-  poll list each check `bindings.is_bound_poll` first. A second press waits for the card lock and then links the bound
+  adapter DMs the presser `POLL_POST_FAILED` (`poll_post.py`). A stored poll with no binding is not reachable. The core
+  checks it through the adapter's `Deps.is_shown` predicate (`bindings.is_bound_poll`) in a vote (`_vote_tx`), the close
+  job, the reminders, the scope's open-poll lookup (`_shown_open`, used by the early check and the under-lock check in
+  `open_poll`, and by the `poll_id is None` branch). The adapter checks `bindings.is_bound_poll` in the DM reply lookup
+  (`open_ballots`), in `!poll` by number or link (`poll_commands._shown_poll`), in the poll list (`_listing`) and in the
+  mirror back-fill (`mirror_backfill._poll_mirror`). A second press waits for the card lock and then links the bound
   poll.
 - Startup cleanup of unbound polls: once per start, before the gateway connects, `__main__.clear_unbound_polls` deletes
   every open poll with no `fluxer_poll_message` row (`bindings.clear_unbound_open_polls`, which calls the core
@@ -522,8 +525,12 @@ the poll's mirrors), `poll_close.py` (`PollCloser`), `poll_commands.py` (`!poll`
 
 - `presses.py` is the only code that knows presses are reactions. Core `usecases/presses.py` `press_gate` checks a
   chat-neutral `Action` (`domain/actions.py`): the global switch and the per-card switch (`Refused("interactions_off")`,
-  `domain/interaction_settings.py`), then `PressLimiter` (`Refused("rate_limited")`, `domain/policy.py`), which is
-  skipped for `SESSION`, `POLL` and `RUNOFF`. The adapter keeps the emoji, the filters and the removals.
+  `domain/interaction_settings.py`), then `PressLimiter` (`domain/policy.py`): it returns the limiter's own reason,
+  `user_window` (the same actor's last handled press on the same card and action is inside `PRESS_USER_WINDOW_SECONDS`)
+  or `card_burst` (the card already has `PRESS_CARD_BURST` handled presses inside `PRESS_CARD_WINDOW_SECONDS`). It limits every press that reaches
+  the gate, card 📅 (`SESSION`) and 🗳️ (`POLL`) included, and skips none; `RUNOFF` is limited like the others. Only the
+  presses the adapter routes before the gate bypass it: poll-message 📅 and 🔁, RSVPs and Me Too. The adapter keeps the
+  emoji, the filters and the removals.
 - Every reaction REST call in `lamppost_fluxer` goes through `ChannelPacer.wait()`, so each channel's reaction calls share
   one budget.
 - Seeding (core switches in `domain/interaction_settings.py`; adapter `seeding.py`; `FluxerChat._post` queues each seed, `FluxerChat.after_publish` runs it through
@@ -652,9 +659,9 @@ that now names a different place.
   its own: a refused core 0013 leaves fluxer at 2 and core at 12, and a retry after the fix runs only 0013.
 - Poll message and ballot DM bindings (`lamppost_fluxer` migration 0003, `after-core: 13`): `fluxer_poll_message` (poll id,
   message id) and `fluxer_ballot_message` (poll id, user id, DM channel, DM message; keyed by the ballot, so it cascades
-  with `poll_ballots`). The migration copies the core's `polls.message_id` and the ballot DM columns; a DM message id that
-  several ballots share is copied once, from the lowest ballot. Core 0014 (`-- needs-extra-sets`, `-- foreign-keys: off`,
-  12-step rebuild of `polls` and `poll_ballots`) drops those columns and keeps every other index, CHECK and the one open
+  with `poll_ballots`). The migration copies the core's `polls.message_id` and the ballot DM columns: every ballot with both
+  DM columns set is copied, keyed by its own ballot, so a DM message id that several ballots share keeps one row per
+  ballot. Core 0014 (`-- needs-extra-sets`, `-- foreign-keys: off`, 12-step rebuild of `polls` and `poll_ballots`) drops those columns and keeps every other index, CHECK and the one open
   poll per scope index. Poll and ballot ids are kept: neither table is AUTOINCREMENT, as before, so a deleted newest poll's
   id can be reused exactly as it could before. The fluxer test pins at `core=13, extra={"fluxer": 3}` because the copy
   reads the columns that core 0014 drops; the core test pins at `core=14`. Only `bindings.py` reads these tables
