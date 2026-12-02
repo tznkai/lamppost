@@ -458,6 +458,13 @@ a session message), `session_commands.py` (`!session`), `session_chat.py` (the c
   (`_vote_tx`), the DM reply lookup (`open_ballots`), the close job, the reminders, `!poll` (by number or link) and the
   poll list each check `bindings.is_bound_poll` first. Ballot DMs are sent after the bind, so no ballot reaches a user
   before the poll is shown. A second press waits for the card lock and then links the bound poll.
+- Startup cleanup of unbound polls: once per start, before the gateway connects, `__main__.clear_unbound_polls` deletes
+  every open poll with no `fluxer_poll_message` row (`bindings.clear_unbound_open_polls`, which calls the core
+  `polls.delete_open`). No post is in flight at that point. It logs `poll_unbound_cleared` with the poll id only. A removed
+  runoff child leaves its parent as it is: the parent keeps its winner and its row, and `child_of` no longer finds the
+  child, so the parent can start a new runoff. A message posted by a crash between the post and the bind stays in the
+  channel as an orphan. Poll ids are not AUTOINCREMENT, as before, so a removed newest poll's id can be reused; nothing
+  references a removed poll, so reuse is safe.
 - A runoff closes at min(now + `POLL_LENGTH_SECONDS`, earliest candidate time - 1 h - 10 min). With under 15 minutes
   left, 🔁 is refused (`POLL_RUNOFF_TOO_SOON`) and the presser is told to use 📅. A runoff keeps the parent's starter,
   and its candidates are the top three usable times that have votes; fewer than two is refused. The README's `### Polls`

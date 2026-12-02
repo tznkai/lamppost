@@ -170,9 +170,11 @@ async def run(config: Config, db: Database) -> None:
                       on_message_delete=poller.on_message_delete, presses=presses, identity=identity,
                       on_games_message=poller.on_games_message, dm_router=dm_router,
                       on_dm_reaction=session_flow.on_dm_reaction)
-            # Before the gateway connects: no DM flow or show can be in flight, so any upcoming session with no home message
-            # is residue from an earlier run, and it is removed before the reconcile and the poller's first tick see it.
+            # Before the gateway connects: no DM flow or show can be in flight, so any upcoming session with no home message,
+            # and any open poll with no message, is residue from an earlier run. Both are removed before the reconcile and
+            # the poller's first tick see them.
             await clear_unbound_sessions(db)
+            await clear_unbound_polls(db)
             gateway = Gateway(session, gateway_url, config.token, bot.on_dispatch, properties=IDENTIFY_PROPERTIES)
             gw_task = asyncio.create_task(gateway.run())
             # Started only now: a stop that won discovery above never starts a purge or the poller. The purge loop
@@ -229,6 +231,19 @@ async def clear_unbound_sessions(db: Database) -> None:
         log_event(log, "session_unbound_cleared", session_id=session_id)
     for session_id in result.series_ended:
         log_event(log, "session_unbound_series_ended", session_id=session_id)
+
+
+async def clear_unbound_polls(db: Database) -> None:
+    """Once per start, before the gateway connects, as `clear_unbound_sessions`: removes the open polls stored but never shown,
+    so no ballot, reminder or close reaches them. A removed runoff child leaves its parent as it is. Logs the poll ids only:
+    `poll_unbound_cleared` for each removed poll. A failure is logged and startup goes on; the rows stay until the next start."""
+    try:
+        removed = await db.run(bindings.clear_unbound_open_polls)
+    except Exception as exc:  # noqa: BLE001 - the rows stay for the next start; the bot still runs
+        log_event(log, "poll_unbound_clear_failed", level=logging.WARNING, reason=type(exc).__name__)
+        return
+    for poll_id in removed:
+        log_event(log, "poll_unbound_cleared", poll_id=poll_id)
 
 
 def purge_once(config: Config, db: Database) -> int:
