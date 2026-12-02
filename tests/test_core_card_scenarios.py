@@ -232,6 +232,9 @@ class ArchiveStore:
     def card_channel(self, conn: Any, card_id: int) -> str | None:
         return ARCHIVE_HOME_CHANNEL
 
+    def copy_posted(self, conn: Any, sub_id: int) -> bool:
+        return True
+
     def forget_card(self, conn: Any, card_id: int) -> None:
         self.cards_forgotten.append(card_id)
 

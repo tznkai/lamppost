@@ -17,7 +17,7 @@ import pytest
 
 from tests import fluxer_seed
 from tests.dbutil import open_test_db
-from lamppost_fluxer import render, text
+from lamppost_fluxer import bindings, render, text
 from lamppost.domain import cards, subscriptions
 from lamppost_fluxer.games import GamesGuild
 from lamppost_fluxer.card_commands import SUBCOMMANDS
@@ -533,6 +533,22 @@ async def test_a_stopped_archive_leaves_the_card_live_and_the_poller_posts_the_c
     assert forgotten is not None and forgotten.message_id is None
     kept = await stored(games_world, card.id, CHANNELS[1])
     assert kept is not None and kept.message_id == copy_id(CHANNELS[1])
+
+
+async def test_a_stopped_archive_does_not_kick_for_a_copy_that_has_no_stored_message(games_world: World) -> None:
+    """A copy with no stored message is skipped: it is not deleted, forgotten or counted, so a stop that forgets nothing
+    for it does not kick the poller."""
+    card = await make_card(games_world)
+    await publish_with_copies(games_world, card, (CHANNELS[0], CHANNELS[1]), games=GAMES_CHANNEL)
+    await games_world.db.run(lambda c: bindings.clear_copy_message_if(c, CHANNELS[0], copy_id(CHANNELS[0])))
+    delete_status(games_world, CHANNELS[1], copy_id(CHANNELS[1]), 500)
+    games_world.kicks.clear()
+
+    await games_world.run("!card archive mc")
+
+    assert games_world.last_reply() == text.ARCHIVE_RETRY
+    assert games_world.kicks == []
+    assert (CHANNELS[0], copy_id(CHANNELS[0])) not in games_world.state.deleted
     assert (GAMES_CHANNEL, MAIN_MESSAGE) in games_world.state.messages
     assert (GAMES_CHANNEL, MAIN_MESSAGE) not in games_world.state.deleted
 

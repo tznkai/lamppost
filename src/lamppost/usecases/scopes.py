@@ -45,6 +45,11 @@ class ScopeStore(Protocol):
         """The channel the card's own message is in, or None when it is not posted."""
         ...
 
+    def copy_posted(self, conn: sqlite3.Connection, sub_id: int) -> bool:
+        """Whether the copy has a stored message. The archive skips a copy that has none: it is not deleted, forgotten or
+        counted."""
+        ...
+
     def forget_card(self, conn: sqlite3.Connection, card_id: int) -> None:
         """Forgets the card's message and every copy message, in the archive's state transaction."""
         ...
@@ -124,9 +129,10 @@ async def archive_server_locked(deps: ScopeDeps, *, card_id: int, actor: ActorRe
     (a failed close is logged and the archive goes on); expires every live play-now post; retires every copy's
     mirrors; retires every copy; retires the card's own message last; then changes the state to archived.
 
-    A copy or the card's message that is refused (FORBIDDEN) stays in place, the archive goes on, and it is named in
-    `left`. Any other failure (FAILED) stops the archive while the card stays live, and the copies already deleted are
-    returned in `copies_forgotten` and forgotten."""
+    A copy with no stored message is skipped: it is not deleted, forgotten or counted. A copy or the card's message that
+    is refused (FORBIDDEN) stays in place, the archive goes on, and it is named in `left`. Any other failure (FAILED)
+    stops the archive while the card stays live, and the copies already deleted are returned in `copies_forgotten` and
+    forgotten."""
     current = await deps.db.run(lambda c: cards.get_by_id(c, card_id))
     if current is None:
         return ArchiveResult("no_such_card")
@@ -143,6 +149,8 @@ async def archive_server_locked(deps: ScopeDeps, *, card_id: int, actor: ActorRe
         left.extend(await retire_mirrors_locked(deps, sub.id))
     deleted: list[int] = []
     for sub in subs:
+        if not await deps.db.run(lambda c, sub_id=sub.id: deps.store.copy_posted(c, sub_id)):
+            continue
         outcome = await deps.chat.retire(SurfaceRef("copy", card_id, scope_sub_id=sub.id))
         if outcome is ShowOutcome.FAILED:
             return await _stopped(deps, deleted, clears)

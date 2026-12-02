@@ -5,7 +5,7 @@ posts, the mirrors and the outcome of each step) are the core's, in `lamppost.us
 core's dependencies from the card context, and runs the parts only the adapter can do: the scrub of a session's
 message on unsubscribe, the scope-row delete, and the reaction clears after the lock.
 
-The card's lock is held by the caller for end_scope_locked, retire_mirrors and delete_scope_rows_locked. A play-now
+The card's lock is held by the caller for end_scope_locked, delete_mirrors_locked and delete_scope_rows_locked. A play-now
 post's reactions are cleared by end_scope_after_lock, after the lock is released, so no reactor read or removal holds it.
 """
 
@@ -35,6 +35,9 @@ class _Store:
     def card_channel(self, conn: sqlite3.Connection, card_id: int) -> str | None:
         posted = bindings.card_message(conn, card_id)
         return None if posted is None else posted.channel_id
+
+    def copy_posted(self, conn: sqlite3.Connection, sub_id: int) -> bool:
+        return bindings.copy_message(conn, sub_id) is not None
 
     def forget_card(self, conn: sqlite3.Connection, card_id: int) -> None:
         bindings.forget_card_message(conn, card_id)
