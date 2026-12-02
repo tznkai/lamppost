@@ -427,7 +427,7 @@ a session message), `session_commands.py` (`!session`), `session_chat.py` (the c
   - Lowering seats never demotes a going user (core `usecases/sessions.py` `_seats_tx`, `domain/sessions.py` `recompute`).
   - `text.SESSION_CAP` and `text.SESSION_SERIES_STOPPED` hard-code the numbers 3 and 10 (adapter `text.py`), so a cap
     change needs those strings changed too.
-  - The startup reconcile order is an integer sort of user ids (core `domain/sessions.py` `_arrival_key`). It preserves
+  - The startup reconcile order is an integer sort of user ids (core `domain/sessions.py` `arrival_key`). It preserves
     today's order from the old snowflake sort; in the core, user ids are opaque strings.
 - Recorded deviations from the design:
   - The draft expiry job stays in the adapter. It reaches the core jobs through `extra_due`, not `FluxerChat.due`.
@@ -595,10 +595,13 @@ that now names a different place.
 - A mode change keeps the scope rows, and unsubscribe deletes them (`scope_cleanup.delete_scope_rows_locked`, called only
   by unsubscribe in `card_commands.py`).
 - A play-now row and its message binding are stored in one transaction (`interactions._store_play_now`).
-- The admin wake DM stays in the adapter. The core sends one `Notice("wake_request")` per admin, and the adapter's
-  edit-or-new DM is the `fluxer_wake_dm` binding (`bindings.put_wake_dm`).
+- The admin wake DM stays in the adapter (`WakeRequests.press` in `wake.py`: edit-or-new through the `fluxer_wake_dm`
+  binding, `bindings.put_wake_dm`). The core sends no admin notice on a press: `press_wake` returns only Done or Refused.
 - The DM backoff bypass is decided from the notice's reason key, against one definition, `domain/dm_backoff.BYPASS_NOTICES`.
 - The `rsvp_reaction` table is `rsvp_presence` from core 0015 (the schema section says so).
+- `play_now_expire_failed` (core `usecases/play_now.py`) logs `card_id` and `reason` only. The adapter's version it
+  replaced also carried the HTTP `status` for an HTTP error. The core cannot see an HTTP status, so that field is
+  dropped; the reason is the exception type.
 
 ## Database
 
