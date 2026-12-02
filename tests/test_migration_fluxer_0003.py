@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 K. Chen
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """The fluxer component's third migration: a poll's message id and each ballot's DM ids move out of the core polls and
-poll_ballots tables. The copy keeps every usable id, and a DM message id that several ballots share is copied once."""
+poll_ballots tables. The copy keeps every usable id, and a DM message id that several ballots share is kept for each ballot."""
 
 from __future__ import annotations
 
@@ -49,7 +49,7 @@ def test_a_ballot_with_no_dm_sent_gets_no_binding(tmp_path: Path, monkeypatch: p
         assert c.execute("SELECT COUNT(*) FROM fluxer_ballot_message WHERE user_id = '1003'").fetchone() == (0,)
 
 
-def test_a_dm_message_shared_by_several_ballots_is_copied_once_from_the_lowest_ballot(
+def test_a_dm_message_shared_by_several_ballots_keeps_a_binding_for_each_ballot(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     path = tmp_path / "panel.db"
     _at_core_13_without_fluxer_3(path, monkeypatch)
@@ -61,8 +61,9 @@ def test_a_dm_message_shared_by_several_ballots_is_copied_once_from_the_lowest_b
     open_at(path, monkeypatch, core=13, extra={"fluxer": 3}).close()
 
     with contextlib.closing(sqlite3.connect(path)) as c:
-        assert c.execute("SELECT poll_id, user_id, dm_message_id FROM fluxer_ballot_message").fetchall() == [
-            (1, "1002", "5006")]
+        assert c.execute("SELECT poll_id, user_id, dm_channel_id, dm_message_id FROM fluxer_ballot_message "
+                         "ORDER BY user_id").fetchall() == [
+            (1, "1002", "3006", "5006"), (1, "1003", "3006", "5006")]
 
 
 def test_deleting_a_ballot_deletes_its_binding(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
