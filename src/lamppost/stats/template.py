@@ -1,0 +1,114 @@
+# SPDX-FileCopyrightText: 2026 K. Chen
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Heatmap block template: a comma-separated list of quarter-hour boundaries and ranges, parsed into day blocks. Pure."""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+SLOTS = 96
+_DAY_MINUTES = 1440
+
+_BOUNDARY = re.compile(r"(\d{2}):(\d{2})")
+_RANGE = re.compile(r"(\d{2}:\d{2})-(\d{2}:\d{2})/(\d+)m")
+
+
+class TemplateError(ValueError):
+    def __init__(self, rule: str) -> None:      # rule: "malformed" | "off_quarter_hour" | "not_increasing" | "bad_step"
+        super().__init__(rule)
+        self.rule = rule
+
+
+@dataclass(frozen=True)
+class Block:
+    start_slot: int     # inclusive, 0..95
+    end_slot: int       # exclusive, 1..96
+
+
+def _minutes(text: str, *, allow_end: bool = False) -> int:
+    match = _BOUNDARY.fullmatch(text)
+    if match is None:
+        raise TemplateError("malformed")
+    hour, minute = int(match[1]), int(match[2])
+    is_day_end = allow_end and hour == 24 and minute == 0
+    if minute > 59 or (hour > 23 and not is_day_end):
+        raise TemplateError("malformed")
+    return hour * 60 + minute
+
+
+def _quarter(minutes: int) -> None:
+    if minutes % 15:
+        raise TemplateError("off_quarter_hour")
+
+
+def _entry_minutes(entry: str) -> list[int]:
+    """The boundaries one entry adds, in minutes after midnight."""
+    ranged = _RANGE.fullmatch(entry)
+    if ranged is not None:
+        start = _minutes(ranged[1])
+        end = _minutes(ranged[2], allow_end=True)
+        _quarter(start)
+        _quarter(end)
+        step = int(ranged[3])
+        if step <= 0 or step % 15:
+            raise TemplateError("bad_step")
+        if end <= start:
+            raise TemplateError("not_increasing")
+        if (end - start) % step:
+            raise TemplateError("bad_step")
+        return [minute for minute in range(start, end + 1, step) if minute < _DAY_MINUTES]
+    if _BOUNDARY.fullmatch(entry) is None:
+        raise TemplateError("malformed")
+    single = _minutes(entry)
+    _quarter(single)
+    return [single]
+
+
+def parse_template(text: str) -> tuple[Block, ...]:
+    if not text.strip():
+        return (Block(0, SLOTS),)
+    minutes: list[int] = []
+    for raw in text.split(","):
+        entry = raw.strip()
+        if not entry:
+            raise TemplateError("malformed")
+        minutes.extend(_entry_minutes(entry))
+    previous = 0
+    for minute in minutes:
+        if minute <= previous:
+            raise TemplateError("not_increasing")
+        previous = minute
+    cuts = [minute // 15 for minute in minutes]
+    starts = [0, *cuts]
+    ends = [*cuts, SLOTS]
+    return tuple(Block(start, end) for start, end in zip(starts, ends, strict=True))
+
+
+def _hhmm(slot: int) -> str:
+    minutes = slot * 15
+    return f"{minutes // 60:02d}:{minutes % 60:02d}"
+
+
+def format_template(blocks: Sequence[Block]) -> str:
+    """The canonical form. A run of three or more equal-width blocks becomes one range, so the result parses back to
+    the same blocks."""
+    entries: list[str] = []
+    index = 0
+    while index < len(blocks):
+        block = blocks[index]
+        if block.start_slot == 0:
+            index += 1
+            continue
+        width = block.end_slot - block.start_slot
+        run = 1
+        while index + run < len(blocks) and blocks[index + run].end_slot - blocks[index + run].start_slot == width:
+            run += 1
+        if run >= 3:
+            last = block.start_slot + (run - 1) * width
+            entries.append(f"{_hhmm(block.start_slot)}-{_hhmm(last)}/{width * 15}m")
+        else:
+            entries.extend(_hhmm(block.start_slot + k * width) for k in range(run))
+        index += run
+    return ",".join(entries)

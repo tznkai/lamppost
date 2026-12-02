@@ -19,6 +19,7 @@ if TYPE_CHECKING:
     # Imported for the annotations only: domain.sessions imports this module, so a runtime import would be circular.
     from lamppost.domain.rsvp import Counts
     from lamppost.domain.sessions import Session
+    from lamppost.stats.template import Block
 
 from lamppost.domain.polls import Poll, PollOption, Vote
 
@@ -103,4 +104,20 @@ class SessionView:
     provisional: bool = False
 
 
-View: TypeAlias = ServerCard | Board | SessionView | PollView | PlayNowCall
+@dataclass(frozen=True)
+class WeeklyReport:
+    """One server's weekly heatmap data. `cells` holds count-weighted slot means per (weekday, block), None where no
+    slot has data. `busiest` is (weekday, block index), or None when every cell is None. `insufficient_data` is set
+    while fewer than seven days have folded into the grid."""
+    server_id: int
+    title: str
+    week_start: str
+    blocks: tuple[Block, ...]
+    cells: tuple[tuple[float | None, ...], ...]
+    busiest: tuple[int, int] | None
+    peak: int | None
+    hours_played: float
+    insufficient_data: bool
+
+
+View: TypeAlias = ServerCard | Board | SessionView | PollView | PlayNowCall | WeeklyReport
