@@ -37,7 +37,8 @@ from lamppost_fluxer.mirror_post import MirrorPost
 from lamppost_fluxer.pacer import ChannelPacer
 from lamppost_fluxer.presses import PLAY_NOW_EMOJI, WAKE_EMOJI, Action, Press, Surface
 from lamppost.domain.resolver import CardStatus
-from lamppost.ports import ActorRef, PlaceRef, Refused, ShowOutcome, SurfaceRef
+from lamppost.ports import ActorRef, Done, PlaceRef, Refused, ShowOutcome, SurfaceRef
+from lamppost.usecases import follow as uc_follow
 from lamppost.usecases import play_now as uc_play_now
 from lamppost.usecases import sessions as uc
 from lamppost.usecases.sessions import Deps, Holder, SessionSurfaces, Tickets
@@ -176,6 +177,7 @@ class Interactions:
         self._kick = kick
         self._status_of = status_of
         self._follow_deps = follow_roles.FollowDeps(db=db, rest=rest, config=config, roles=roles, identity=identity)
+        self._follow_intent_deps = uc_follow.FollowIntentDeps(db=db)
         # (card id, sub id, reason) whose admin alert was sent
         self._follow_alerted: set[tuple[int, int | None, str]] = set()
         self._recount_tickets = itertools.count(1)           # one ticket per Me Too recount, taken before its reactor reads
@@ -233,35 +235,46 @@ class Interactions:
         await self._wake.press(press.card_id, press.user_id)
 
     async def follow(self, press: Press) -> None:
+        """A bell press. The core decides the role and its community (`usecases/follow.py`), and
+        `follow_roles.toggle_follow` makes the change with its allowlist and hierarchy checks, under the card's lock. The
+        replies are the adapter's."""
         card = await self._db.run(lambda c: cards.get_by_id(c, press.card_id))
         if card is None or card.state != "live":
             return
         guild = await self._games_guild.get()
         resolved = await self._db.run(lambda c: scope.resolve_scope(c, card, press.surface, guild))
-        if resolved is scope.ELSEWHERE:
+        sub_id = None if resolved is scope.ELSEWHERE else resolved.sub_id
+        async with self._locks.get(card.id):
+            outcome = await uc_follow.toggle_follow(self._follow_intent_deps, actor=ActorRef(CHAT_NAME, press.user_id),
+                                                    card_id=card.id, scope=resolved)
+            result = None
+            if isinstance(outcome, Done):
+                result = await follow_roles.toggle_follow(self._follow_deps, outcome.detail.place.id, press.user_id,
+                                                          card, member_role_ids=press.member_role_ids, sub_id=sub_id)
+        if isinstance(outcome, Refused):
+            await self._follow_refused(press, card, resolved, outcome.reason, guild)
+            return
+        await self._follow_reply(press.user_id, card, result, sub_id=sub_id)
+
+    async def _follow_refused(self, press: Press, card: Card, resolved: scope.Scope | scope.Elsewhere,
+                              reason: str, guild: str | None) -> None:
+        """What a refused bell press says. A copy's bell with no role or no community does nothing, and nothing is said.
+        A card's own bell with no role or no community is told it is unavailable, as before."""
+        if reason == "elsewhere":
             await self._follow_elsewhere(press.user_id, card, guild)
             return
-        if resolved.sub is not None:
-            await self._follow_scope(press, card, resolved)
+        if reason == "not_live":
             return
-        if guild is None:   # no games community to toggle in: nothing is changed
-            await self._dm_presser(press.user_id, text.FOLLOW_UNAVAILABLE, card)
-            return
-        async with self._locks.get(card.id):
-            result = await follow_roles.toggle_follow(self._follow_deps, guild, press.user_id, card,
-                                                      member_role_ids=press.member_role_ids)
-        await self._follow_reply(press.user_id, card, result, sub_id=None)
-
-    async def _follow_scope(self, press: Press, card: Card, resolved: scope.Scope) -> None:
-        """A bell on a local or both copy: its subscription's role, in the subscription's community. With no stored role
-        the press does nothing, and nothing is said."""
-        if resolved.role is None or resolved.guild_id is None:
+        if resolved is not scope.ELSEWHERE and resolved.sub is not None:
             log_event(log, "press_ignored", card_id=card.id, sub_id=resolved.sub_id, reason="no_role")
             return
-        async with self._locks.get(card.id):
-            result = await follow_roles.toggle_follow(self._follow_deps, resolved.guild_id, press.user_id, card,
-                                                      member_role_ids=press.member_role_ids, sub_id=resolved.sub_id)
-        await self._follow_reply(press.user_id, card, result, sub_id=resolved.sub_id)
+        if reason == "no_guild":   # no games community to toggle in: nothing is changed
+            await self._dm_presser(press.user_id, text.FOLLOW_UNAVAILABLE, card)
+            return
+        # A card with no stored follow role: the same refusal the role check gave before the core decided it.
+        log_event(log, "follow_refused", card_id=card.id, sub_id=None, reason="not_allowlisted")
+        await self._follow_reply(press.user_id, card, follow_roles.ToggleResult(Toggle.UNAVAILABLE, "not_allowlisted"),
+                                 sub_id=None)
 
     async def _follow_reply(self, user_id: str, card: Card, result: follow_roles.ToggleResult,
                             *, sub_id: int | None) -> None:

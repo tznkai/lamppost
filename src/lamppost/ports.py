@@ -78,6 +78,7 @@ class Notice:
 @dataclass(frozen=True)
 class Done:
     object_id: int | None = None
+    detail: object = None   # a use case's result for the adapter to act on, e.g. a follow intent; None when there is none
 
 
 @dataclass(frozen=True)
