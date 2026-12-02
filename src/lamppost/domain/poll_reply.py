@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from lamppost_fluxer import poll_letters
+from lamppost.domain import poll_letters
 from lamppost.domain import session_time
 
 MAX_ITEMS = 20

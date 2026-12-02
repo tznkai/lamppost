@@ -21,7 +21,8 @@ from fluxer_client.events import MessageCreate
 from fluxer_client.rest import FluxerREST
 from tests import fluxer_seed
 from tests.dbutil import open_test_db
-from lamppost_fluxer import admin, polls, render, text
+from lamppost.domain import polls
+from lamppost_fluxer import admin, render, text
 from lamppost.domain import sessions
 from tests.session_util import shown_session
 from lamppost.domain import cards
@@ -29,7 +30,7 @@ from lamppost_fluxer.card_commands import LIST_CHUNK, CardContext, chunks, help_
 from lamppost.domain.cards import ChannelLink
 from lamppost_fluxer.config import Config
 from lamppost.store.db import Database
-from lamppost_fluxer.dm_backoff import DmBackoff
+from lamppost.domain.dm_backoff import DmBackoff
 from lamppost_fluxer.games import BotIdentity
 from lamppost.logs import FIELDS_ATTR, setup_logging
 from lamppost_fluxer.poll_close import PollCloser

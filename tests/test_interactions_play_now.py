@@ -23,7 +23,8 @@ from fluxer_client.rest import FluxerHTTPError, FluxerREST, ReactionUsersPage
 from fluxer_client.roles import RoleCache
 from tests import fluxer_seed
 from tests.dbutil import open_test_db
-from lamppost_fluxer import play_now, render, scope, text
+from lamppost.domain import play_now
+from lamppost_fluxer import render, scope, text
 from lamppost.domain import cards, subscriptions
 from lamppost.logs import FIELDS_ATTR
 from lamppost.domain.locks import CardLocks

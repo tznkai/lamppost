@@ -21,26 +21,14 @@ from typing import Any
 from fluxer_client.events import MessageCreate
 from fluxer_client.ids import is_snowflake
 from fluxer_client.rest import FluxerREST
-from lamppost_fluxer import (
-    admin,
-    bindings,
-    notify,
-    poll_count,
-    poll_letters,
-    poll_members,
-    poll_reply,
-    polls,
-    render,
-    scope,
-    session_flow,
-    text,
-)
+from lamppost.domain import poll_count, poll_letters, poll_reply, polls
+from lamppost_fluxer import admin, bindings, notify, poll_members, render, scope, session_flow, text, poll_view
 from lamppost.domain import cards, subscriptions
 from lamppost.domain.locks import CardLocks
 from lamppost.domain.cards import Card
 from lamppost_fluxer.config import Config
 from lamppost.store.db import Database
-from lamppost_fluxer.dm_backoff import DmBackoff
+from lamppost.domain.dm_backoff import DmBackoff
 from lamppost_fluxer.games import GamesGuild
 from lamppost.logs import log_event
 from lamppost_fluxer.mirror_post import MirrorPost
@@ -307,7 +295,7 @@ class PollFlow:
         under the poll's lock. 📅 and 🔁 on one poll exclude each other."""
         if self._session_flow is None:
             return
-        view = await self._db.run(lambda c: polls.view(c, poll_id))
+        view = await self._db.run(lambda c: poll_view.view(c, poll_id))
         if view is None or view.poll.outcome != "winner" or view.poll.session_id is not None:
             return self._refused_poll(poll_id, "schedule", "not_schedulable")
         # A runoff started from this poll decides the time, so a session must not be made beside it. This is read under
@@ -352,7 +340,7 @@ class PollFlow:
         poll length or RUNOFF_CLOSE_MARGIN plus an hour before its earliest time, whichever is sooner. Refused with a DM
         when the winner is already scheduled, when there is already a runoff, when fewer than two usable times have votes,
         or when less than MIN_RUNOFF_SECONDS would remain before its capped close. Runs under the poll's lock."""
-        view = await self._db.run(lambda c: polls.view(c, poll_id))
+        view = await self._db.run(lambda c: poll_view.view(c, poll_id))
         if view is None or view.poll.outcome != "winner" or view.poll.is_runoff:
             return self._refused_poll(poll_id, "runoff", "not_runoffable")
         # A scheduled winner is decided, so no runoff is started beside its session. Read under the poll's lock, as the
@@ -534,7 +522,7 @@ class PollFlow:
             return
         try:
             targets = await self._db.run(lambda c: self._mirror_post.targets(c, card))
-            view = await self._db.run(lambda c: polls.view(c, poll_id))
+            view = await self._db.run(lambda c: poll_view.view(c, poll_id))
             if view is None:
                 return
             payload = mirror_payload(view, instance_url=self._config.instance_url, session_jump=None)

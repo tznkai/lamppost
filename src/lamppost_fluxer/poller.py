@@ -29,7 +29,8 @@ from lamppost.jobs.server_tick import ServerTick, TickSettings
 from lamppost.logs import log_event
 from lamppost.ports import ActorRef
 from lamppost.store.db import Database
-from lamppost_fluxer import bindings, wake_requests
+from lamppost.domain import wake_requests
+from lamppost_fluxer import bindings
 from lamppost.domain import sessions
 from lamppost_fluxer.chat import _DELETED_CAP, FluxerChat, _board_state, clear_posted  # noqa: F401 - the tests' names
 from lamppost_fluxer.config import Config

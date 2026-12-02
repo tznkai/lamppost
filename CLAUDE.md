@@ -45,7 +45,9 @@ Migrations: core migrations live in `src/lamppost/store/migrations/`. From core 
   card), `locks.py` (`CardLocks`, one lock per card), `card_fields.py` (the chat-neutral field validators),
   `resolver.py` (status from manager and probe results; the core decides the kind), `scope.py` (the scope a press or a
   row belongs to: home, or one local/both subscription; `resolve_scope` reads the mode again inside the caller's
-  transaction) and `policy.py` (`Admins`, the admin set). Session code: `domain/sessions.py` (the session store, caps,
+  transaction) and `policy.py` (`Admins`, the admin set), and the pure poll, wake, play-now and
+  reaction-setting stores: `polls.py`, `poll_count.py`, `poll_reply.py`, `poll_letters.py`, `wake_requests.py`,
+  `play_now.py`, `dm_backoff.py`, `interaction_settings.py` and `games_guard.py`. Session code: `domain/sessions.py` (the session store, caps,
   presence and RSVP writes), `domain/rsvp.py` (the pure RSVP engine `apply`), `domain/session_time.py` (typed times and
   slots), `usecases/sessions.py` (the session use cases and `view_by_id`), `jobs/session_jobs.py` (`SessionJobs`: ends,
   weekly series, heads-up) and `jobs/purge.py` (the retention purge and its status file). `views.py` also holds
@@ -64,10 +66,10 @@ Migrations: core migrations live in `src/lamppost/store/migrations/`. From core 
   `session_commands.py` (`!session`, calling the core use cases), `session_chat.py` (`SessionChat`: the session
   surfaces and notices that `FluxerChat` delegates to, including the message binding), `session_jobs.py` (the facade:
   draft expiry, then the core `SessionJobs` pass and the adapter work for each shown session), `dm_router.py` (the
-  DM entry point; the non-admin path) and `dm_backoff.py` (the per-user DM-failure backoff). Polls: `polls.py` (the
-  store for polls, options, ballots and votes, and the view a renderer reads), `poll_letters.py` (option letters from
-  positions), `poll_reply.py` (the pure ballot-reply parser), `poll_count.py` (the pure approval and instant-runoff
-  counts), `poll_members.py` (the follow-role holders from the member list, and the recipient cap), `poll_post.py`
+  DM entry point; the non-admin path). Polls: core `domain/polls.py` (the store for polls, options, ballots and votes),
+  core `domain/poll_letters.py` (option letters from positions), core `domain/poll_reply.py` (the pure ballot-reply
+  parser), core `domain/poll_count.py` (the pure approval and instant-runoff counts), `poll_view.py` (the view a
+  renderer reads, with the linked session's message id), `poll_members.py` (the follow-role holders from the member list, and the recipient cap), `poll_post.py`
   (every REST call on a poll message and a ballot DM, with debounced edits), `poll_flow.py` (🗳️ starts a poll, 📅 and 🔁
   on a closed poll, ballot replies, runoffs), `poll_close.py` (the one close path), `poll_commands.py` (`!poll`) and
   `poll_jobs.py` (the due closes and the halfway reminders). Cards: `card_fields.py`
@@ -80,14 +82,14 @@ Migrations: core migrations live in `src/lamppost/store/migrations/`. From core 
   (the board's Fluxer message, in `fluxer_board_message`). Card subscriptions (copies of a card in other text channels) are stored by `domain/subscriptions.py`.
   The mirrors of home sessions, polls and play-now posts in a `both` copy are stored by `mirrors.py`. `mirror_post.py`
   makes every REST call on a mirror, `mirror_backfill.py` posts a both copy's mirrors when it enters both, and
-  `games_guard.py` holds the `GamesChannelRefused` check that session, poll and mirror posts share. Reactions:
+  core `domain/games_guard.py` holds the `GamesChannelRefused` check that session, poll and mirror posts share. Reactions:
   `presses.py` (filters, rate limits and removals for presses; the only module that knows presses are reactions),
   `interactions.py` (the press handler), `seeding.py` (adds and removes the bot's own reactions), `pacer.py` (the
   per-channel reaction budget), `games.py` (the games community lookup and the bot's identity), `notify.py` (DMs to the
-  admins and to one user; `dm_user` applies the DM backoff unless `bypass`), `interaction_settings.py` (the global
-  switch, the per-card off switch and the degraded channels) and `follow_roles.py` (the only module that changes a role:
+  admins and to one user; `dm_user` applies the DM backoff unless `bypass`), core `domain/interaction_settings.py` (the global
+  switch and the per-card off switch), `reaction_health.py` (the degraded channels and their retry claims) and `follow_roles.py` (the only module that changes a role:
   the bell (U+1F514) follow toggle and each card's follow role). `wake.py` (wake presses, and closing a request on ready
-  or expiry), `wake_requests.py` (the request store), `request_commands.py` (`!request list|clear`). `play_now.py` is
+  or expiry), core `domain/wake_requests.py` (the request store), `request_commands.py` (`!request list|clear`). core `domain/play_now.py` is
   the play-now store: one row per press, live until its expiry, then expired. The play-now send itself is
   `interactions.send_play_now`.
 - `tests/`: pytest suite. `tests/fakes.py` holds the fake REST and gateway servers. `tests/fake_ptero.py` and `tests/fake_probes.py` hold the Panel and probe fakes. `tests/test_review_refs.py`
@@ -338,7 +340,7 @@ Each session rule names its home. Core (`lamppost/`): `usecases/sessions.py` (th
 `jobs/purge.py`. Adapter (`lamppost_fluxer/`): `session_flow.py` (the 📅 DM flow), `session_post.py` (every REST call on
 a session message), `session_commands.py` (`!session`), `session_chat.py` (the chat side the core calls),
 `session_jobs.py` (the facade), `rsvp_reactions.py` (the RSVP emoji), with `interactions.py`, `presses.py`,
-`dm_router.py` and `dm_backoff.py` around them.
+`dm_router.py` around them.
 
 - A session has no retire yet: `SessionChat.retire` returns `FAILED` and touches no binding or message, until Phase 5 defines retire semantics for sessions.
 - The core's session permission check (`usecases/sessions.py` `_may_change`) is looser than `admin.authorize`: it accepts any configured admin id without the DM-only and non-bot rules. It relies on the adapter's session commands calling `admin.authorize` first; a new caller of the core must do the same.
@@ -376,7 +378,7 @@ a session message), `session_commands.py` (`!session`), `session_chat.py` (the c
   reactions per 60 seconds per non-admin user. Admins are exempt. A `!session` change needs the session's proposer, a
   `!poll` sort, shown, extend or close needs the poll's starter, and either may be done by `admin.authorize`. A guild
   message goes to `admin.handle` and never reaches the session path.
-- DM backoff (adapter `dm_backoff.py`, in memory): a user whose DM failed gets no ordinary DM for `DM_BACKOFF_SECONDS`.
+- DM backoff (core `domain/dm_backoff.py`, in memory): a user whose DM failed gets no ordinary DM for `DM_BACKOFF_SECONDS`.
   Promotion, cancel, move and series-stopped DMs pass `bypass=True`, which `session_chat.py` sets for the notices in
   `BYPASS_NOTICES`. The wake request close DMs (ready, expired and cleared) pass `bypass=True` in `wake.py`. Admin DMs
   (`notify.dm_admins`) never use the backoff. A 📅 start is refused while the proposer is in backoff (`session_flow.py`).

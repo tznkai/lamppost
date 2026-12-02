@@ -16,7 +16,8 @@ from fluxer_client.rest import FluxerREST
 from fluxer_client.roles import RoleCache
 from tests import fluxer_seed
 from tests.dbutil import open_test_db
-from lamppost_fluxer import text, wake_requests
+from lamppost.domain import wake_requests
+from lamppost_fluxer import text
 from lamppost.domain import cards
 from lamppost.domain.locks import CardLocks
 from lamppost.domain.cards import ManagerRef

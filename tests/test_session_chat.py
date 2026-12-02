@@ -16,7 +16,7 @@ from lamppost.views import SessionView
 from lamppost_fluxer import bindings, text
 from lamppost_fluxer.chat import FluxerChat
 from lamppost_fluxer.config import Config
-from lamppost_fluxer.dm_backoff import DmBackoff
+from lamppost.domain.dm_backoff import DmBackoff
 from lamppost_fluxer.games import GamesGuild
 from lamppost_fluxer.pacer import ChannelPacer
 from lamppost_fluxer.session_chat import ADMIN_NOTICES, BYPASS_NOTICES, SessionChat, make_deps

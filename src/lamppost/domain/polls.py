@@ -14,7 +14,6 @@ import sqlite3
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-from lamppost_fluxer import bindings
 
 MAX_OPTIONS = 702   # letters a..z, then aa..zz
 
@@ -374,23 +373,3 @@ def provisional_view(*, card_id: int, card_title: str, guild_id: str, channel_id
                     for position, starts_at in enumerate(starts))
     return PollView(poll=poll, card_title=card_title, options=options, votes=(), recipients=recipients, answered=0,
                     reached=0, session_link=None)
-
-
-def view(conn: sqlite3.Connection, poll_id: int) -> PollView | None:
-    poll = get(conn, poll_id)
-    if poll is None:
-        return None
-    title_row = conn.execute("SELECT title FROM cards WHERE id = ?", (poll.card_id,)).fetchone()
-    if title_row is None:
-        return None
-    recipients, answered, reached = conn.execute(
-        "SELECT COUNT(*), COALESCE(SUM(answered), 0), COUNT(dm_message_id) FROM poll_ballots WHERE poll_id = ?",
-        (poll_id,)).fetchone()
-    session_link = None
-    if poll.session_id is not None:
-        row = conn.execute("SELECT guild_id, channel_id FROM sessions WHERE id = ?", (poll.session_id,)).fetchone()
-        message_id = None if row is None else bindings.session_message(conn, poll.session_id)
-        session_link = None if row is None or message_id is None else (row[0], row[1], message_id)
-    return PollView(poll=poll, card_title=title_row[0], options=tuple(options(conn, poll_id)),
-                    votes=tuple(votes(conn, poll_id)), recipients=recipients, answered=answered, reached=reached,
-                    session_link=session_link)

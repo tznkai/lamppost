@@ -9,7 +9,7 @@ import logging
 
 from fluxer_client.rest import FluxerREST
 from lamppost_fluxer.config import Config
-from lamppost_fluxer.dm_backoff import DmBackoff
+from lamppost.domain.dm_backoff import DmBackoff
 from lamppost.logs import log_event
 
 log = logging.getLogger(__name__)

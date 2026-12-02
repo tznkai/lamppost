@@ -29,7 +29,7 @@ from lamppost.domain import sessions
 from lamppost.domain import cards
 from lamppost.domain.locks import CardLocks
 from lamppost_fluxer.config import Config
-from lamppost_fluxer.dm_backoff import DmBackoff
+from lamppost.domain.dm_backoff import DmBackoff
 from lamppost_fluxer.dm_router import DmRouter, NonAdminLimiter
 from lamppost_fluxer.games import BotIdentity, GamesGuild
 from lamppost_fluxer.interactions import Interactions

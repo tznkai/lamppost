@@ -20,10 +20,11 @@ from collections.abc import Callable
 from functools import partial
 
 from fluxer_client.rest import FluxerREST
-from lamppost_fluxer import notify, polls, render, text
+from lamppost.domain import polls
+from lamppost_fluxer import notify, render, text, poll_view
 from lamppost_fluxer.config import Config
 from lamppost.store.db import Database
-from lamppost_fluxer.dm_backoff import DmBackoff
+from lamppost.domain.dm_backoff import DmBackoff
 from lamppost.logs import log_event
 from lamppost_fluxer.poll_close import PollCloser
 from lamppost_fluxer.poll_post import poll_jump
@@ -114,7 +115,7 @@ class PollJobs:
 
     def _reminder_read(self, conn: sqlite3.Connection, *, poll_id: int, user_id: str) -> str | None:
         """Reads the poll and the recipient's ballot, and builds the text with the link that ballot gives."""
-        view = polls.view(conn, poll_id)
+        view = poll_view.view(conn, poll_id)
         if view is None:
             return None
         found = polls.ballot(conn, poll_id, user_id)

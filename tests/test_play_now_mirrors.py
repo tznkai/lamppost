@@ -20,7 +20,8 @@ from fluxer_client.rest import FluxerREST
 from fluxer_client.roles import RoleCache
 from tests import fluxer_seed
 from tests.dbutil import open_test_db
-from lamppost_fluxer import mirrors, play_now, render, text
+from lamppost.domain import play_now
+from lamppost_fluxer import mirrors, render, text
 from lamppost.domain import cards, subscriptions
 from lamppost.domain.locks import CardLocks
 from lamppost_fluxer.config import Config

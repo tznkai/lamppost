@@ -27,7 +27,7 @@ from lamppost.domain import cards
 from lamppost.domain.locks import CardLocks
 from lamppost.domain.cards import CardFieldError
 from lamppost_fluxer.config import Config
-from lamppost_fluxer.dm_backoff import DmBackoff
+from lamppost.domain.dm_backoff import DmBackoff
 from lamppost_fluxer.dm_router import DmRouter, NonAdminLimiter
 from lamppost.logs import FIELDS_ATTR
 from lamppost_fluxer.pacer import ChannelPacer

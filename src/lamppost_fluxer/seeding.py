@@ -14,7 +14,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from fluxer_client.rest import FluxerHTTPError, FluxerREST
-from lamppost_fluxer import interaction_settings
+from lamppost.domain import interaction_settings
 from lamppost.domain.cards import Card
 from lamppost_fluxer.config import Config
 from lamppost.store.db import Database

@@ -11,10 +11,11 @@ from pathlib import Path
 import pytest
 
 from tests.dbutil import open_test_db
-from lamppost_fluxer import bindings, polls
+from lamppost.domain import polls
+from lamppost_fluxer import bindings, poll_view
 from lamppost.domain import subscriptions
 from lamppost.store.db import Database
-from lamppost_fluxer.polls import MAX_OPTIONS, TooManyOptions
+from lamppost.domain.polls import MAX_OPTIONS, TooManyOptions
 
 
 @pytest.fixture
@@ -506,7 +507,7 @@ async def test_view_counts_the_ballots_and_votes_and_reads_the_session_link(db: 
     await db.run(lambda c: bindings.set_session_message(c, session, "9001"))
     assert await db.run(lambda c: polls.set_session_if_unset(c, poll_id, session))
 
-    view = await db.run(lambda c: polls.view(c, poll_id))
+    view = await db.run(lambda c: poll_view.view(c, poll_id))
     assert view is not None
     assert view.card_title == "t"
     assert [option.id for option in view.options] == [first, second]
@@ -516,13 +517,13 @@ async def test_view_counts_the_ballots_and_votes_and_reads_the_session_link(db: 
 
 
 async def test_view_of_a_missing_poll_is_none(db: Database) -> None:
-    assert await db.run(lambda c: polls.view(c, 999)) is None
+    assert await db.run(lambda c: poll_view.view(c, 999)) is None
 
 
 async def test_view_without_a_session_has_no_link(db: Database) -> None:
     card = await _card(db)
     poll_id = await _poll(db, card)
-    view = await db.run(lambda c: polls.view(c, poll_id))
+    view = await db.run(lambda c: poll_view.view(c, poll_id))
     assert view is not None and view.session_link is None and view.reached == 0
 
 

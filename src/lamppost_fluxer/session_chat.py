@@ -24,7 +24,7 @@ from lamppost.usecases.sessions import Deps, SessionSettings, Tickets
 from lamppost.views import SessionView
 from lamppost_fluxer import bindings, notify, render, text
 from lamppost_fluxer.config import Config
-from lamppost_fluxer.dm_backoff import DmBackoff
+from lamppost.domain.dm_backoff import DmBackoff
 from lamppost_fluxer.scope import scope_target
 from lamppost_fluxer.session_post import SessionPost, promotion_content
 

@@ -18,17 +18,18 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from fluxer_client.rest import FluxerHTTPError, FluxerREST
-from lamppost_fluxer import mirrors, notify, poll_count, polls, render
+from lamppost.domain import poll_count, polls
+from lamppost_fluxer import mirrors, notify, render, poll_view
 from lamppost.domain import subscriptions
 from lamppost_fluxer.config import Config
 from lamppost.store.db import Database
-from lamppost_fluxer.dm_backoff import DmBackoff
+from lamppost.domain.dm_backoff import DmBackoff
 from lamppost_fluxer.games import BotIdentity
-from lamppost_fluxer.games_guard import GamesChannelRefused
+from lamppost.domain.games_guard import GamesChannelRefused
 from lamppost.logs import log_event
 from lamppost_fluxer.mirror_post import MirrorPost
 from lamppost_fluxer.pacer import ChannelPacer
-from lamppost_fluxer.polls import Ballot, PollView
+from lamppost.domain.polls import Ballot, PollView
 from lamppost_fluxer.presses import SESSION_EMOJI
 
 log = logging.getLogger(__name__)
@@ -58,7 +59,7 @@ def _reason(exc: Exception) -> str:
 
 
 def _read_poll(conn: sqlite3.Connection, poll_id: int) -> tuple[PollView, list[Ballot]] | None:
-    view = polls.view(conn, poll_id)
+    view = poll_view.view(conn, poll_id)
     if view is None:
         return None
     return view, polls.ballots(conn, poll_id)

@@ -19,7 +19,8 @@ from typing import TYPE_CHECKING, Any
 from fluxer_client.ids import is_snowflake
 from fluxer_client.rest import FluxerHTTPError, FluxerREST
 from fluxer_client.roles import RoleCache
-from lamppost_fluxer import bindings, follow_roles, mirrors, notify, play_now, render, scope, text, rsvp_reactions
+from lamppost.domain import play_now
+from lamppost_fluxer import bindings, follow_roles, mirrors, notify, render, scope, text, rsvp_reactions
 from lamppost.domain import sessions
 from lamppost.domain import rsvp
 from lamppost.domain import cards, subscriptions
@@ -27,10 +28,10 @@ from lamppost.domain.locks import CardLocks
 from lamppost.domain.cards import Card
 from lamppost_fluxer.config import Config
 from lamppost.store.db import Database
-from lamppost_fluxer.dm_backoff import DmBackoff
+from lamppost.domain.dm_backoff import DmBackoff
 from lamppost_fluxer.follow_roles import Toggle
 from lamppost_fluxer.games import BotIdentity, GamesGuild
-from lamppost_fluxer.games_guard import GamesChannelRefused
+from lamppost.domain.games_guard import GamesChannelRefused
 from lamppost.logs import log_event
 from lamppost_fluxer.mirror_post import MirrorPost
 from lamppost_fluxer.pacer import ChannelPacer

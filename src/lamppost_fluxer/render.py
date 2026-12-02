@@ -21,7 +21,8 @@ from lamppost.domain import sessions
 from lamppost.domain.cards import Address, Card, ChannelLink
 from lamppost.domain.resolver import CardStatus, StatusKind
 from lamppost.views import NextSession as CoreNextSession
-from lamppost_fluxer import bindings, mirrors, poll_count, poll_letters, text
+from lamppost.domain import poll_count, poll_letters
+from lamppost_fluxer import bindings, mirrors, text
 from lamppost_fluxer.status_text import status_label
 
 if TYPE_CHECKING:  # type-only imports
@@ -29,7 +30,7 @@ if TYPE_CHECKING:  # type-only imports
     from lamppost.domain.rsvp import Counts
     from lamppost.domain.sessions import Session
     from lamppost.domain.subscriptions import Subscription
-    from lamppost_fluxer.polls import PollOption, PollView
+    from lamppost.domain.polls import PollOption, PollView
 
 ZWJ = "\u200d"  # zero-width joiner, written as an escape so no invisible character sits in the source
 

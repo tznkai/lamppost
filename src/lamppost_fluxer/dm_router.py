@@ -24,7 +24,7 @@ from lamppost_fluxer import admin, text
 from lamppost_fluxer.card_commands import CardContext
 from lamppost_fluxer.config import Config
 from lamppost.logs import log_event
-from lamppost_fluxer.polls import Poll
+from lamppost.domain.polls import Poll
 
 log = logging.getLogger(__name__)
 

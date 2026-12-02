@@ -18,7 +18,8 @@ from typing import Any
 
 from fluxer_client.events import MessageCreate
 from fluxer_client.rest import FluxerREST
-from lamppost_fluxer import admin, poll_count, polls, render, text
+from lamppost.domain import poll_count, polls
+from lamppost_fluxer import admin, render, text
 from lamppost.domain import cards
 from lamppost_fluxer.card_commands import chunks
 from lamppost.domain.locks import CardLocks

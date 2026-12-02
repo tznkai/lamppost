@@ -14,10 +14,11 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from fluxer_client.rest import FluxerHTTPError
-from lamppost_fluxer import mirrors, play_now, polls
+from lamppost.domain import play_now, polls
+from lamppost_fluxer import mirrors
 from lamppost.domain import sessions
 from lamppost.logs import log_event
-from lamppost_fluxer.play_now import PlayNow
+from lamppost.domain.play_now import PlayNow
 
 if TYPE_CHECKING:   # type-only: card_commands imports this module to end a scope, so it is not imported at run time
     from lamppost_fluxer.card_commands import CardContext

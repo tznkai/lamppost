@@ -23,7 +23,8 @@ from fluxer_client.roles import RoleCache
 from fluxer_client.rest import FluxerREST, encode_emoji
 from tests import fluxer_seed
 from tests.dbutil import open_test_db
-from lamppost_fluxer import bindings, interaction_settings, play_now, text, rsvp_reactions
+from lamppost.domain import interaction_settings, play_now
+from lamppost_fluxer import bindings, text, rsvp_reactions
 from lamppost.domain import sessions
 from tests.session_util import shown_session, session_by_message
 from lamppost.domain import cards, subscriptions
@@ -31,7 +32,7 @@ from lamppost.domain.locks import CardLocks
 from lamppost.domain.cards import ChannelLink
 from lamppost_fluxer.config import Config
 from lamppost.store.db import Database
-from lamppost_fluxer.dm_backoff import DmBackoff
+from lamppost.domain.dm_backoff import DmBackoff
 from lamppost_fluxer.dm_router import NonAdminLimiter
 from lamppost_fluxer.games import BotIdentity, GamesGuild
 from lamppost_fluxer.interactions import Interactions

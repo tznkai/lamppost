@@ -26,7 +26,7 @@ from lamppost.domain import cards
 from lamppost.jobs import purge as purge_module
 from lamppost_fluxer.config import Config
 from lamppost.store.db import Database
-from lamppost_fluxer.dm_backoff import DmBackoff
+from lamppost.domain.dm_backoff import DmBackoff
 from lamppost.logs import FIELDS_ATTR
 from lamppost_fluxer.pacer import ChannelPacer
 from lamppost.jobs.purge import PurgeResult, purge, purge_loop, run_purge, write_status

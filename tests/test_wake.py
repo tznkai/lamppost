@@ -17,7 +17,8 @@ import pytest
 from fluxer_client.rest import FluxerREST
 from tests import fluxer_seed
 from tests.dbutil import open_test_db
-from lamppost_fluxer import notify, render, wake_requests
+from lamppost.domain import wake_requests
+from lamppost_fluxer import notify, render
 from lamppost.domain import cards
 from lamppost.domain.locks import CardLocks
 from lamppost.domain.cards import ManagerRef

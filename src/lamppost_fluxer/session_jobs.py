@@ -19,7 +19,7 @@ from lamppost.logs import log_event
 from lamppost.store.db import Database
 from lamppost_fluxer import bindings
 from lamppost_fluxer.config import Config
-from lamppost_fluxer.dm_backoff import DmBackoff
+from lamppost.domain.dm_backoff import DmBackoff
 from lamppost_fluxer.session_chat import SessionChat, make_deps
 from lamppost_fluxer.session_flow import SessionFlow
 from lamppost_fluxer.session_post import SessionPost

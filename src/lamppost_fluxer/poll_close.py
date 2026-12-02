@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from functools import partial
 from typing import Any
 
-from lamppost_fluxer import poll_count, polls
+from lamppost.domain import poll_count, polls
 from lamppost.domain.locks import CardLocks
 from lamppost.store.db import Database
 from lamppost.logs import log_event

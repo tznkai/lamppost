@@ -13,7 +13,8 @@ import aiohttp
 import pytest
 
 from tests.dbutil import open_test_db
-from lamppost_fluxer import render, wake_requests
+from lamppost.domain import wake_requests
+from lamppost_fluxer import render
 from lamppost.domain import cards
 from lamppost_fluxer.card_commands import LIST_CHUNK
 from lamppost.store.db import Database

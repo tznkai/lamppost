@@ -15,7 +15,7 @@ import pytest
 
 from fluxer_client.rest import FluxerREST
 from tests.dbutil import open_test_db
-from lamppost_fluxer import interaction_settings
+from lamppost.domain import interaction_settings
 from lamppost.domain import cards
 from lamppost.domain.cards import ChannelLink, FollowRole
 from lamppost_fluxer.config import Config

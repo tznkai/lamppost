@@ -21,14 +21,15 @@ import pytest
 from fluxer_client.rest import FluxerREST
 from tests import fluxer_seed
 from tests.dbutil import open_test_db
-from lamppost_fluxer import play_now, render, wake_requests
+from lamppost.domain import play_now, wake_requests
+from lamppost_fluxer import render
 from lamppost.domain import cards
 from lamppost.domain.locks import CardLocks
 from lamppost.domain.cards import ChannelLink
 from lamppost_fluxer.config import Config
 from lamppost.store.db import Database
 from lamppost_fluxer.poller import Poller
-from lamppost_fluxer.polls import Poll, PollOption, PollView, Vote
+from lamppost.domain.polls import Poll, PollOption, PollView, Vote
 from lamppost.domain.resolver import CardStatus, StatusKind
 from lamppost.domain.rsvp import Counts
 from lamppost.domain.sessions import Session

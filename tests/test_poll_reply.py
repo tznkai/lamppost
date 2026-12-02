@@ -7,7 +7,8 @@ from __future__ import annotations
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from lamppost_fluxer import poll_reply, text
+from lamppost.domain import poll_reply
+from lamppost_fluxer import text
 from lamppost.domain import session_time
 
 NY = ZoneInfo("America/New_York")

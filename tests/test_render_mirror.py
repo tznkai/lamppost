@@ -10,7 +10,7 @@ from typing import Any
 
 from lamppost_fluxer import render
 from lamppost.domain.cards import ChannelLink
-from lamppost_fluxer.polls import Poll, PollOption, PollView, Vote
+from lamppost.domain.polls import Poll, PollOption, PollView, Vote
 from lamppost.domain.rsvp import Counts
 from lamppost.domain.sessions import Session
 from tests.test_render import make_card

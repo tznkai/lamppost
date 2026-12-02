@@ -23,7 +23,7 @@ from lamppost.domain import sessions
 from tests.session_util import shown_session
 from lamppost.domain import cards
 from lamppost_fluxer.config import Config
-from lamppost_fluxer.dm_backoff import DmBackoff
+from lamppost.domain.dm_backoff import DmBackoff
 from lamppost_fluxer.interactions import GamesChannelRefused
 from lamppost.logs import FIELDS_ATTR
 from lamppost_fluxer.pacer import ChannelPacer

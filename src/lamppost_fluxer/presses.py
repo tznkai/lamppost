@@ -22,14 +22,15 @@ from typing import Literal, Protocol
 
 from fluxer_client import events
 from fluxer_client.rest import FluxerHTTPError, FluxerREST
-from lamppost_fluxer import bindings, interaction_settings, mirrors, notify, play_now, polls, text, rsvp_reactions
+from lamppost.domain import interaction_settings, play_now, polls
+from lamppost_fluxer import bindings, mirrors, notify, text, rsvp_reactions, reaction_health
 from lamppost.domain import sessions
 from lamppost.domain import rsvp
 from lamppost.domain import cards
 from lamppost.domain.subscriptions import Subscription
 from lamppost_fluxer.config import Config
 from lamppost.store.db import Database
-from lamppost_fluxer.dm_backoff import DmBackoff
+from lamppost.domain.dm_backoff import DmBackoff
 from lamppost_fluxer.games import BotIdentity, GamesGuild
 from lamppost.logs import log_event
 from lamppost_fluxer.pacer import ChannelPacer
@@ -155,7 +156,7 @@ def _lookup(conn, channel_id: str, message_id: str) -> _Lookup | None:
     card_id, kind, sub, mirror_of = found
     switched_on = interaction_settings.enabled(conn) and not interaction_settings.card_off(conn, card_id)
     return _Lookup(card_id=card_id, kind=kind, switched_on=switched_on,
-                   degraded=interaction_settings.is_degraded(conn, channel_id), sub=sub, mirror_of=mirror_of)
+                   degraded=reaction_health.is_degraded(conn, channel_id), sub=sub, mirror_of=mirror_of)
 
 
 def _find_poll(conn, channel_id: str, message_id: str) -> int | None:
@@ -320,7 +321,7 @@ class Presses:
         channel = event.channel_id
         if degraded:
             # A degraded channel is retried at most once a day. Until then no removal is attempted at all.
-            claimed = await self._db.run(lambda c: interaction_settings.claim_retry(c, channel, int(now), DAY))
+            claimed = await self._db.run(lambda c: reaction_health.claim_retry(c, channel, int(now), DAY))
             if not claimed:
                 return
             try:
@@ -329,7 +330,7 @@ class Presses:
                 if exc.status == 404:
                     # A 404 means the reaction was already gone, which says nothing about permission. The retry is
                     # given back, so the next press may try again today.
-                    await self._db.run(lambda c: interaction_settings.release_retry(c, channel, int(now), DAY))
+                    await self._db.run(lambda c: reaction_health.release_retry(c, channel, int(now), DAY))
                     log_event(log, "reaction_retry_inconclusive", channel_id=channel)
                     return
                 self._log_removal_failure(channel, exc)
@@ -337,7 +338,7 @@ class Presses:
             except Exception as exc:  # noqa: BLE001 - a failed retry leaves the channel degraded
                 self._log_removal_failure(channel, exc)
                 return
-            await self._db.run(lambda c: interaction_settings.clear_degraded(c, channel))
+            await self._db.run(lambda c: reaction_health.clear_degraded(c, channel))
             log_event(log, "reaction_degraded_cleared", channel_id=channel)
             return
         try:
@@ -355,7 +356,7 @@ class Presses:
         await self._rest.remove_reaction(event.channel_id, event.message_id, event.emoji.name, event.user_id)
 
     async def _degrade(self, channel: str, now: float) -> None:
-        newly = await self._db.run(lambda c: interaction_settings.mark_degraded(c, channel, int(now)))
+        newly = await self._db.run(lambda c: reaction_health.mark_degraded(c, channel, int(now)))
         if not newly:
             return   # already degraded: the admins heard once
         await notify.dm_admins(self._rest, self._config, text.REACTION_DEGRADED_ALERT.format(channel_id=channel),

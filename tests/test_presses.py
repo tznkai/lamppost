@@ -21,7 +21,8 @@ from fluxer_client import events
 from fluxer_client.rest import FluxerREST, encode_emoji
 from tests import fluxer_seed
 from tests.dbutil import open_test_db
-from lamppost_fluxer import interaction_settings, play_now, polls, text
+from lamppost.domain import interaction_settings, play_now, polls
+from lamppost_fluxer import text, reaction_health
 from lamppost.domain import cards, subscriptions
 from lamppost_fluxer.config import Config
 from lamppost.store.db import Database
@@ -547,7 +548,7 @@ async def test_a_403_on_removal_degrades_the_channel_and_dms_each_admin_once(har
     h = await harness()
     forbid_removals(h.state, GAMES, CARD_MSG, WAKE_EMOJI, PRESSER)
     await h.presses.on_reaction(reaction_add())
-    assert await h.db.run(lambda c: interaction_settings.is_degraded(c, GAMES))
+    assert await h.db.run(lambda c: reaction_health.is_degraded(c, GAMES))
     assert len(open_dms_for(h.state, ADMIN)) == 1
     assert dm_texts(h.state, ADMIN) == [text.REACTION_DEGRADED_ALERT.format(channel_id=GAMES)]
     assert len(deletes(h.state)) == 1
@@ -562,7 +563,7 @@ async def test_a_403_on_removal_degrades_the_channel_and_dms_each_admin_once(har
 
 async def test_a_removal_in_a_degraded_channel_is_not_a_press(harness) -> None:
     h = await harness()
-    await h.db.run(lambda c: interaction_settings.mark_degraded(c, GAMES, 0))
+    await h.db.run(lambda c: reaction_health.mark_degraded(c, GAMES, 0))
     await h.presses.on_reaction(reaction_remove())
     assert h.handler.presses == []
     assert h.state.requests == []
@@ -570,24 +571,24 @@ async def test_a_removal_in_a_degraded_channel_is_not_a_press(harness) -> None:
 
 async def test_a_degraded_channel_retries_once_a_day_and_clears_on_success(harness) -> None:
     h = await harness()
-    await h.db.run(lambda c: interaction_settings.mark_degraded(c, GAMES, 0))
+    await h.db.run(lambda c: reaction_health.mark_degraded(c, GAMES, 0))
     h.clock.now = 5
     await h.presses.on_reaction(reaction_add())
     assert deletes(h.state) == []
     h.clock.now = DAY + 1
     await h.presses.on_reaction(reaction_add(user=PRESSER_2))
     assert len(deletes(h.state)) == 1
-    assert not await h.db.run(lambda c: interaction_settings.is_degraded(c, GAMES))
+    assert not await h.db.run(lambda c: reaction_health.is_degraded(c, GAMES))
 
 
 async def test_a_failed_retry_stays_degraded_with_no_dm_and_no_second_try_that_day(harness) -> None:
     h = await harness()
-    await h.db.run(lambda c: interaction_settings.mark_degraded(c, GAMES, 0))
+    await h.db.run(lambda c: reaction_health.mark_degraded(c, GAMES, 0))
     forbid_removals(h.state, GAMES, CARD_MSG, WAKE_EMOJI, PRESSER)
     h.clock.now = DAY + 1
     await h.presses.on_reaction(reaction_add())
     assert len(deletes(h.state)) == 1
-    assert await h.db.run(lambda c: interaction_settings.is_degraded(c, GAMES))
+    assert await h.db.run(lambda c: reaction_health.is_degraded(c, GAMES))
     assert open_dms_for(h.state, ADMIN) == []
     h.clock.now = DAY + 2
     await h.presses.on_reaction(reaction_add(user=PRESSER_2))
@@ -605,7 +606,7 @@ async def test_two_presses_in_flight_that_both_get_403_dm_each_admin_once_and_lo
     await asyncio.gather(h.presses.on_reaction(reaction_add()),
                          h.presses.on_reaction(reaction_add(user=PRESSER_2, message=SECOND_MSG)))
     assert len(deletes(h.state)) == 2
-    assert await h.db.run(lambda c: interaction_settings.is_degraded(c, GAMES))
+    assert await h.db.run(lambda c: reaction_health.is_degraded(c, GAMES))
     assert len(open_dms_for(h.state, ADMIN)) == 1
     assert dm_texts(h.state, ADMIN) == [text.REACTION_DEGRADED_ALERT.format(channel_id=GAMES)]
     assert len([r for r in panel_records(caplog) if r.getMessage() == "reaction_degraded"]) == 1
@@ -614,13 +615,13 @@ async def test_two_presses_in_flight_that_both_get_403_dm_each_admin_once_and_lo
 async def test_a_404_on_a_retry_is_inconclusive_and_does_not_spend_the_day(harness, caplog) -> None:
     caplog.set_level(logging.INFO, logger="lamppost_fluxer")
     h = await harness()
-    await h.db.run(lambda c: interaction_settings.mark_degraded(c, GAMES, 0))
+    await h.db.run(lambda c: reaction_health.mark_degraded(c, GAMES, 0))
     not_found_removals(h.state, GAMES, CARD_MSG, WAKE_EMOJI, PRESSER)
     not_found_removals(h.state, GAMES, SECOND_MSG, WAKE_EMOJI, PRESSER_2)
     h.clock.now = DAY + 1
     await h.presses.on_reaction(reaction_add())
     assert len(deletes(h.state)) == 1
-    assert await h.db.run(lambda c: interaction_settings.is_degraded(c, GAMES))
+    assert await h.db.run(lambda c: reaction_health.is_degraded(c, GAMES))
     assert open_dms_for(h.state, ADMIN) == []
     [inconclusive] = [r for r in panel_records(caplog) if r.getMessage() == "reaction_retry_inconclusive"]
     assert inconclusive.panel_fields == {"channel_id": GAMES}
@@ -629,7 +630,7 @@ async def test_a_404_on_a_retry_is_inconclusive_and_does_not_spend_the_day(harne
     h.clock.now = DAY + 2
     await h.presses.on_reaction(reaction_add(user=PRESSER_2, message=SECOND_MSG))
     assert len(deletes(h.state)) == 2
-    assert await h.db.run(lambda c: interaction_settings.is_degraded(c, GAMES))
+    assert await h.db.run(lambda c: reaction_health.is_degraded(c, GAMES))
     assert open_dms_for(h.state, ADMIN) == []
 
 

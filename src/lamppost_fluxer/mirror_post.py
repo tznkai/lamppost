@@ -18,7 +18,7 @@ from lamppost.domain import subscriptions
 from lamppost.domain.cards import Card
 from lamppost_fluxer.config import Config
 from lamppost.store.db import Database
-from lamppost_fluxer.games_guard import GamesChannelRefused
+from lamppost.domain.games_guard import GamesChannelRefused
 from lamppost.logs import log_event
 from lamppost.domain.subscriptions import Subscription
 

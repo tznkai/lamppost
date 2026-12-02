@@ -770,6 +770,8 @@ def test_the_core_imports_no_module_named_text(tmp_path):
 # Core code holds no user-facing text (AC3.4). Text belongs in the adapter's text.py; the core returns reason keys.
 CORE_PROSE_SQL = re.compile(
     r"^\s*(SELECT|INSERT|UPDATE|DELETE|WITH|CREATE|DROP|ALTER|PRAGMA|BEGIN|COMMIT|ROLLBACK|REPLACE)\b", re.IGNORECASE)
+# A SQL clause passed to a store helper (`_polls(conn, "WHERE id = ?")`). Upper case only, so a sentence is not skipped.
+CORE_PROSE_SQL_CLAUSE = re.compile(r"^\s*(WHERE|ORDER BY|LIMIT|GROUP BY|HAVING|AND|OR)\b")
 IDENTIFIER_LIST = re.compile(r"^\s*[A-Za-z0-9_.]+(\s*,\s*[A-Za-z0-9_.]+)*\s*$")
 TWO_WORDS = re.compile(r"[A-Za-z]+\s+[A-Za-z]+")
 # Strings that look like prose but are not user-facing. Each entry needs a reason; the goal is an empty set.
@@ -824,7 +826,8 @@ def _is_docstring(node: ast.AST, parents: dict[int, ast.AST]) -> bool:
 
 
 def _prose_skipped(node: ast.AST, text: str, parents: dict[int, ast.AST]) -> bool:
-    if _is_docstring(node, parents) or CORE_PROSE_SQL.match(text) or IDENTIFIER_LIST.match(text):
+    if _is_docstring(node, parents) or CORE_PROSE_SQL.match(text) or CORE_PROSE_SQL_CLAUSE.match(text) \
+            or IDENTIFIER_LIST.match(text):
         return True
     if text in CORE_TEXT_ALLOWED:
         return True

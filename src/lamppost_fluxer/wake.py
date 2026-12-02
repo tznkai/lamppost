@@ -15,19 +15,20 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from fluxer_client.rest import FluxerHTTPError, FluxerREST
-from lamppost_fluxer import notify, render, text, wake_requests
+from lamppost.domain import wake_requests
+from lamppost_fluxer import notify, render, text
 from lamppost.domain import cards
 from lamppost.domain.locks import CardLocks
 from lamppost.domain.cards import Card
 from lamppost_fluxer.config import Config
 from lamppost.store.db import Database
-from lamppost_fluxer.dm_backoff import DmBackoff
+from lamppost.domain.dm_backoff import DmBackoff
 from lamppost.logs import log_event
 from lamppost.domain.resolver import CardStatus, StatusKind
 from lamppost_fluxer.status_text import status_label
 from lamppost_sources import pterodactyl
 from lamppost_sources.registry import Sources
-from lamppost_fluxer.wake_requests import AdminDm
+from lamppost.domain.wake_requests import AdminDm
 
 log = logging.getLogger(__name__)
 NO_MENTIONS = {"parse": []}

@@ -20,7 +20,8 @@ from fluxer_client import events
 from fluxer_client.rest import FluxerREST
 from tests import fluxer_seed
 from tests.dbutil import open_test_db
-from lamppost_fluxer import interaction_settings, rsvp_reactions
+from lamppost.domain import interaction_settings
+from lamppost_fluxer import rsvp_reactions
 from tests.session_util import shown_session
 from lamppost.domain import cards
 from lamppost_fluxer.config import Config

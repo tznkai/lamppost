@@ -28,7 +28,8 @@ from fluxer_client.rest import FluxerREST
 from fluxer_client.roles import RoleCache
 from tests import fluxer_seed
 from tests.dbutil import open_test_db
-from lamppost_fluxer import admin, mirrors, play_now, polls, render, text, wake_requests
+from lamppost.domain import play_now, polls, wake_requests
+from lamppost_fluxer import admin, mirrors, render, text
 from lamppost.domain import sessions
 from tests.session_util import shown_session
 from lamppost.domain import cards, subscriptions
@@ -38,7 +39,7 @@ from lamppost_fluxer.card_commands import CardContext
 from lamppost.domain.locks import CardLocks
 from lamppost_fluxer.config import Config
 from lamppost.store.db import Database
-from lamppost_fluxer.dm_backoff import DmBackoff
+from lamppost.domain.dm_backoff import DmBackoff
 from lamppost_fluxer.dm_router import NonAdminLimiter
 from lamppost_fluxer.games import BotIdentity, GamesGuild
 from lamppost_fluxer.interactions import Interactions

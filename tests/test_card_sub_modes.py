@@ -19,12 +19,13 @@ from fluxer_client import events
 from fluxer_client.roles import RoleCache
 from tests import fluxer_seed
 from tests.dbutil import open_test_db
-from lamppost_fluxer import bindings, card_commands, mirrors, play_now, polls, text, rsvp_reactions
+from lamppost.domain import play_now, polls
+from lamppost_fluxer import bindings, card_commands, mirrors, text, rsvp_reactions, poll_view
 from lamppost.domain import sessions
 from tests.session_util import shown_session
 from lamppost.domain import cards, subscriptions
 from lamppost.store.db import Database
-from lamppost_fluxer.dm_backoff import DmBackoff
+from lamppost.domain.dm_backoff import DmBackoff
 from lamppost_fluxer.dm_router import NonAdminLimiter
 from lamppost_fluxer.games import BotIdentity, GamesGuild
 from lamppost_fluxer.interactions import Interactions
@@ -885,7 +886,7 @@ async def test_a_far_vote_and_a_far_rsvp_through_a_both_copy_survive_its_move_to
     assert still is not None and still.state == "open"
     flows.poll_post.changed(poll_id)
     await flows.poll_post.flush(poll_id)
-    view = await world.db.run(lambda c: polls.view(c, poll_id))
+    view = await world.db.run(lambda c: poll_view.view(c, poll_id))
     assert view is not None and view.answered == 1
     assert await world.db.run(lambda c: polls.picks(c, poll_id, FAR_VOTER)) != []
     assert embed_text(world, HOME_PLAY, poll.message_id) == voted_desc
