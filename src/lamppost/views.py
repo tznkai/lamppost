@@ -46,7 +46,7 @@ class PlayNowCall:
     status: CardStatus | None
     offers_wake: bool
     state: str                       # "live" | "expired"
-    playing_count: int
+    playing_count: int | None      # None when the count could not be read (an ended call may show no count)
     expires_at: int
     created_at: int
     mention_role: RoleRef | None

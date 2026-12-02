@@ -109,9 +109,9 @@ Paths are relative to this directory.
 
 - `src/lamppost_fluxer/interactions.py:85` `return {"parse": []}` — a play-now message with no follow role mentions nobody.
 - `src/lamppost_fluxer/interactions.py:86` `return {"parse": [], "roles": [role_id], "replied_user": False}` — the play-now role ping. Only the follow role of the play-now post's own scope can be mentioned, and only when the core's `mention_role` has matched it (`_scope_role_in` turns that reference back into the id).
-- `src/lamppost/usecases/play_now.py:55` `if role is None or community is None or role.guild_id != community:` — the scope-role community check, made by the core: a role from another community is never mentioned.
-- `src/lamppost_fluxer/interactions.py:473` `if channel_id == self._config.games_channel_id:` — the play-now guard in `send_play_now`. A play-now message is never sent to the games channel.
-- `src/lamppost_fluxer/interactions.py:474` `raise GamesChannelRefused` — the refusal happens before any REST call.
+- `src/lamppost/usecases/play_now.py:86` `if role is None or community is None or role.guild_id != community:` — the scope-role community check, made by the core: a role from another community is never mentioned.
+- `src/lamppost_fluxer/interactions.py:492` `if channel_id == self._config.games_channel_id:` — the play-now guard in `send_play_now`. A play-now message is never sent to the games channel.
+- `src/lamppost_fluxer/interactions.py:493` `raise GamesChannelRefused` — the refusal happens before any REST call.
 
 ## Purge deletion
 
@@ -395,8 +395,8 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 
 - `src/lamppost_fluxer/mirror_post.py:82` `allowed_mentions if allowed_mentions is not None else NO_MENTIONS` — the first post of a mirror carries the caller's allowed mentions (a play-now mirror pings only its own copy's role), and every other post carries none.
 - `src/lamppost_fluxer/mirror_post.py:140` `allowed_mentions=NO_MENTIONS, **_content_field(payload))` — every mirror edit sends empty allowed mentions, so an edit never re-pings anyone.
-- `src/lamppost_fluxer/interactions.py:417` `allowed_mentions=play_now_mentions(role_id))` — a play-now mirror's post mentions only the role its own copy resolved, or nobody.
-- `src/lamppost_fluxer/interactions.py:431` `role = _scope_role_in(scope.scope_for_sub(conn, card, sub), sub.guild_id)` — a mirror takes only the copy's own community role, so no other subscription's role can be mentioned in it.
+- `src/lamppost_fluxer/interactions.py:436` `allowed_mentions=play_now_mentions(role_id))` — a play-now mirror's post mentions only the role its own copy resolved, or nobody.
+- `src/lamppost_fluxer/interactions.py:450` `role = _scope_role_in(scope.scope_for_sub(conn, card, sub), sub.guild_id)` — a mirror takes only the copy's own community role, so no other subscription's role can be mentioned in it.
 - `src/lamppost_fluxer/poll_post.py:89` `if via_sub_id is None:` — a home ballot links the home poll, and a far ballot links only its subscription's mirror, or nothing.
 - `src/lamppost_fluxer/poll_post.py:120` `None if poll.session_id is None else session_jump(conn, poll.session_id, row.sub_id)` — each poll mirror's session link is its own copy's session mirror, or plain text: never the home session (AC3.6).
 - `src/lamppost_fluxer/session_post.py:36` `via = sessions.presence_via(conn, session.id, user_id)` — a session DM links a far user's own mirror, and the home message only for a user with no far origin.
@@ -419,6 +419,8 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 - `src/lamppost_fluxer/card_commands.py:625` `cancel_card_sessions_locked(card_id, actor)` — archive cancels the upcoming sessions of every scope in one call under the card lock, before any poll is closed or other message is touched. The default scope is every scope, so a redirect copy's session is cancelled too.
 - `src/lamppost_fluxer/card_commands.py:693` `close_locked(poll.id, outcome_override="none")` — archive closes every open poll of the card, in every scope, with no winner (`polls.open_for_card_any`). A failed close is logged and the archive goes on.
 - `src/lamppost_fluxer/card_commands.py:633` `end_play_now_locked(live, counts)` — archive expires every live play-now post of every scope, and their mirrors get the end edit. The reactions of each post and of its mirrors are listed before the mirror rows are deleted, and cleared after the lock.
+- `src/lamppost/usecases/play_now.py:131` `if not await deps.db.run(lambda c, row_id=pn.id: play_now.expire_if(c, row_id)):` — the play-now expiry is a compare-and-set: a row another caller already expired is skipped, so its message is edited once.
+- `src/lamppost/usecases/play_now.py:154` `async with deps.locks.get(pn.card_id):` — each due call expires under its card's lock, and its reactions are cleared only after that lock is released.
 - `src/lamppost_fluxer/card_commands.py:638` `delete_mirrors_locked(ctx, sub.id)` — archive deletes each subscription's mirrors before the copies and the card's message. Any failed mirror delete (not a 404) is named in the reply and never stops the archive.
 - `src/lamppost/jobs/server_tick.py:221` `if not await self._db.run(lambda c: subscriptions.pause(` — the copy-pause compare-and-set: only the call that changes an active row sends the admin DMs, so a paused copy is announced once.
 - `src/lamppost_fluxer/chat.py:269` `return ShowOutcome.FORBIDDEN` — a 403 on a copy's post or edit pauses the copy; the copy's message is not retried until an admin resubscribes.

@@ -132,6 +132,22 @@ class _PlayNowPress:
         return ShowOutcome.OK
 
 
+class _PlayNowEnds:
+    """The chat side of an expiry: the core shows each expired call through `update`, and the owner edits its message
+    and mirrors. Expiry never posts, so `show` is refused."""
+
+    name = CHAT_NAME
+
+    def __init__(self, owner: Interactions) -> None:
+        self._owner = owner
+
+    async def update(self, surface: SurfaceRef, view: object) -> ShowOutcome:
+        if surface.kind != "play_now" or not isinstance(view, PlayNowCall) or view.play_now_id is None:
+            return ShowOutcome.FAILED
+        await self._owner._show_ended(view)
+        return ShowOutcome.OK
+
+
 class Interactions:
     def __init__(self, *, db: Database, rest: FluxerREST, config: Config, locks: CardLocks, games_guild: GamesGuild,
                  seeder: Seeder, pacer: ChannelPacer, identity: BotIdentity, roles: RoleCache,
@@ -172,6 +188,9 @@ class Interactions:
                                                                      session_post=session_post, backoff=backoff)
             self._session_deps = make_deps(db=db, locks=locks, chat=session_chat, config=config, clock=clock,
                                            tickets=self._tickets)
+        self._end_deps = uc_play_now.PlayNowEndDeps(
+            db=db, clock=clock, chat=_PlayNowEnds(self), locks=locks, count_playing=self._count_for_end,
+            reactions_locked=self.reaction_targets, clear_after_lock=self.clear_reactions)
 
     async def handle(self, press: Press) -> None:
         match press.action:
@@ -569,21 +588,10 @@ class Interactions:
             return None
 
     async def expire_play_now(self) -> None:
-        """Ends each play-now message whose expiry has passed (AC4.10). The reactor counts are read before the card's
-        lock, so no reactor read holds it. Each message is expired once, under its card's lock, and its reactions are
-        removed after the lock is released. A failure on one message is logged, and the other due messages still end."""
-        now = int(self._clock())
-        for pn in await self._db.run(lambda c: play_now.due(c, now)):
-            try:
-                counts = await self.count_play_now([pn])
-                async with self._locks.get(pn.card_id):
-                    ended = await self.end_play_now_locked([pn], counts)
-                    targets = await self.reaction_targets(ended)
-            except Exception as exc:  # noqa: BLE001 - one message's failure must not stop the others
-                log_event(log, "play_now_expire_failed", level=logging.WARNING, card_id=pn.card_id,
-                          **_failure_fields(exc))
-                targets = []
-            await self.clear_reactions(targets)
+        """Ends each play-now message whose expiry has passed (AC4.10). The core decides which rows expire and holds each
+        row's card lock around its update. The reactor counts are read here, before the lock, and the reaction clears
+        run after it. A failure on one message is logged, and the other due messages still end."""
+        await uc_play_now.expire_play_now(self._end_deps)
 
     async def count_play_now(self, rows: Iterable[play_now.PlayNow]) -> dict[int, int]:
         """The reactor counts that ended messages will show, keyed by play-now id. Call before taking the card lock. A
@@ -600,19 +608,8 @@ class Interactions:
         """Expires each row that is still live and edits its message to the ended wording, with the count from `counts`
         (no REST read here, so it is safe under the lock). Returns the rows this call expired: their reactions are
         removed by clear_reactions after the lock is released, for the targets reaction_targets gives them. The caller
-        holds the card's lock."""
-        ended: list[play_now.PlayNow] = []
-        for pn in rows:
-            try:
-                if not await self._expire(pn.id):
-                    continue
-                ended.append(pn)
-                self._recount_applied.pop(pn.message_id, None)   # an ended message keeps no recount ticket
-                await self._end_message(pn, counts.get(pn.id))
-            except Exception as exc:  # noqa: BLE001 - one row's failure must not stop the others
-                log_event(log, "play_now_expire_failed", level=logging.WARNING, card_id=pn.card_id,
-                          **_failure_fields(exc))
-        return ended
+        holds the card's lock. The core decides the expiry; the edit comes back through `_PlayNowEnds`."""
+        return await uc_play_now.end_play_now_locked(self._end_deps, rows, counts)
 
     async def reaction_targets(self, rows: Iterable[play_now.PlayNow]) -> list[tuple[str, str]]:
         """The (channel, message) pairs whose reactions an ended play-now post leaves: its own message and each stored
@@ -629,22 +626,19 @@ class Interactions:
         for channel_id, message_id in targets:
             await self._remove_reactions_at(channel_id, message_id)
 
-    async def _expire(self, play_now_id: int) -> bool:
-        """Expires one row if it is still live. Returns whether this call expired it."""
-        return await self._db.run(lambda c: play_now.expire_if(c, play_now_id))
-
-    async def _end_message(self, pn: play_now.PlayNow, playing: int | None) -> None:
-        """Edits an expiring call's home message and its mirrors to the ended wording, with the count read just before
-        the lock. Runs under the lock."""
-        card = await self._db.run(lambda c: cards.get_by_id(c, pn.card_id))
-        if card is None:
+    async def _show_ended(self, view: PlayNowCall) -> None:
+        """Edits an expired call's home message and its mirrors to the ended wording, from the core's expired view. The
+        row is already expired, so it is read by id. Runs under the card's lock."""
+        pn = await self._db.run(lambda c: play_now.get_by_id(c, view.play_now_id))
+        if pn is None:
             return
+        self._recount_applied.pop(pn.message_id, None)   # an ended message keeps no recount ticket
         try:
-            await self._edit_play_now(card, pn, playing=playing, ended=True)
+            await self._edit_play_now(view.card, pn, playing=view.playing_count, ended=True)
         except Exception as exc:  # noqa: BLE001 - a failed edit is logged; the reactions are removed all the same
             log_event(log, "play_now_end_failed", level=logging.WARNING, card_id=pn.card_id, channel_id=pn.channel_id,
                       **_failure_fields(exc))
-        await self._sync_play_now_mirrors(card, pn, playing=playing, ended=True)
+        await self._sync_play_now_mirrors(view.card, pn, playing=view.playing_count, ended=True)
 
     async def _remove_reactions_at(self, channel_id: str, message_id: str) -> None:
         await self._pacer.wait(channel_id)
