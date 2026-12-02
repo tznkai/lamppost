@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from tests.migration_util import open_at
-from tests.v10_fixture import seed_v10
+from tests.v10_fixture import HASH, seed_v10
 
 PLAY_NOW_MESSAGE_ID_SQL = "SELECT play_now_id, message_id FROM fluxer_play_now_message"
 ORIGIN_SQL = "SELECT session_id, user_id, choice, via_message_id FROM fluxer_rsvp_origin"
@@ -56,11 +56,11 @@ def test_every_mirror_kind_is_copied_with_its_key(tmp_path: Path, monkeypatch: p
 
     _migrate(path, monkeypatch)
 
-    assert _rows(path, "SELECT id, sub_id, channel_id, message_id, session_id, poll_id, play_now_id "
+    assert _rows(path, "SELECT id, sub_id, channel_id, message_id, session_id, poll_id, play_now_id, content_hash "
                        "FROM fluxer_mirror_message ORDER BY id") == [
-        (1, 2, "3003", "5007", 1, None, None),
-        (2, 2, "3003", "5010", None, 1, None),
-        (3, 2, "3003", "5011", None, None, 1),
+        (1, 2, "3003", "5007", 1, None, None, HASH),
+        (2, 2, "3003", "5010", None, 1, None, None),
+        (3, 2, "3003", "5011", None, None, 1, None),
     ]
 
 
