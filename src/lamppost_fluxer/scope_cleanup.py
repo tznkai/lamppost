@@ -80,7 +80,7 @@ async def end_scope_locked(ctx: CardContext, card_id: int, sub_id: int, actor: s
 async def end_scope_after_lock(ctx: CardContext, ended: ScopeEnded) -> None:
     """Clears the reactions of the ended play-now posts and their mirrors. Call after the card's lock is released."""
     _require_wiring(ctx)
-    await ctx.play_now_ender.clear_reactions(ended.reactions)
+    await ctx.play_now_ender.clear_reactions(ended.clears)
 
 
 async def delete_mirrors_locked(ctx: CardContext, sub_id: int) -> tuple[str, ...]:

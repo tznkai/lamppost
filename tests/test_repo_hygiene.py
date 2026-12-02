@@ -874,3 +874,88 @@ def core_named_text_offenders(root: Path) -> list[str]:
             if "text" in module.split("."):
                 offenders.append(f"{path.relative_to(root)}: {module}")
     return offenders
+
+
+# The core's chat-neutral vocabulary (AC3.7). The planted literals use escapes, so this file carries no emoji itself.
+def _core_tree(root: Path, files: dict[str, str]) -> Path:
+    for name, text in files.items():
+        path = root / "src" / "lamppost" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, "utf-8")
+    return root
+
+
+# A case-insensitive word match. `guild` is not here: guild ids are opaque place ids the core stores.
+CORE_VOCABULARY = re.compile(r"snowflake|emoji|embed|reaction|allowed_mentions|webhook", re.IGNORECASE)
+# Emoji and symbol ranges that a chat renders as pictures, plus the variation selector that makes one.
+CHAT_SYMBOL = re.compile("[\U0001F000-\U0001FAFF\u2600-\u27BF\uFE0F]")
+# Legacy SQL names the core migrations 0014 and 0015 rename or drop. Exact tokens, in .sql files only.
+LEGACY_SQL_NAMES = frozenset({"rsvp_reaction", "reaction_degraded"})
+LEGACY_SQL_TOKEN = re.compile(r"\b(?:" + "|".join(sorted(LEGACY_SQL_NAMES)) + r")\b")
+CORE_SQL_FIRST_VERSION = 11   # released migrations 0001-0010 cannot be edited, so they are not scanned
+
+
+def core_vocabulary_files(root: Path) -> list[Path]:
+    """The core's Python files and the unreleased-or-later core migrations (0011 and up)."""
+    core = root / "src" / "lamppost"
+    migrations = core / "store" / "migrations"
+    sql = [path for path in sorted(migrations.glob("*.sql")) if path.name[:4].isdigit()
+           and int(path.name[:4]) >= CORE_SQL_FIRST_VERSION]
+    return sorted(core.rglob("*.py")) + sql
+
+
+def core_vocabulary_offenders(root: Path) -> list[str]:
+    """`path:line` for each line of the core's code, strings and comments that names chat vocabulary, or holds an
+    emoji or symbol character. In .sql files the exact legacy tokens are not counted. A finding names the location
+    only, never the matched text."""
+    offenders = []
+    for path in core_vocabulary_files(root):
+        is_sql = path.suffix == ".sql"
+        for number, line in enumerate(path.read_text("utf-8").splitlines(), start=1):
+            checked = LEGACY_SQL_TOKEN.sub("", line) if is_sql else line
+            if CORE_VOCABULARY.search(checked) or CHAT_SYMBOL.search(checked):
+                offenders.append(f"{path.relative_to(root)}:{number}")
+    return offenders
+
+
+@pytest.mark.parametrize("source", [
+    'x = "\U0001F514"\n',                          # an emoji literal
+    'def is_snowflake(v): ...\n',                  # a snowflake name
+    '# add the reaction\nx = 1\n',                 # a reaction in a comment
+    'EMBED_LIMIT = 6000\n',                        # an embed name
+    'rsvp_reaction = 1\n',                         # a legacy SQL name is not exempt in Python
+    'x = "✓"\n',                              # a dingbat in the 2600-27BF range
+    'x = "a️"\n',                             # a variation selector
+    'ALLOWED_MENTIONS = 1\n',                      # allowed_mentions in any case
+    'WEBHOOK_URL = 1\n',                           # webhook
+])
+def test_core_vocabulary_flags_planted_python(tmp_path, source):
+    _core_tree(tmp_path, {"m.py": source})
+    assert core_vocabulary_offenders(tmp_path) == ["src/lamppost/m.py:1"]
+
+
+def test_core_vocabulary_passes_a_clean_python_file(tmp_path):
+    _core_tree(tmp_path, {"m.py": 'def slug(card_id, guild_id):\n    """The card and its guild."""\n    return card_id\n'})
+    assert core_vocabulary_offenders(tmp_path) == []
+
+
+MIGRATION_0014 = "store/migrations/0014_planted.sql"
+
+
+@pytest.mark.parametrize("sql", [
+    "ALTER TABLE rsvp_reaction RENAME TO rsvp_presence;\n",
+    "DROP TABLE reaction_degraded;\n",
+])
+def test_legacy_sql_names_are_exempt(tmp_path, sql):
+    _core_tree(tmp_path, {MIGRATION_0014: sql})
+    assert core_vocabulary_offenders(tmp_path) == []
+
+
+def test_other_reaction_names_in_sql_are_flagged(tmp_path):
+    _core_tree(tmp_path, {MIGRATION_0014: "CREATE TABLE rsvp_reaction_new (\n    id INTEGER\n);\n"})
+    assert core_vocabulary_offenders(tmp_path) == [f"src/lamppost/{MIGRATION_0014}:1"]
+
+
+def test_released_migrations_are_not_scanned(tmp_path):
+    _core_tree(tmp_path, {"store/migrations/0010_released.sql": "CREATE TABLE reaction_x (id INTEGER);\n"})
+    assert core_vocabulary_offenders(tmp_path) == []

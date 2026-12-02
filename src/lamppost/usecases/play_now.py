@@ -67,15 +67,15 @@ class PlayNowUpdater(Protocol):
 @dataclass(frozen=True)
 class PlayNowEndDeps:
     """What expiry needs. `count_playing` reads the "me too" reactors (adapter, before the lock); it returns None when
-    the count cannot be read. `reactions_locked` names the reaction targets of the rows that expired, and runs under
-    the card lock, before the mirror rows can be deleted. `clear_after_lock` removes those reactions after the lock is
+    the count cannot be read. `targets_locked` names the chat targets of the rows that expired, and runs under
+    the card lock, before the mirror rows can be deleted. `clear_after_lock` removes those marks after the lock is
     released."""
     db: Database
     clock: Callable[[], float]
     chat: PlayNowUpdater
     locks: CardLocks
     count_playing: Callable[[PlayNow], Awaitable[int | None]]
-    reactions_locked: Callable[[Sequence[PlayNow]], Awaitable[list[Any]]]
+    targets_locked: Callable[[Sequence[PlayNow]], Awaitable[list[Any]]]
     clear_after_lock: Callable[[list[Any]], Awaitable[None]]
 
 
@@ -143,7 +143,7 @@ async def end_play_now_locked(deps: PlayNowEndDeps, rows: Sequence[PlayNow],
 
 
 async def expire_play_now(deps: PlayNowEndDeps) -> None:
-    """Ends each live call whose expiry has passed. Each row is ended under its card's lock, and its reactions are
+    """Ends each live call whose expiry has passed. Each row is ended under its card's lock, and its chat marks are
     cleared after that lock is released. A failure on one row is logged, and the other due rows still end."""
     now = int(deps.clock())
     for pn in await deps.db.run(lambda c: play_now.due(c, now)):
@@ -153,7 +153,7 @@ async def expire_play_now(deps: PlayNowEndDeps) -> None:
             counts = {} if playing is None else {pn.id: playing}
             async with deps.locks.get(pn.card_id):
                 ended = await end_play_now_locked(deps, [pn], counts)
-                targets = await deps.reactions_locked(ended)
+                targets = await deps.targets_locked(ended)
         except Exception as exc:  # noqa: BLE001 - one message's failure must not stop the others
             log_event(log, "play_now_expire_failed", level=logging.WARNING, card_id=pn.card_id,
                       reason=type(exc).__name__)

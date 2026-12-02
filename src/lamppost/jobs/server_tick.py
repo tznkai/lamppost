@@ -162,7 +162,7 @@ class ServerTick:
         return Evaluation(card, res.status, home, scopes)
 
     async def publish(self, evaluation: Evaluation) -> None:
-        """Brings the card's home surface and each active copy up to date, under the card's lock. The reactions the
+        """Brings the card's home surface and each active copy up to date, under the card's lock. The seeds the
         chat queued are flushed by `after_publish`, after the lock is released."""
         card_id = evaluation.card.id
         try:

@@ -86,7 +86,7 @@ ChannelFor = Callable[[Card, Scope], str | None]
 
 
 class RsvpOrigins(Protocol):
-    """The adapter's record of the message an RSVP reaction was seen on. The core keeps only the mirror the reaction came
+    """The adapter's record of the message an RSVP choice was seen on. The core keeps only the mirror the choice came
     through (`via_sub_id`). The adapter writes its origin in the same transaction, after each presence write."""
 
     def after_presence(self, conn: sqlite3.Connection, session_id: int, user_id: str, choice: str,
@@ -227,7 +227,7 @@ async def propose_session(deps: Deps, *, actor: ActorRef, card_id: int, scope_su
 
 async def set_rsvp(deps: Deps, *, actor: ActorRef, session_id: int, choice: rsvp.Choice, present: bool,
                    via_sub_id: int | None = None, holder: Holder | None = None) -> Done | Refused:
-    """An RSVP reaction was added (`present`) or removed on a session. The presence row and the states change in one
+    """An RSVP choice was added (`present`) or removed on a session. The presence row and the states change in one
     transaction under the card lock, only while the session is upcoming. Afterwards the message is edited (when this
     is still the newest change) and each promoted user is told. `holder` is set when the adapter found a removal still
     held elsewhere: the removal is then ignored and only the origin moves."""

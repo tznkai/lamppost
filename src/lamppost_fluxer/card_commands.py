@@ -599,8 +599,8 @@ async def _archive(event: MessageCreate, ctx: CardContext, rest: str) -> _Result
         result = await scopes.archive_server_locked(scope_cleanup.scope_deps(ctx), card_id=card_id,
                                                     actor=ActorRef("fluxer", event.author_id), counts=counts)
     # The reactions of the ended play-now posts and their mirrors come off after the lock, whatever the outcome.
-    if result.reactions and ctx.play_now_ender is not None:
-        await ctx.play_now_ender.clear_reactions(result.reactions)
+    if result.clears and ctx.play_now_ender is not None:
+        await ctx.play_now_ender.clear_reactions(result.clears)
     if result.reason is None:
         ctx.kick()
         await _archive_reply(ctx, event, list(result.left))

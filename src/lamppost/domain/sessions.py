@@ -412,11 +412,11 @@ def rsvps_of(conn: sqlite3.Connection, session_id: int) -> rsvp.Rsvps:
 
 def add_presence(conn: sqlite3.Connection, session: Session, user_id: str, choice: str, now: int, *,
                  via_sub_id: int | None = None) -> bool:
-    """Adds one RSVP reaction. A user's implicit row goes first (the proposer's going, or a voter's maybe), so their
-    first real reaction replaces it and both rows never coexist. Returns False when the same reaction is already there.
-    `via_sub_id` is the mirror the reaction came through (None for the home message). When the same reaction is already
-    stored, a home reaction clears its origin, and a mirror reaction leaves the stored origin as it is. The seq is never
-    changed here, so the row's place in the order of reactions (and its effective choice) stays put."""
+    """Adds one RSVP choice. A user's implicit row goes first (the proposer's going, or a voter's maybe), so their
+    first real choice replaces it and both rows never coexist. Returns False when the same choice is already there.
+    `via_sub_id` is the mirror the choice came through (None for the home message). When the same choice is already
+    stored, a home choice clears its origin, and a mirror choice leaves the stored origin as it is. The seq is never
+    changed here, so the row's place in the order of choices (and its effective choice) stays put."""
     conn.execute("DELETE FROM rsvp_presence WHERE session_id = ? AND user_id = ? AND implicit = 1",
                  (session.id, user_id))
     cur = conn.execute(
@@ -443,7 +443,7 @@ def presence_via(conn: sqlite3.Connection, session_id: int, user_id: str) -> int
 
 
 def remove_presence(conn: sqlite3.Connection, session_id: int, user_id: str, choice: str) -> bool:
-    """Removes one real RSVP reaction. The implicit proposer row is never removed here."""
+    """Removes one real RSVP choice. The implicit proposer row is never removed here."""
     cur = conn.execute("DELETE FROM rsvp_presence WHERE session_id = ? AND user_id = ? AND choice = ? AND implicit = 0",
                        (session_id, user_id, choice))
     return cur.rowcount == 1
@@ -483,15 +483,15 @@ def set_presence_via(conn: sqlite3.Connection, session_id: int, user_id: str, vi
 def reconcile_presence(conn: sqlite3.Connection, session: Session, actual: dict[rsvp.Choice, set[str]], now: int,
                        via: Mapping[str, int | None] | None = None,
                        kept: frozenset[tuple[str, str]] = frozenset()) -> bool:
-    """Makes the real (implicit = 0) presence rows match the reactions read from the message and its mirrors. A row
-    whose reaction is gone is deleted, and a reaction with no row is added. Each user who has any reaction on the
+    """Makes the real (implicit = 0) presence rows match the choices read from the message and its mirrors. A row
+    whose choice is gone is deleted, and a choice with no row is added. Each user who has any choice on the
     message loses their implicit row first (the proposer's going, or a voter's maybe), since it can share a key with
     a real row. Missing rows go in the fixed order going, maybe, no, and ascending user id within a choice, so the
     seqs are deterministic. `via` gives each user's origin (None for home): new rows take it, and the rows of users
     still reacting are set to it.
     `kept` lists the (user, choice) rows that are already stored and must stay as they are, with their origin: the
-    reactions of a 403 mirror the bot cannot read. Neither their add nor their origin is changed. The order in which
-    reactions were made while the bot was down is unknown, so this order is accepted. Returns whether a row changed (an
+    choices of a 403 mirror the bot cannot read. Neither their add nor their origin is changed. The order in which
+    choices were made while the bot was down is unknown, so this order is accepted. Returns whether a row changed (an
     origin change alone is not a change to the roster)."""
     changed = False
     for user_id in sorted({user for users in actual.values() for user in users}, key=arrival_key):

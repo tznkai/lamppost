@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 K. Chen
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """The chat-neutral checks on a press, before a use case acts on it: the interaction switches, then the rate limit.
-The adapter decides what a reaction is, which surface it is on and whether it is a state change (RSVP, Me Too, a
+The adapter decides what a press is, which surface it is on and whether it is a state change (RSVP, Me Too, a
 poll-message action), and it routes those before this gate."""
 
 from __future__ import annotations

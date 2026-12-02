@@ -16,7 +16,7 @@ send and the bind, the next tick posts a second visible message for the same occ
 it, and the first message has no binding, so the bot never edits or deletes it. AC5.4 is a guarantee about stored rows,
 not about messages a member can see.
 
-The chat-specific follow-up for a session that was shown or ended (the reaction seeds, the footer edit, the mirrors and a
+The chat-specific follow-up for a session that was shown or ended (the chat's seeds, the footer edit, the mirrors and a
 poller kick) runs through the `shown` hook, after the lock is released.
 """
 

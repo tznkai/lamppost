@@ -113,7 +113,7 @@ class ChatAdapter(Protocol):
         ...
 
     async def after_publish(self, card_id: int) -> None:
-        """Runs after the card lock is released (e.g. reaction seeding)."""
+        """Runs after the card lock is released (e.g. the chat's seeding)."""
         ...
 
     async def show(self, surface: SurfaceRef, view: View) -> ShowOutcome:

@@ -59,7 +59,7 @@ def _deps(db, chat: FakeChatAdapter, locks: CardLocks, *, count: int | None = 4,
     async def count_playing(_row: PlayNow) -> int | None:
         return count
 
-    async def reactions_locked(rows) -> list:
+    async def targets_locked(rows) -> list:
         return list(targets or [])
 
     async def clear_after_lock(found: list) -> None:
@@ -67,7 +67,7 @@ def _deps(db, chat: FakeChatAdapter, locks: CardLocks, *, count: int | None = 4,
             cleared.append(found)
 
     return uc_play_now.PlayNowEndDeps(db=db, clock=clock or Clock(NOW), chat=chat, locks=locks,
-                                      count_playing=count_playing, reactions_locked=reactions_locked,
+                                      count_playing=count_playing, targets_locked=targets_locked,
                                       clear_after_lock=clear_after_lock)
 
 
@@ -156,7 +156,7 @@ async def test_reaction_targets_are_read_under_the_lock_and_cleared_after_it(tmp
     seen_locked: list[bool] = []
     cleared: list = []
 
-    async def reactions_locked(rows) -> list:
+    async def targets_locked(rows) -> list:
         seen_locked.append(locks.get(card_id).locked())
         return [("1001", "9001")]
 
@@ -166,7 +166,7 @@ async def test_reaction_targets_are_read_under_the_lock_and_cleared_after_it(tmp
 
     base = _deps(db, chat, locks)
     deps = uc_play_now.PlayNowEndDeps(db=base.db, clock=base.clock, chat=base.chat, locks=locks,
-                                      count_playing=base.count_playing, reactions_locked=reactions_locked,
+                                      count_playing=base.count_playing, targets_locked=targets_locked,
                                       clear_after_lock=clear_after_lock)
     await uc_play_now.expire_play_now(deps)
     assert seen_locked == [True, False]

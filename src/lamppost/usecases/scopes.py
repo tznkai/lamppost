@@ -4,7 +4,7 @@
 each step and the reason keys. The adapter's `chat.retire` deletes the messages, and `store` writes the bindings inside
 the core's own transactions.
 
-The caller holds the card's lock for every function here. A play-now post's reactions are returned, not removed: the
+The caller holds the card's lock for every function here. A play-now post's chat marks are returned, not removed: the
 caller clears them after the lock is released, so no reactor removal holds the lock.
 """
 
@@ -72,7 +72,7 @@ class ScopeEnded:
     sessions: int                       # cancelled
     poll_closed: bool
     play_now: tuple[PlayNow, ...]       # ended
-    reactions: tuple[Any, ...]          # the adapter's reaction targets, cleared after the lock
+    clears: tuple[Any, ...]             # the adapter's mark targets, cleared after the lock
     mirrors_left: tuple[str, ...]       # channels where a mirror delete failed
 
 
@@ -83,7 +83,7 @@ class ArchiveResult:
     message, in reply order. `copies_forgotten` lists the copies a stopped archive deleted and forgot."""
     reason: str | None
     left: tuple[str, ...] = ()
-    reactions: tuple[Any, ...] = ()
+    clears: tuple[Any, ...] = ()
     copies_forgotten: tuple[int, ...] = ()
 
 
@@ -98,11 +98,11 @@ async def end_scope_locked(deps: ScopeDeps, *, card_id: int, sub_id: int, actor:
                                                                 scope=sub_id)
     poll_closed = await _close_scope_poll_locked(deps, card_id, sub_id)
     live = await deps.db.run(lambda c: play_now.live_for_scope(c, card_id, sub_id))
-    ended, reactions = await _end_play_now_locked(deps, live, counts)
+    ended, clears = await _end_play_now_locked(deps, live, counts)
     mirrors_left = await retire_mirrors_locked(deps, sub_id)
     log_event(log, "scope_ended", card_id=card_id, sub_id=sub_id, count=cancelled)
     return ScopeEnded(sessions=cancelled, poll_closed=poll_closed, play_now=tuple(ended),
-                      reactions=tuple(reactions), mirrors_left=mirrors_left)
+                      clears=tuple(clears), mirrors_left=mirrors_left)
 
 
 async def retire_mirrors_locked(deps: ScopeDeps, sub_id: int) -> tuple[str, ...]:
@@ -134,7 +134,7 @@ async def archive_server_locked(deps: ScopeDeps, *, card_id: int, actor: ActorRe
         await session_uc.cancel_card_sessions_locked(deps.sessions, card_id=card_id, actor=actor)
     await _close_open_polls_locked(deps, card_id)
     live = await deps.db.run(lambda c: play_now.live_for_card(c, card_id))
-    ended, reactions = await _end_play_now_locked(deps, live, counts)
+    ended, clears = await _end_play_now_locked(deps, live, counts)
     left: list[str] = []
     for sub in subs:
         left.extend(await retire_mirrors_locked(deps, sub.id))
@@ -142,7 +142,7 @@ async def archive_server_locked(deps: ScopeDeps, *, card_id: int, actor: ActorRe
     for sub in subs:
         outcome = await deps.chat.retire(SurfaceRef("copy", card_id, scope_sub_id=sub.id))
         if outcome is ShowOutcome.FAILED:
-            return await _stopped(deps, deleted, reactions)
+            return await _stopped(deps, deleted, clears)
         if outcome is ShowOutcome.FORBIDDEN:
             left.append(sub.channel_id)
         else:
@@ -150,7 +150,7 @@ async def archive_server_locked(deps: ScopeDeps, *, card_id: int, actor: ActorRe
     home = await deps.db.run(lambda c: deps.store.card_channel(c, card_id))
     outcome = await deps.chat.retire(SurfaceRef("server", card_id))
     if outcome is ShowOutcome.FAILED:
-        return await _stopped(deps, deleted, reactions)
+        return await _stopped(deps, deleted, clears)
     if outcome is ShowOutcome.FORBIDDEN and home is not None:
         left.append(home)
     now = int(deps.clock())
@@ -160,26 +160,26 @@ async def archive_server_locked(deps: ScopeDeps, *, card_id: int, actor: ActorRe
         cards.set_state(conn, card_id, "archived", now)
 
     await deps.db.run(archive_tx)
-    return ArchiveResult(None, left=tuple(dict.fromkeys(left)), reactions=tuple(reactions))
+    return ArchiveResult(None, left=tuple(dict.fromkeys(left)), clears=tuple(clears))
 
 
-async def _stopped(deps: ScopeDeps, deleted: list[int], reactions: Sequence[Any]) -> ArchiveResult:
+async def _stopped(deps: ScopeDeps, deleted: list[int], clears: Sequence[Any]) -> ArchiveResult:
     """The archive stops with the card live. The copies it already deleted are forgotten, so the poller posts them again."""
     if deleted:
         await deps.db.run(lambda c: deps.store.forget_copies(c, deleted))
-    return ArchiveResult("retry", reactions=tuple(reactions), copies_forgotten=tuple(deleted))
+    return ArchiveResult("retry", clears=tuple(clears), copies_forgotten=tuple(deleted))
 
 
 async def _end_play_now_locked(deps: ScopeDeps, live: Sequence[PlayNow],
                                counts: Mapping[int, int]) -> tuple[list[PlayNow], list[Any]]:
-    """Expires the live rows and reads their reaction targets. The targets are read before the caller deletes any mirror
-    row. Returns (ended rows, reaction targets)."""
+    """Expires the live rows and reads their mark targets. The targets are read before the caller deletes any mirror
+    row. Returns (ended rows, mark targets)."""
     if deps.play_now is None or not live:
         return [], []
     ended = await play_now_uc.end_play_now_locked(deps.play_now, live, counts)
     if not ended:
         return [], []
-    return ended, list(await deps.play_now.reactions_locked(ended))
+    return ended, list(await deps.play_now.targets_locked(ended))
 
 
 async def _close_scope_poll_locked(deps: ScopeDeps, card_id: int, sub_id: int) -> bool:

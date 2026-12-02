@@ -17,7 +17,7 @@ from lamppost.ports import ActorRef
 
 log = logging.getLogger(__name__)
 
-NON_ADMIN_LIMIT = 5      # DM commands, replies and DM reactions per window, per non-admin user
+NON_ADMIN_LIMIT = 5      # DM commands, replies and DM presses per window, per non-admin user
 NON_ADMIN_WINDOW = 60.0  # seconds
 
 
@@ -33,7 +33,7 @@ class Admins:
 
 
 class NonAdminLimiter:
-    """5 DM commands, replies or DM reactions per 60 s per non-admin actor. Admins are exempt. A refusal is logged with no
+    """5 DM commands, replies or DM presses per 60 s per non-admin actor. Admins are exempt. A refusal is logged with no
     actor id, and the caller drops the event silently."""
 
     def __init__(self, admins: Admins, *, clock: Callable[[], float] = time.time) -> None:

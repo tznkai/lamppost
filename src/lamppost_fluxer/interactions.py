@@ -203,7 +203,7 @@ class Interactions:
                                            tickets=self._tickets)
         self._end_deps = uc_play_now.PlayNowEndDeps(
             db=db, clock=clock, chat=_PlayNowEnds(self), locks=locks, count_playing=self._count_for_end,
-            reactions_locked=self.reaction_targets, clear_after_lock=self.clear_reactions)
+            targets_locked=self.reaction_targets, clear_after_lock=self.clear_reactions)
 
     async def handle(self, press: Press) -> None:
         match press.action:

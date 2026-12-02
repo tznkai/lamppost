@@ -271,7 +271,7 @@ async def test_end_scope_clears_the_reactions_of_a_play_now_mirror_whose_delete_
 
     ended = await end_scope(world)
 
-    assert (FAR_CH, MIRROR_PLAY_NOW) in ended.reactions
+    assert (FAR_CH, MIRROR_PLAY_NOW) in ended.clears
     assert requests(world, "DELETE", f"/{MIRROR_PLAY_NOW}/reactions")
 
 
