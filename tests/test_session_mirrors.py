@@ -847,3 +847,20 @@ async def test_predated_origin_rows_lists_a_stale_row_and_leaves_out_a_current_o
     set_going(world, FAR_L, new_id, [QUIET_FAR_USER])
     await world.presses.on_reaction(reaction(QUIET_FAR_USER, FAR_L, new_id))
     assert await world.db.run(predated) == [(FAR_USER, "going", world.sub_b)]
+
+
+async def test_a_reaction_through_another_mirror_leaves_the_origin_as_it_is(world: SimpleNamespace) -> None:
+    """A user who reacts through mirror A, then through mirror B of a second both copy, keeps A as the row's origin:
+    the row stays on A, its origin message stays A's, and no row reads as predated (AC3.8)."""
+    await world.db.run(lambda c: subscriptions.set_mode_if(c, world.sub_r, "redirect", "both"))
+    session_id = await publish(world)
+    mirror_a = await fluxer_mirror_message(world, world.sub_b, session_id)
+    mirror_b = await fluxer_mirror_message(world, world.sub_r, session_id)
+    set_going(world, FAR_B, mirror_a, [FAR_USER])
+    await world.presses.on_reaction(reaction(FAR_USER, FAR_B, mirror_a))
+    set_going(world, FAR_R, mirror_b, [FAR_USER])
+    await world.presses.on_reaction(reaction(FAR_USER, FAR_R, mirror_b))
+    assert await origin(world, session_id, FAR_USER) == world.sub_b
+    [(choice, _seq, via, message)] = await stored_row(world, session_id, FAR_USER)
+    assert (choice, via, message) == ("going", world.sub_b, mirror_a)
+    assert await world.db.run(lambda c: session_presence.predated_rows(c, session_id)) == []
