@@ -722,6 +722,7 @@ class _PollerProbe:
         self.interactions: Any = None   # what `set_interactions` was given, before the loop started
         self.poller: Any = None         # the ProbePoller instance the composition root built
         self.poller_kwargs: dict[str, Any] = {}   # the keyword arguments the composition root gave the poller
+        self.games_messages: list[str] = []       # the channel ids the poller's `on_games_message` was called with
 
 
 def _probe_poller(monkeypatch: pytest.MonkeyPatch) -> _PollerProbe:
@@ -759,7 +760,7 @@ def _probe_poller(monkeypatch: pytest.MonkeyPatch) -> _PollerProbe:
             pass
 
         def on_games_message(self, channel_id: str) -> None:
-            pass
+            probe.games_messages.append(channel_id)
 
         def status_of(self, card_id: int) -> None:
             return None
@@ -924,6 +925,27 @@ async def test_the_bot_gets_the_presses_and_the_pollers_games_message_hook(aioht
         [(_presses_kwargs, presses)] = made["Presses"]
         assert bot_kwargs.get("presses") is presses
         assert bot_kwargs.get("on_games_message") == probe.poller.on_games_message
+    finally:
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await asyncio.wait_for(task, BOUND)
+        db.close()
+
+
+async def test_the_report_sink_arms_the_board_through_the_pollers_games_message_hook(
+        aiohttp_server, tmp_path, monkeypatch):
+    probe = _probe_poller(monkeypatch)
+    made: list[tuple[dict[str, Any], Any]] = []
+    monkeypatch.setattr(panel_main, "FluxerReportSink", _recording(panel_main.FluxerReportSink, made))
+    config, db = await _in_process_panel(aiohttp_server, tmp_path, _ready_gateway_script)
+    task = asyncio.create_task(run(config, db))
+    try:
+        await asyncio.wait_for(probe.started.wait(), BOUND)
+        [(sink_kwargs, _sink)] = made
+        arm_board = sink_kwargs.get("arm_board")
+        assert arm_board is not None
+        arm_board(GAMES_CHANNEL)
+        assert probe.games_messages == [GAMES_CHANNEL]
     finally:
         task.cancel()
         with contextlib.suppress(asyncio.CancelledError):

@@ -723,7 +723,7 @@ The weekly heatmap is drawn by `lamppost_draw` (Pillow, the `draw` extra) and de
   previous week's fallback is deleted after the new one is stored; a 404 on that delete counts as done. A later week in
   which the upload succeeds on that surface deletes its fallback and clears the row.
 - Board: a fallback posted in the board's channel arms the board check. The bot drops its own MESSAGE_CREATE events, so
-  the sink calls its `arm_board` callback (`chat.on_games_message`, wired in `__main__`), as the announcement does.
+  the sink calls its `arm_board` callback (`Poller.on_games_message`, wired in `__main__`), as the announcement does.
 - Gone: a 404 on the weekly edit means the message was deleted. It gets no fallback. Its binding is cleared, so the next
   minute tick reposts the surface.
 - Other errors: `heatmap_edit_failed` with `card_id`, `sub_id` and `code`. No fallback, and no retry until next week.
