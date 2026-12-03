@@ -26,7 +26,7 @@ from lamppost.domain.policy import Admins
 from lamppost.domain.resolver import CardStatus
 from lamppost.jobs.loop import next_wait, run_ticks
 from lamppost.jobs.server_tick import ServerTick, TickSettings
-from lamppost.jobs.stats_jobs import StatsSweep
+from lamppost.jobs.stats_jobs import StatsSweep, WeeklyReportJob
 from lamppost.logs import log_event
 from lamppost.store.db import Database
 from lamppost.domain import wake_requests
@@ -69,6 +69,7 @@ class Poller:
         self._session_jobs: SessionJobs | None = None        # set by set_session_jobs, before the loop starts
         self._poll_jobs: PollJobs | None = None              # set by set_poll_jobs, before the loop starts
         self._stats_sweep: StatsSweep | None = None          # set by set_stats_sweep, before the loop starts
+        self._weekly_report: WeeklyReportJob | None = None   # set by set_weekly_report, before the loop starts
         self._tick_started = float("-inf")   # the clock when the current or last tick began: no tick yet, so nothing is stale
         self._chat = FluxerChat(db=db, rest=rest, config=config, games_guild=self._games_guild, seeder=seeder,
                                 clock=clock, kick=self.kick)
@@ -136,6 +137,11 @@ class Poller:
         this tick's samples are swept, and its `due` shortens the wait."""
         self._stats_sweep = sweep
 
+    def set_weekly_report(self, job: WeeklyReportJob) -> None:
+        """Given the weekly report job once, after the sweep is built: each tick runs it right after the sweep, so it reads
+        the buckets just folded, and its `due` shortens the wait."""
+        self._weekly_report = job
+
     def set_poll_jobs(self, jobs: PollJobs) -> None:
         """Given the timed poll jobs once, after both are built: each tick runs them, and their `due` shortens the wait."""
         self._poll_jobs = jobs
@@ -174,8 +180,9 @@ class Poller:
         session_due = self._session_jobs.due if self._session_jobs is not None else None
         poll_due = self._poll_jobs.due if self._poll_jobs is not None else None
         sweep_due = self._stats_sweep.due if self._stats_sweep is not None else None
+        report_due = self._weekly_report.due if self._weekly_report is not None else None
         return next_wait(self._clock(), self._config.poll_interval_seconds, self._tick_started,
-                         (self._chat.due, session_due, poll_due, sweep_due))
+                         (self._chat.due, session_due, poll_due, sweep_due, report_due))
 
     async def reconcile(self) -> None:
         """Checks each stored message once. A message that is gone is forgotten, so the next tick posts a new one."""
@@ -240,6 +247,8 @@ class Poller:
             await self._server_tick.run_once(self._requested)
             if self._stats_sweep is not None:
                 await self._stats_sweep.run()   # after the tick, so this tick's samples are swept; it never raises
+            if self._weekly_report is not None:
+                await self._weekly_report.run()   # after the sweep, so the report reads the buckets just folded
             cards_done = True
             await self._after_tick()
         except Exception:

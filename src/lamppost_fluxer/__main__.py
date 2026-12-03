@@ -25,6 +25,8 @@ from lamppost_fluxer.bot import Bot
 from lamppost_fluxer.card_commands import CardContext
 from lamppost_fluxer.config import Config, ConfigError
 from lamppost.app import open_database
+from lamppost.stats.schedule import parse_weekly_at
+from lamppost.stats.template import parse_template
 from lamppost.stats.timeline import DEFAULT_CARRY_SECONDS
 from lamppost.store.db import Database, DatabaseRefused
 from lamppost.domain.dm_backoff import DmBackoff
@@ -34,6 +36,7 @@ from lamppost_fluxer.dm_router import DmRouter
 from lamppost_fluxer.games import BotIdentity, GamesGuild
 from lamppost_fluxer.interactions import Interactions
 from lamppost.logs import log_event, setup_logging
+from lamppost_fluxer import notify
 from lamppost_fluxer.mirror_backfill import MirrorBackfill
 from lamppost_fluxer.mirror_post import MirrorPost
 from lamppost_fluxer.pacer import ChannelPacer
@@ -45,7 +48,8 @@ from lamppost_fluxer.poll_post import PollPost
 from lamppost_fluxer.poller import Poller
 from lamppost_fluxer.presses import Presses
 from lamppost.jobs.purge import SAMPLE_RETENTION_SECONDS, purge_loop, run_purge
-from lamppost.jobs.stats_jobs import StatsSweep
+from lamppost.jobs.stats_jobs import StatsSweep, WeeklyReportJob
+from lamppost.ports import PlaceRef
 from lamppost_fluxer.seeding import Seeder
 from lamppost_fluxer.session_commands import SessionCommands
 from lamppost_fluxer.session_flow import SessionFlow
@@ -157,6 +161,14 @@ async def run(config: Config, db: Database) -> None:
             stats_sweep = StatsSweep(db=db, clock=time.time, carry_seconds=DEFAULT_CARRY_SECONDS,
                                      tz=config.session_time_zone)
             poller.set_stats_sweep(stats_sweep)
+            # The weekly report runs right after the sweep. No report sink is wired yet (Phase 7 adds the Fluxer sink), so
+            # with no sink nothing is published and nothing is announced; the announcement is also only sent when a sink
+            # showed a report. The schedule and the blocks are the interim defaults until Task 9 moves them into Config.
+            announce_place = PlaceRef(notify.CHAT, config.games_channel_id) if config.games_channel_id else None
+            weekly_report = WeeklyReportJob(db, sinks=(), chats=(poller.chat,), announce_place=announce_place,
+                                            spec=parse_weekly_at("MON 09:00"), tz=config.session_time_zone,
+                                            blocks=parse_template("02:00,08:00,15:00-24:00/15m"), clock=time.time)
+            poller.set_weekly_report(weekly_report)
             session_commands = SessionCommands(db=db, rest=rest, config=config, locks=card_ctx.locks,
                                                session_post=session_post, kick=poller.kick, chat=poller.chat)
             session_post.set_on_gone(session_commands.on_message_gone)   # a deleted session message cancels it

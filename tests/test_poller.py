@@ -2751,3 +2751,37 @@ async def test_the_wait_ends_when_the_next_stats_sweep_is_due(world: World) -> N
     world.clock.now = 800
 
     assert poller._wait_timeout() == 200   # the sweep at 1000, not the poll interval
+
+
+# The weekly report in the poller: each tick runs it right after the sweep, so it reads the buckets just folded, and its
+# due time ends the wait.
+
+
+class StubWeekly:
+    """Stands in for WeeklyReportJob: a run records itself in `events`, and `due` is what the wait reads."""
+
+    def __init__(self, events: list[str], due: float | None = None) -> None:
+        self.events = events
+        self.due = due
+
+    async def run(self) -> None:
+        self.events.append("weekly")
+
+
+async def test_the_weekly_report_runs_on_each_tick_right_after_the_stats_sweep(world: World) -> None:
+    poller = world.make_poller()
+    events: list[str] = []
+    poller.set_stats_sweep(StubSweep(events))
+    poller.set_weekly_report(StubWeekly(events))
+
+    await poller.tick()
+
+    assert events == ["sweep", "weekly"]
+
+
+async def test_the_wait_ends_when_the_weekly_report_is_due(world: World) -> None:
+    poller = world.make_poller()
+    poller.set_weekly_report(StubWeekly([], due=1000.0))
+    world.clock.now = 800
+
+    assert poller._wait_timeout() == 200   # the report at 1000, not the poll interval
