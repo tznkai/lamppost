@@ -307,6 +307,7 @@ async def test_a_failure_after_the_claim_is_logged_and_the_week_is_not_retried(
     job = make_job(db, sinks=[sink], chats=[FakeChatAdapter()], clock=clock)
 
     await job.run()
+    assert job.due == NEXT_MONDAY_0900   # claimed, so not due again this week: no claim on the next ticks
     monkeypatch.setattr(stats_jobs, "_finish", original_finish)
     clock.now = MONDAY_0900 + 5 * 60
     await job.run()
