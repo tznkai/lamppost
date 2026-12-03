@@ -107,6 +107,8 @@ def format_template(blocks: Sequence[Block]) -> str:
             run += 1
         if run >= 3:
             last = block.start_slot + (run - 1) * width
+            if blocks[index + run - 1].end_slot == SLOTS:
+                last = SLOTS   # a run that reaches the end of the day is written up to 24:00, as the operator writes it
             entries.append(f"{_hhmm(block.start_slot)}-{_hhmm(last)}/{width * 15}m")
         else:
             entries.extend(_hhmm(block.start_slot + k * width) for k in range(run))

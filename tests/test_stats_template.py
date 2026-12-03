@@ -64,7 +64,12 @@ def test_format_round_trips_to_the_same_blocks(text):
 
 
 def test_format_collapses_three_or_more_equal_blocks_into_a_range():
-    assert format_template(parse_template("02:00,08:00,15:00-24:00/15m")) == "02:00,08:00,15:00-23:45/15m"
+    assert format_template(parse_template("02:00,08:00,15:00-24:00/15m")) == "02:00,08:00,15:00-24:00/15m"
+
+
+def test_the_default_template_text_round_trips_identically():
+    text = "02:00,08:00,15:00-24:00/15m"
+    assert format_template(parse_template(text)) == text
 
 
 def test_format_writes_a_run_shorter_than_three_as_plain_boundaries():
