@@ -391,6 +391,23 @@ async def test_archive_deletes_every_copy_before_the_card_message_and_keeps_the_
     assert world.last_reply() == text.CARD_ARCHIVED
 
 
+async def test_archive_clears_the_fallback_of_a_copy_with_no_stored_message_and_keeps_the_copy_row(
+        world: World) -> None:
+    card = await make_card(world)
+    await subscribe_by_ids(world, "mc", CHANNELS[0])
+    sub = await stored(world, card.id, CHANNELS[0])
+    assert sub is not None and sub.message_id is None   # the archive skips this copy: it has no stored message
+    world.state.messages[(CHANNELS[0], FALLBACK)] = {"embeds": []}
+    await world.db.run(lambda c: bindings.set_fallback(c, card.id, sub.id, CHANNELS[0], FALLBACK))
+
+    await world.run("!card archive mc")
+
+    assert (CHANNELS[0], FALLBACK) in world.state.deleted
+    assert await world.db.run(lambda c: bindings.fallback(c, card.id, sub.id)) is None
+    assert await stored(world, card.id, CHANNELS[0]) is not None   # skipped, not removed: archive keeps the rows
+    assert world.last_reply() == text.CARD_ARCHIVED
+
+
 def delete_failures(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
     return [r for r in caplog.records if r.getMessage() == "delete_failed"]
 

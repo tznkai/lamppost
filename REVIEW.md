@@ -300,7 +300,7 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 - `src/lamppost_fluxer/card_commands.py:52` `TEXT_CHANNEL_TYPE = 0` — the text channel type, the same value as Discord's. It was confirmed on a live instance: `tools/live/markup_live.py` printed type 0 for the posting channel.
 - `src/lamppost_fluxer/card_commands.py:377` `str(channel.get("guild_id")) != guild_id` — the channel must belong to the community the admin named.
 - `src/lamppost/usecases/scopes.py:173` `cards.set_state(conn, card_id, "archived", now)` — archive keeps the card row and its slots. It clears the message and sets the state, so the card can be read again.
-- `src/lamppost_fluxer/card_commands.py:788` `return text.SUBSCRIPTION_NOT_IN_COMMUNITY` — a subscription is refused unless the bot is in the community. `_check_channel` answers a 403 or 404 on the community lookup with an unverified link, and a subscription never stores one.
+- `src/lamppost_fluxer/card_commands.py:791` `return text.SUBSCRIPTION_NOT_IN_COMMUNITY` — a subscription is refused unless the bot is in the community. `_check_channel` answers a 403 or 404 on the community lookup with an unverified link, and a subscription never stores one.
 
 ## Card poller
 
@@ -344,8 +344,8 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 - `src/fluxer_client/rest.py:243` `if attachments is not UNSET:` — `attachments` enter the JSON body only when the caller passes them, so a JSON edit that leaves them out never sends the key.
 - `src/lamppost_fluxer/chat.py:695` `await self._rest.edit_message(channel_id, message_id, embeds=payload["embeds"],` — the minute edit is JSON with embeds and `allowed_mentions` and no `attachments`, so the weekly image stays on the message.
 - `src/lamppost_fluxer/report_sink.py:115` `if exc.status == 404:` — a 404 on the weekly edit means the message is gone: no fallback, its binding is cleared, and the next tick reposts it with the stored PNG.
-- `src/lamppost_fluxer/report_sink.py:196` `if exc.status == 403:` — every 403 on the weekly edit is a refused upload, since Fluxer answers every missing permission the same way, so each one takes the fallback path.
-- `src/lamppost_fluxer/report_sink.py:200` `return "ATTACH" in upper or "FILE" in upper` — a 400 or 413 is a refused upload only when its code names an attachment or a file; any other error is logged and not retried.
+- `src/lamppost_fluxer/report_sink.py:206` `if exc.status == 403:` — every 403 on the weekly edit is a refused upload, since Fluxer answers every missing permission the same way, so each one takes the fallback path.
+- `src/lamppost_fluxer/report_sink.py:210` `return "ATTACH" in upper or "FILE" in upper` — a 400 or 413 is a refused upload only when its code names an attachment or a file; any other error is logged and not retried.
 - `src/lamppost_fluxer/report_sink.py:138` `sent = await self._rest.send_message(channel_id, file=(FILENAME, png, CONTENT_TYPE),` — the fallback image is posted in the surface's own channel, with no mentions, and stored before the previous week's is deleted.
 - `src/lamppost_fluxer/report_sink.py:153` `await _delete_fallback(self._rest, old.channel_id, old.message_id)` — the previous week's fallback is deleted only after the new one is stored; a 404 on that delete counts as done.
 - `src/lamppost_fluxer/chat.py:686` `if not report_sink.refused_upload(exc):` — a card or copy repost refused as an upload is posted once more as JSON, and only that refusal is retried. Any other refusal raises, so a copy is paused only for a genuine refusal of its message.
@@ -437,7 +437,7 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 - `src/lamppost_fluxer/scope.py:46` `return scope.sub.local_channel_id or scope.sub.channel_id` — a local or both copy's scope posts only in its own channel: its local channel, else the copy's own channel.
 - `src/lamppost_fluxer/follow_roles.py:114` `_stored(c, RoleTarget(card, sub_id))` — the bell toggle reads only the stored role of the card or of the one subscription, so it never acts on another subscription's role.
 - `src/lamppost_fluxer/mirror_backfill.py:37` `async def backfill_locked(` — the back-fill entry point. It mirrors a card's upcoming home sessions and open home poll into a copy that enters `both`. The poller never calls it.
-- `src/lamppost_fluxer/card_commands.py:825` `backfill_locked(card, sub_id)` — its callers: the mode change to `both` and a channel change on a copy that stays `both`, both under the card lock, after the copy's channel is stored.
+- `src/lamppost_fluxer/card_commands.py:828` `backfill_locked(card, sub_id)` — its callers: the mode change to `both` and a channel change on a copy that stays `both`, both under the card lock, after the copy's channel is stored.
 - `src/lamppost_fluxer/poll_post.py:566` `jump = poll_jump(conn, poll, None if ballot is None else ballot.via_sub_id)` — a reminder links the poll message that the recipient's own ballot came from: home, or their far mirror. Without a ballot it takes the home link.
 - `src/lamppost_fluxer/scope_cleanup.py:102` `await ctx.session_commands.scrub(session)` — unsubscribe scrubs each scoped session message before any row is deleted, so no location stays in Fluxer.
 - `src/lamppost_fluxer/scope_cleanup.py:106` `_delete_scope_rows_tx(c, sub_id))` — the scope's play-now, poll and session rows are deleted only after those scrubs, in one transaction.

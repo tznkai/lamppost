@@ -181,6 +181,16 @@ async def retire_copy_fallback(db: Database, rest: FluxerREST, sub_id: int) -> N
         await _delete_fallback(rest, row.channel_id, row.message_id)
 
 
+async def retire_card_fallbacks(db: Database, rest: FluxerREST, card_id: int) -> None:
+    """Deletes every fallback message of a card and forgets their rows, when the card is archived. The archive retires only
+    the surfaces that have a stored message, so a copy with none keeps its fallback unless this runs too. Best effort, as
+    above."""
+    rows = await db.run(lambda c: bindings.fallbacks_for_card(c, card_id))
+    await db.run(lambda c: bindings.clear_fallbacks_for_card(c, card_id))
+    for row in rows:
+        await _delete_fallback(rest, row.channel_id, row.message_id)
+
+
 # Monday first, the order of the rows the heatmap draws.
 _WEEKDAY_KEYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 

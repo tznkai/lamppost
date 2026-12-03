@@ -422,3 +422,15 @@ def clear_fallback_if(conn: sqlite3.Connection, card_id: int, sub_id: int, messa
 def clear_fallbacks_for_sub(conn: sqlite3.Connection, sub_id: int) -> None:
     """Forgets every fallback row of one copy, for an unsubscribe or an archive."""
     conn.execute("DELETE FROM fluxer_heatmap_fallback WHERE sub_id = ?", (sub_id,))
+
+
+def fallbacks_for_card(conn: sqlite3.Connection, card_id: int) -> list[FallbackMessage]:
+    """Every fallback image message of one card: its home message's, and each copy's."""
+    rows = conn.execute("SELECT channel_id, message_id FROM fluxer_heatmap_fallback WHERE card_id = ?",
+                        (card_id,)).fetchall()
+    return [FallbackMessage(row[0], row[1]) for row in rows]
+
+
+def clear_fallbacks_for_card(conn: sqlite3.Connection, card_id: int) -> None:
+    """Forgets every fallback row of one card, for an archive."""
+    conn.execute("DELETE FROM fluxer_heatmap_fallback WHERE card_id = ?", (card_id,))
