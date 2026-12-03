@@ -2,43 +2,34 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """`FluxerReportSink`: the weekly heatmap on each card and active copy, the stored PNG that a repost carries, the fallback
 image when an upload is refused, and the skip without Pillow. The fake Fluxer REST answers every call; the database is
-real SQLite. The poller's fixtures give a real tick, so the minute edits and the reposts run as they do in the bot."""
+real SQLite. The poller gives a real tick, so the minute edits and the reposts run as they do in the bot."""
 
 from __future__ import annotations
 
 import json
 import logging
 import sqlite3
+from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
 
+import aiohttp
 import pytest
 
 import lamppost_draw
 from lamppost.domain import subscriptions
-from lamppost.ports import ShowOutcome, SurfaceRef
 from lamppost.logs import FIELDS_ATTR
+from lamppost.ports import ShowOutcome, SurfaceRef
 from lamppost.stats.template import Block
+from lamppost.store.db import Database
 from lamppost.views import WeeklyReport
 from lamppost_fluxer import bindings, text
-from lamppost_fluxer.report_sink import FluxerReportSink
-from tests.fakes import Override
-from collections.abc import AsyncIterator
-
-import aiohttp
-
-from fluxer_client.rest import FluxerREST
-from lamppost.domain.locks import CardLocks
-from lamppost.store.db import Database
 from lamppost_fluxer.poller import Poller
-from lamppost_sources.registry import Sources
-from tests import fluxer_seed
+from lamppost_fluxer.report_sink import FluxerReportSink
 from tests.dbutil import open_test_db
-from tests.fake_ptero import FakePanelState
-from tests.fakes import FakeFluxerState, make_rest_app
-from tests.test_poller import GAMES, GUILD, TOKEN, FakeClock, StubProbe, World, config_for, seed, set_title
-
-BOARD_MESSAGE = "8999999"
+from tests.fakes import Override
+from tests.report_world import build_world
+from tests.test_poller import GAMES, GUILD, World, seed, set_title
 
 TEXT_A = "2002"          # a text channel of the community (test_poller's TEXT)
 TEXT_B = "2003"
@@ -66,18 +57,8 @@ async def session() -> AsyncIterator[aiohttp.ClientSession]:
 
 
 @pytest.fixture
-async def world(db: Database, session: aiohttp.ClientSession, aiohttp_server: Any) -> AsyncIterator[World]:
-    """The fake Fluxer, a real database and the poller's locks. A stored board keeps the first post in the games channel
-    at card message 5001, as in the poller tests."""
-    fluxer = FakeFluxerState()
-    fluxer_server = await aiohttp_server(make_rest_app(fluxer))
-    rest = FluxerREST(session, f"{str(fluxer_server.make_url('/')).rstrip('/')}/api", TOKEN)
-    fluxer.messages[(GAMES, BOARD_MESSAGE)] = {"embeds": []}
-    await db.run(lambda c: fluxer_seed.board(c, GAMES, BOARD_MESSAGE, "0" * 64))
-    probe = StubProbe()
-    yield World(db=db, rest=rest, fluxer=fluxer, panel=FakePanelState(servers={}), clock=FakeClock(),
-                config=config_for(), sources=Sources(managers={}, probes={"stub": probe}), locks=CardLocks(),
-                probe=probe)
+async def world(db: Database, session: aiohttp.ClientSession, aiohttp_server: Any) -> World:
+    return await build_world(db, session, aiohttp_server)
 
 
 @pytest.fixture

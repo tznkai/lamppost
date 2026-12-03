@@ -39,7 +39,7 @@ Paths are relative to this directory.
 - `src/fluxer_client/events.py:263` `log.warning("malformed %s payload: field %s", t, exc.field_name)` — a malformed payload is logged with the field name only.
 - `src/fluxer_client/events.py:267` `field "?"` — the catch-all logs a placeholder, not the exception text, which may carry the value.
 - `src/fluxer_client/gateway.py:76` `log.warning("gateway connection failed: %r", exc)` — a plain-text `fluxer_client` record. Its repr can include the instance host in stdout logs. That is acceptable because logs are not tracked, but reviewers should know it is there. Token redaction still applies.
-- `src/lamppost_fluxer/chat.py:729` `log_event(log, "subscription_failed", level=logging.WARNING, card_id=card_id, channel_id=channel_id,` — a failed copy is logged with its card id, channel id and exception type only. No title, slug, channel name or message text is logged.
+- `src/lamppost_fluxer/chat.py:745` `log_event(log, "subscription_failed", level=logging.WARNING, card_id=card_id, channel_id=channel_id,` — a failed copy is logged with its card id, channel id and exception type only. No title, slug, channel name or message text is logged.
 
 ## Admin authorization
 
@@ -280,9 +280,9 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 - `src/lamppost_fluxer/render.py:324` `fit(escape(card.title), LIMITS["board_title"])` — a board cell's title is escaped before it is fitted, so a title cannot ping anyone or form a link.
 - `src/lamppost_fluxer/render.py:348` `posted.channel_id == games_channel_id` — a board status is a jump link only for a card whose message is in the board's channel, so the link's community is the one looked up for that channel, and no link leaves it.
 - `src/lamppost_fluxer/render.py:341` `return {"embeds": embeds, "allowed_mentions": {"parse": []}}` — the summary board message carries empty `allowed_mentions`.
-- `src/lamppost_fluxer/chat.py:301` `payload=render.card_message(embed))` — the card's own message and a home copy are sent with this near payload, whose `allowed_mentions` is `{"parse": []}`. A copy mentions nobody, the same as the card.
-- `src/lamppost_fluxer/chat.py:317` `jump=scope is not None or home)` — a redirect copy outside the games community is sent with this payload instead. It is the same card with the next session's jump link left out, and it has the same `allowed_mentions`, so that copy mentions nobody either.
-- `src/lamppost_fluxer/chat.py:627` `return guild_id is not None and guild_id == await self._games_guild.get()` — the copy's community decides whether it gets the linked card rendering or the link-free one. A failed games-guild lookup (`None`) counts as far, so a copy gets the link-free rendering unless its community is confirmed to be the games community.
+- `src/lamppost_fluxer/chat.py:317` `payload=render.card_message(embed))` — the card's own message and a home copy are sent with this near payload, whose `allowed_mentions` is `{"parse": []}`. A copy mentions nobody, the same as the card.
+- `src/lamppost_fluxer/chat.py:333` `jump=scope is not None or home)` — a redirect copy outside the games community is sent with this payload instead. It is the same card with the next session's jump link left out, and it has the same `allowed_mentions`, so that copy mentions nobody either.
+- `src/lamppost_fluxer/chat.py:643` `return guild_id is not None and guild_id == await self._games_guild.get()` — the copy's community decides whether it gets the linked card rendering or the link-free one. A failed games-guild lookup (`None`) counts as far, so a copy gets the link-free rendering unless its community is confirmed to be the games community.
 - `src/lamppost/jobs/server_tick.py:233` `sub.is_scope and sub.id in scopes` — a local or both copy with its own entry gets its own scope's next session instead, and its jump link points into the copy's community (`sessions.scope_session_view` for a local copy, `sessions.both_session_view` for a both copy, whose home session links only to its own mirror). The payload still comes from `render.card_message`, so its `allowed_mentions` is empty.
 
 ## Card commands
@@ -305,25 +305,25 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 ## Card poller
 
 - `src/lamppost/jobs/server_tick.py:225` `log_event(log, "card_poll_failed", level=logging.WARNING, card_id=evaluation.card.id,` — one card's failure is logged with the card id and the exception type only. The other cards still run.
-- `src/lamppost_fluxer/chat.py:662` `await self._rest.edit_message(channel_id, message_id, embeds=` — the edit sends embeds and `allowed_mentions` and never `content`, so an edit cannot erase the message text.
+- `src/lamppost_fluxer/chat.py:678` `await self._rest.edit_message(channel_id, message_id, embeds=` — the edit sends embeds and `allowed_mentions` and never `content`, so an edit cannot erase the message text.
 - `src/lamppost/jobs/server_tick.py:155` `cards.set_probe_tracking(c, card.id` — the alert state is saved before the DM goes out. A crash or a failed DM cannot send the alert a second time.
 - `src/lamppost/jobs/server_tick.py:157` `await self._alert(card)` — the admin DM that follows that save.
-- `src/lamppost_fluxer/chat.py:720` `for kind, slots, channel_type in (("voice", card.voices, VOICE_CHANNEL_TYPE),` — the name refresh covers every verified link in all three voice slots and all three text channel slots, each checked against the channel type its slot takes.
-- `src/lamppost_fluxer/chat.py:606` `cards.set_voice_name_if(c, card_id` — a refreshed voice name is written only if that voice slot still holds the link that was read, so an admin's change during the lookup wins.
-- `src/lamppost_fluxer/chat.py:608` `cards.set_text_channel_name_if(c, card_id, slot` — the same compare-and-set for a text channel, keyed by slot: a name is written only while that slot still holds the link that was read.
-- `src/lamppost_fluxer/chat.py:595` `event = "voice_refresh_failed" if kind == "voice"` — a failed name check is logged with the card id and the exception type only. No channel name reaches the log.
-- `src/lamppost_fluxer/chat.py:679` `bindings.set_card_hash_if(c, card_id` — the rendered hash is stored only if the message is still the same one, so a delete during an edit is not written back.
+- `src/lamppost_fluxer/chat.py:736` `for kind, slots, channel_type in (("voice", card.voices, VOICE_CHANNEL_TYPE),` — the name refresh covers every verified link in all three voice slots and all three text channel slots, each checked against the channel type its slot takes.
+- `src/lamppost_fluxer/chat.py:622` `cards.set_voice_name_if(c, card_id` — a refreshed voice name is written only if that voice slot still holds the link that was read, so an admin's change during the lookup wins.
+- `src/lamppost_fluxer/chat.py:624` `cards.set_text_channel_name_if(c, card_id, slot` — the same compare-and-set for a text channel, keyed by slot: a name is written only while that slot still holds the link that was read.
+- `src/lamppost_fluxer/chat.py:611` `event = "voice_refresh_failed" if kind == "voice"` — a failed name check is logged with the card id and the exception type only. No channel name reaches the log.
+- `src/lamppost_fluxer/chat.py:695` `bindings.set_card_hash_if(c, card_id` — the rendered hash is stored only if the message is still the same one, so a delete during an edit is not written back.
 - `src/lamppost_fluxer/chat.py:41` `_DELETED_CAP = 256` — the remembered deletes are bounded. The oldest entries are evicted, which covers the window between a send and its commit.
-- `src/lamppost_fluxer/chat.py:273` `self._deleted[(channel_id, message_id)] = None` — a repeated delete keeps its place, so eviction is by insertion order.
+- `src/lamppost_fluxer/chat.py:289` `self._deleted[(channel_id, message_id)] = None` — a repeated delete keeps its place, so eviction is by insertion order.
 - `src/lamppost_fluxer/__main__.py:225` `poller_task.cancel()` — the poller is cancelled and awaited before the purge task, so no card write is in flight when the session closes.
 
-- `src/lamppost_fluxer/chat.py:350` `log_event(log, "board_sync_failed"` — a failed board post or edit is logged with the exception type only, and the next tick retries it. No title or status is logged.
-- `src/lamppost_fluxer/chat.py:406` `bindings.set_board_hash_if(c, channel_id` — the board hash is stored only while the board still holds that message, so a delete during an edit is not written back.
-- `src/lamppost_fluxer/chat.py:692` `if bindings.clear_card_message_if(conn, channel_id, message_id) is not None:` — a MESSAGE_DELETE forgets a card message, a card's copy or the board message, in one transaction. Message ids are unique, so only one of the three can match.
-- `src/lamppost_fluxer/chat.py:364` `channel_id = state.channel_id if state.channel_id is not None else self._config.games_channel_id` — a stored board is edited in the channel it was posted in, so a change of `GAMES_CHANNEL_ID` never moves it. Its community is looked up for that channel.
-- `src/lamppost_fluxer/chat.py:360` `if state.message_id is None and not self._may_post_board:` — when this tick's first read of the stored board failed, no new board is posted in that tick, so a board is never posted while the stored state is unknown.
-- `src/lamppost_fluxer/chat.py:319` `await self._sync(view.card.id, post_channel=sub.channel_id, edit_channel=sub.channel_id,` — a copy's post and edit run the card's own sync path, so each send carries the card's `allowed_mentions`. One copy's failure is caught here and does not stop the others.
-- `src/lamppost_fluxer/chat.py:571` `alert.format(slug=card.slug, channel_id=sub.channel_id)` — the pause DM takes a fixed text, the card's slug (a-z, 0-9 and -) and a channel id. No title or other card text reaches it, and the channel is shown as a mention.
+- `src/lamppost_fluxer/chat.py:366` `log_event(log, "board_sync_failed"` — a failed board post or edit is logged with the exception type only, and the next tick retries it. No title or status is logged.
+- `src/lamppost_fluxer/chat.py:422` `bindings.set_board_hash_if(c, channel_id` — the board hash is stored only while the board still holds that message, so a delete during an edit is not written back.
+- `src/lamppost_fluxer/chat.py:708` `if bindings.clear_card_message_if(conn, channel_id, message_id) is not None:` — a MESSAGE_DELETE forgets a card message, a card's copy or the board message, in one transaction. Message ids are unique, so only one of the three can match.
+- `src/lamppost_fluxer/chat.py:380` `channel_id = state.channel_id if state.channel_id is not None else self._config.games_channel_id` — a stored board is edited in the channel it was posted in, so a change of `GAMES_CHANNEL_ID` never moves it. Its community is looked up for that channel.
+- `src/lamppost_fluxer/chat.py:376` `if state.message_id is None and not self._may_post_board:` — when this tick's first read of the stored board failed, no new board is posted in that tick, so a board is never posted while the stored state is unknown.
+- `src/lamppost_fluxer/chat.py:335` `await self._sync(view.card.id, post_channel=sub.channel_id, edit_channel=sub.channel_id,` — a copy's post and edit run the card's own sync path, so each send carries the card's `allowed_mentions`. One copy's failure is caught here and does not stop the others.
+- `src/lamppost_fluxer/chat.py:587` `alert.format(slug=card.slug, channel_id=sub.channel_id)` — the pause DM takes a fixed text, the card's slug (a-z, 0-9 and -) and a channel id. No title or other card text reaches it, and the channel is shown as a mention.
 - `src/lamppost_fluxer/text.py:228` `SUBSCRIPTION_PAUSED_ALERT = (` — the 403 pause DM's text. Its placeholders are the card's slug and the channel id, and nothing else.
 - `src/lamppost_fluxer/text.py:231` `SUBSCRIPTION_CHANNEL_GONE_ALERT = (` — the 404 pause DM's text. Its placeholders are the card's slug and the channel id, and nothing else.
 - `src/lamppost_fluxer/bindings.py:67` `"WHERE card_id = ? AND channel_id = ? AND message_id = ?",` — a rendered hash is stored only while the binding still holds that message, so a message replaced or deleted during an edit is not written back.
@@ -439,10 +439,10 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 - `src/lamppost/usecases/scopes.py:155` `outcome = await deps.chat.retire(SurfaceRef("copy", card_id, scope_sub_id=sub.id))` — archive retires each copy after every mirror and before the card's own message. A copy that is left (403) is named; a failed copy stops the archive with the card live.
 - `src/lamppost/usecases/scopes.py:163` `outcome = await deps.chat.retire(SurfaceRef("server", card_id))` — archive retires the card's own message last, after every copy, and only then changes the state to archived.
 - `src/lamppost/usecases/scopes.py:158` `if outcome is ShowOutcome.FORBIDDEN:` — the outcome mapping for a copy: FORBIDDEN leaves that copy in place and the archive goes on, and the channel is named in the reply.
-- `src/lamppost_fluxer/chat.py:686` `return ShowOutcome.FORBIDDEN if delete is Delete.LEFT else ShowOutcome.FAILED` — the adapter's half of the mapping: a 403 is FORBIDDEN, any other failure is FAILED, and a 404 is GONE (a deleted message).
+- `src/lamppost_fluxer/chat.py:702` `return ShowOutcome.FORBIDDEN if delete is Delete.LEFT else ShowOutcome.FAILED` — the adapter's half of the mapping: a 403 is FORBIDDEN, any other failure is FAILED, and a 404 is GONE (a deleted message).
 - `src/lamppost/jobs/server_tick.py:242` `if not await self._db.run(lambda c: subscriptions.pause(` — the copy-pause compare-and-set: only the call that changes an active row sends the admin DMs, so a paused copy is announced once.
-- `src/lamppost_fluxer/chat.py:328` `return ShowOutcome.FORBIDDEN` — a 403 on a copy's post or edit pauses the copy; the copy's message is not retried until an admin resubscribes.
-- `src/lamppost_fluxer/chat.py:330` `return ShowOutcome.GONE` — a 404 the copy's sync could not recover by reposting means the channel is gone, and the copy is paused the same way.
+- `src/lamppost_fluxer/chat.py:344` `return ShowOutcome.FORBIDDEN` — a 403 on a copy's post or edit pauses the copy; the copy's message is not retried until an admin resubscribes.
+- `src/lamppost_fluxer/chat.py:346` `return ShowOutcome.GONE` — a 404 the copy's sync could not recover by reposting means the channel is gone, and the copy is paused the same way.
 
 ## Poll channel guard
 

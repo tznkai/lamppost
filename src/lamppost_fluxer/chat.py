@@ -243,7 +243,23 @@ class FluxerChat:
         raise NotImplementedError("followers is not used by the server tick yet")
 
     async def announce(self, place: PlaceRef, notice: Notice) -> Delivery:
-        raise NotImplementedError("announce is not used by the server tick yet")
+        """Posts the weekly announcement with no mentions. A message in the games channel arms the board check, as any
+        message there does, so the board is posted again below it. Any other notice is UNDELIVERABLE, and so is a failed
+        post, which is logged with the channel id and the exception type only."""
+        if notice.reason != "weekly_stats_updated":
+            return Delivery.UNDELIVERABLE
+        try:
+            await self._rest.send_message(place.id, content=text.WEEKLY_STATS_UPDATED.format(
+                servers=notice.counts["servers"]), allowed_mentions={"parse": []})
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - a failed announcement is logged; the report it follows still stands
+            log_event(log, "weekly_announce_failed", level=logging.WARNING, channel_id=place.id,
+                      reason=type(exc).__name__)
+            return Delivery.UNDELIVERABLE
+        if place.id == self._config.games_channel_id:
+            self.on_games_message(place.id)   # arms the board check exactly as a message in the games channel does
+        return Delivery.DELIVERED
 
     async def seed_surface(self, card: cards.Card, channel_id: str, message_id: str, kind: str,
                            guild_id: str | None, message: dict[str, Any] | None = None) -> None:
