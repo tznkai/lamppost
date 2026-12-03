@@ -11,6 +11,7 @@ from __future__ import annotations
 import ast
 import builtins
 import fnmatch
+import hashlib
 from collections.abc import Iterable
 import ipaddress
 import re
@@ -97,6 +98,19 @@ def test_hygiene_check_never_opens_secret_files(tmp_path, monkeypatch):
     assert not opened_secrets, f"secret files were opened: {opened_secrets}"
 
 
+# Vendored third-party code, pinned by SHA-256. A minified build may hold URLs, long digit runs or invisible characters,
+# so these paths skip the digit, network and bidi scans. The denylist scan still applies to them, and the history scan
+# (tools/history_scan.py) imports this same mapping. A new vendored file needs its own entry here.
+VENDORED: dict[str, str] = {
+    "src/lamppost_web/static/vendor/echarts.esm.min.mjs":
+        "28515f26aa57f87eb1e4ed4eb446927eaf329b5f5e02b4bfd4b0264fea40d1da",
+}
+
+
+def _vendored(root: Path, path: Path) -> bool:
+    return str(path.relative_to(root)) in VENDORED
+
+
 def long_digit_offenders(root: Path) -> list[str]:
     """Tracked files under `root` that contain a 15+ digit run. Secrets are skipped before any read.
 
@@ -109,10 +123,33 @@ def long_digit_offenders(root: Path) -> list[str]:
             continue
         if not path.is_file():
             continue
+        if _vendored(root, path):
+            continue
         text = path.read_bytes().decode("utf-8", "ignore")
         if re.search(r"[0-9]{15,}", text) is not None:
             offenders.append(str(path.relative_to(root)))
     return offenders
+
+
+def test_vendored_files_match_their_pins():
+    for name, pin in VENDORED.items():
+        digest = hashlib.sha256((PROJECT / name).read_bytes()).hexdigest()
+        assert digest == pin, f"{name} does not match its pinned SHA-256"
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git is not on PATH")
+def test_vendored_exemption_skips_the_digit_network_and_bidi_scans_but_not_the_denylist(tmp_path):
+    vendored = next(iter(VENDORED))
+    literal = "".join(["VENDOR", "-PLANTED-", "7c2e"])
+    body = "1" * 15 + "\nhttps://" + SAMPLE_HOST + "/x\n\u202e\n" + literal + "\n"
+    root = _tracked_repo(tmp_path / "repo", {vendored: body, "src/other.mjs": body})
+
+    assert long_digit_offenders(root) == ["src/other.mjs"]
+    url = "".join(["https", "://", SAMPLE_HOST, "/x"])   # built from parts, as the other network tests do
+    assert network_offenders(root) == [f"src/other.mjs:2 {k}" for k in network_kinds(url)]
+    assert invisible_offenders(root) == ["src/other.mjs:3"]
+    found = sorted({offender.split(":")[0] for offender in denylist_offenders(root, [literal])})
+    assert found == sorted([vendored, "src/other.mjs"])
 
 
 def test_no_long_digit_runs_in_tracked_files():
@@ -151,6 +188,7 @@ ALLOWED_IPS = frozenset({"127.0.0.1", "0.0.0.0", "::1", "::"})  # loopback and u
 ALLOWED_HOSTS = frozenset({
     "example.com", "example.org", "example.net",  # reserved for documentation (RFC 2606)
     "www.gnu.org", "fsf.org",                     # the AGPL text in LICENSES/
+    "www.apache.org",                             # the Apache-2.0 licence text and the ECharts NOTICE
     "docs.fluxer.app",                            # Fluxer's public documentation
     "unused", "override",                         # placeholder hosts in test fixtures
     "lamppost.app",                               # the composition root's module path, not a host
@@ -245,6 +283,8 @@ def network_offenders(root: Path) -> list[str]:
             continue
         if not path.is_file():
             continue
+        if _vendored(root, path):
+            continue
         text = path.read_bytes().decode("utf-8", "ignore")
         for number, line in enumerate(text.splitlines(), start=1):
             for kind in network_kinds(line):
@@ -260,6 +300,7 @@ def test_no_network_leaks_in_tracked_files():
 def _tracked_repo(root: Path, files: dict[str, str]) -> Path:
     subprocess.run(["git", "init", "-q", str(root)], check=True, timeout=60)
     for name, text in files.items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
         (root / name).write_text(text, "utf-8")
     subprocess.run(["git", "-C", str(root), "add", "-f", *files], check=True, timeout=60)
     return root
@@ -717,6 +758,8 @@ def invisible_offenders(root: Path) -> list[str]:
         if is_secret(path):
             continue
         if not path.is_file():
+            continue
+        if _vendored(root, path):
             continue
         text = path.read_bytes().decode("utf-8", "ignore")
         for number, line in enumerate(text.splitlines(), start=1):

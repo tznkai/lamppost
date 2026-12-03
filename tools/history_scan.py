@@ -25,7 +25,7 @@ PROJECT = Path(__file__).resolve().parents[1]
 if str(PROJECT) not in sys.path:
     sys.path.insert(0, str(PROJECT))
 
-from tests.test_repo_hygiene import denylist_path, load_denylist, network_kinds  # noqa: E402
+from tests.test_repo_hygiene import VENDORED, denylist_path, load_denylist, network_kinds  # noqa: E402
 
 DEFAULT_PREFIX = "lamppost"
 SHORT_SHA = 12
@@ -65,6 +65,15 @@ def _kinds(text: str, literals: Sequence[str], exempt_hosts: bool = False) -> se
     return kinds
 
 
+VENDORED_DIFF_HEADERS = frozenset(f"a/{path} b/{path}" for path in VENDORED)
+
+
+def _vendored_kinds(text: str, literals: Sequence[str]) -> set[str]:
+    """The kinds of hit on a line of a pinned vendored file: the denylist only. Its digit runs and hosts belong to the
+    minified build, which the pin in tests/test_repo_hygiene.py covers instead."""
+    return {"denylist"} if any(literal in text for literal in literals) else set()
+
+
 def scan_message_lines(lines: Iterable[str], literals: Sequence[str]) -> Iterator[Hit]:
     """Hits in commit messages, from a stream of `--format=%x00%H%n%B` lines. The sha line is not message text.
 
@@ -86,10 +95,12 @@ def scan_patch_lines(lines: Iterable[str], literals: Sequence[str]) -> Iterator[
 
     A diff's header runs from its `diff --git` line to its first `@@`. Only the `diff --git` line is checked there, as a
     path, and the `---` and `+++` lines are skipped. Inside a hunk, every line that starts with `+` or `-` is checked,
-    including a removed line whose content starts with `--`.
+    including a removed line whose content starts with `--`. A hunk of a pinned vendored file (VENDORED, matched on the
+    exact header path) is checked for the denylist only; its path header is checked in full.
     """
     sha = ""
     in_hunk = False
+    vendored = False
     for raw in lines:
         line = raw.rstrip("\n")
         if line.startswith(COMMIT_MARK):
@@ -98,14 +109,17 @@ def scan_patch_lines(lines: Iterable[str], literals: Sequence[str]) -> Iterator[
             continue
         if line.startswith(DIFF_START):
             in_hunk = False
-            for kind in _kinds(line[len(DIFF_START):], literals):
+            header = line[len(DIFF_START):]
+            vendored = header in VENDORED_DIFF_HEADERS
+            for kind in _kinds(header, literals):
                 yield sha, f"path:{kind}"
             continue
         if line.startswith(HUNK_START):
             in_hunk = True
             continue
         if in_hunk and line[:1] in ("+", "-"):
-            for kind in _kinds(line[1:], literals):
+            checks = _vendored_kinds if vendored else _kinds
+            for kind in checks(line[1:], literals):
                 yield sha, f"patch:{kind}"
 
 

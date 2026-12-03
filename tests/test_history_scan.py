@@ -16,6 +16,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.test_repo_hygiene import VENDORED
+
 TOOL = Path(__file__).resolve().parents[1] / "tools" / "history_scan.py"
 _spec = importlib.util.spec_from_file_location("history_scan", TOOL)
 history_scan = importlib.util.module_from_spec(_spec)
@@ -471,3 +473,31 @@ def test_main_refuses_when_the_monorepo_root_cannot_be_found(capsys, monkeypatch
 
     assert history_scan.main([]) == 2
     assert "cannot find the monorepo root" in capsys.readouterr().out
+
+
+@needs_git
+def test_a_vendored_file_skips_the_digit_and_host_checks_but_keeps_the_denylist(tmp_path: Path, capsys) -> None:
+    # The pinned vendored path, from the same mapping the tree scans use. Its prefix is the split's own.
+    vendored = next(iter(VENDORED))
+    noisy = "1" * 15 + f"\nhttps://{SAMPLE_HOST}/x\n"
+    clean = _repo(tmp_path / "clean", [("add vendored build", {f"proj/{vendored}": noisy})])
+    assert history_scan.run(clean, "proj", _denylist(tmp_path, LITERAL + "\n")) == 0
+    assert "clean" in capsys.readouterr().out
+
+    leak = _repo(tmp_path / "leak", [("add vendored build", {f"proj/{vendored}": noisy + f"{LITERAL}\n"})])
+    assert history_scan.run(leak, "proj", _denylist(tmp_path, LITERAL + "\n")) == 1
+    out = capsys.readouterr().out
+    assert set(re.findall(r"^[0-9a-f]{12} (\S+)$", out, re.MULTILINE)) == {"patch:denylist"}
+    assert LITERAL not in out
+
+
+@needs_git
+def test_a_look_alike_path_to_a_vendored_file_is_still_scanned(tmp_path: Path, capsys) -> None:
+    vendored = next(iter(VENDORED))
+    noisy = "1" * 15 + "\n"
+    repo = _repo(tmp_path / "lookalike", [("add look-alikes", {
+        f"proj/{vendored}.bak": noisy,
+        "proj/src/other.mjs": noisy,
+    })])
+    assert history_scan.run(repo, "proj", _denylist(tmp_path, LITERAL + "\n")) == 1
+    assert set(re.findall(r"^[0-9a-f]{12} (\S+)$", capsys.readouterr().out, re.MULTILINE)) == {"patch:long-digits"}
