@@ -9,6 +9,8 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
+import pytest
+
 from lamppost.domain import cards
 from lamppost.stats.reader import SqliteStatsReader
 from lamppost.stats.template import parse_template
@@ -101,3 +103,11 @@ async def test_report_uses_the_configured_blocks_and_flags_missing_data(tmp_path
     assert report.busiest is None
     local_day = datetime.fromtimestamp(NOW, TZ).date()
     assert report.week_start == (local_day - timedelta(days=local_day.weekday())).isoformat()
+
+
+async def test_a_report_for_a_server_that_does_not_exist_raises_lookup_error(tmp_path: Path) -> None:
+    db = Database.open(tmp_path / "lamppost.db", ())
+    await make_server(db, "alpha")
+
+    with pytest.raises(LookupError):
+        await read(db, lambda reader: reader.report(999))

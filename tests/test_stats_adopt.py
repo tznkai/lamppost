@@ -127,3 +127,15 @@ async def test_a_second_adoption_of_the_same_source_is_refused(tmp_path: Path) -
     assert outcome == Refused("already_adopted")
     assert await grid_of(db, second) == []
     assert await grid_of(db, first) == [(0, 10, 6.0, 2)]
+
+
+async def test_a_target_that_does_not_exist_is_refused_and_the_grid_is_unchanged(tmp_path: Path) -> None:
+    db = Database.open(tmp_path / "lamppost.db", ())
+    source = await make_server(db, "old", state="archived")
+    await put_grid(db, source, [(0, 10, 6.0, 2)])
+
+    outcome = await adopt(db, actor=ADMIN, new_id=999, archived_id=source)
+
+    assert outcome == Refused("target_not_found")
+    assert await grid_of(db, source) == [(0, 10, 6.0, 2)]
+    assert await db.run(lambda c: c.execute("SELECT count(*) FROM stat_adoption").fetchone()[0]) == 0
