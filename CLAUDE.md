@@ -56,6 +56,10 @@ Migrations: core migrations live in `src/lamppost/store/migrations/`. From core 
   `mention_role`, `expire_play_now`), `follow.py` (`toggle_follow`), `admin.py` (`admin_command`), `presses.py`
   (`press_gate`), `scopes.py` (`end_scope_locked`, `archive_server_locked`, the scope plan) and `sessions.py` (the
   session use cases). `jobs/poll_jobs.py` (`PollJobs`: due closes and halfway reminders) is core too.
+- `src/lamppost/stats/`: player statistics. `timeline.py`, `schedule.py`, `template.py` and `report.py` are pure (no I/O).
+  `samples.py` (`classify`, `write_sample`, `forget_server`), `sweep.py` (the sweep and its fold) and `reader.py`
+  (`SqliteStatsReader`, the `StatsReader` port) run SQL on a connection the caller gives them. `jobs/stats_jobs.py`
+  (`StatsSweep`, `WeeklyReportJob`) and `usecases/stats.py` (`adopt_stats`) are core too. See Statistics.
 - `src/lamppost_sources/`: game inputs. `base.py` (result types re-exported from `lamppost.ports`, plus the probe
   helpers), `registry.py` (the kind-to-plugin map), `pterodactyl.py`, `minecraft.py`, `a2s.py`, `_probe_util.py`.
 - `src/lamppost_fluxer/`: `__main__.py` (`run|purge` entry point), `config.py`, `admin.py`, `bot.py`. `bindings.py` holds the card, copy, board, session, poll, ballot, play-now and wake DM bindings (where each is
@@ -203,6 +207,10 @@ Any change that moves referenced code must update `REVIEW.md` in the same change
 - Poll config: `POLL_LENGTH_SECONDS` and `POLL_MAX_LENGTH_SECONDS` are positive integers, and the maximum must be at least
   the length (exit 2 otherwise). `POLL_BALLOT_SIZE` is 1 to 20, `POLL_MAX_RECIPIENTS` is a positive integer, and
   `POLL_REMINDER` is `on` or `off`. `README.md` lists every variable.
+- Stats config: `STATS_CARRY_SECONDS` (default 180) and `STATS_SAMPLE_RETENTION_SECONDS` (default 172800) are positive
+  integers. `STATS_HEATMAP_BLOCKS` (default `02:00,08:00,15:00-24:00/15m`) and `STATS_WEEKLY_AT` (default `MON 09:00`)
+  are refused with exit 2 and their variable named when malformed. `STATS_ANNOUNCE_CHANNEL_ID` is a snowflake, and when
+  unset the announcement goes to `GAMES_CHANNEL_ID`. `README.md` lists the five variables.
 
 ## Cards and sources rules
 
@@ -266,6 +274,8 @@ Any change that moves referenced code must update `REVIEW.md` in the same change
   copies it already deleted are forgotten so the poller posts them again. A copy with no stored message is skipped: it is
   not deleted, forgotten or counted, so it never kicks the poller. `!card unsubscribe` removes the row whatever
   the delete outcome, and says so when the copy is left. Copies log ids and exception types only.
+- `!card archive` (core `usecases/scopes.py` `archive_server_locked`) deletes the card's `stat_sample` and `stat_bucket`
+  rows in the archive transaction (`stats/samples.py` `forget_server`). Its `stat_grid` rows stay (see Statistics).
 - Summary board (`render.board_message`, `bindings.py`, `jobs/server_tick.py`, `chat.py`): one message, always on when `GAMES_CHANNEL_ID` is
   set. It is posted to that channel when none is stored, and then it stays in the channel it was posted in: a changed
   `GAMES_CHANNEL_ID` never moves it, as with cards. Its payload comes only from `render.board_message`, which escapes
@@ -608,6 +618,70 @@ that now names a different place.
   replaced also carried the HTTP `status` for an HTTP error. The core cannot see an HTTP status, so that field is
   dropped; the reason is the exception type.
 
+## Statistics
+
+Player statistics live in the core (`stats/`, `jobs/stats_jobs.py`, `usecases/stats.py`) and are chat-neutral. Each
+rule names its place. The Fluxer config is in `lamppost_fluxer/config.py`; `README.md` documents the variables.
+
+- Tick order (`Poller.tick`, `lamppost_fluxer/poller.py`): the server tick, then `StatsSweep.run`, then
+  `WeeklyReportJob.run`, then the session and poll jobs. The stats steps sit in the tick's `try` after the server tick,
+  so a tick where the server tick raised skips them. Both `due` values shorten the poller's wait.
+- Sample classification (`stats/samples.py` `classify`, the plan's table): no probe, no sample at all. A raised
+  evaluation is `failed`. Manager `OFFLINE` or `SUSPENDED` is `off` (online 0, max NULL). Any other non-`RUNNING`
+  manager state (`STARTING`, `STOPPING`, `UNKNOWN`) is `failed`. A `ProbeResult` with no manager or a `RUNNING`
+  manager is `up` (the online and max counts). A `ProbeFailed`, or no probe run, is `failed`.
+- The sample is written by `ServerTick._record_sample` in its own transaction, after the evaluation and before the
+  card publishes, outside the card lock. The INSERT is guarded (`write_sample`, `WHERE EXISTS ... state = 'live'`), so a
+  card archived since its evaluation gets no sample. A failed write logs `stat_sample_failed` (card id only) and the card
+  still updates (AC4.2).
+- Carry (`stats/timeline.py` `segments`): an `up` or `off` sample holds its value from its time until the earlier of
+  `ts + STATS_CARRY_SECONDS` (default 180) and the next `up` or `off` sample. A `failed` sample holds nothing and neither
+  ends nor extends the previous hold. `off` holds 0 with no capacity. Time no sample covers is a gap: it is not in
+  `observed_s`. A bucket with nothing observed gets no row. A stopped server therefore counts as 0 players, not a gap.
+- Bucket statistics (`timeline.bucket`): min, max, the time-weighted mean, the lower weighted median (the smallest value
+  whose covered seconds reach at least half of `observed_s`), `observed_s`, and the capacity, which is the largest `max`
+  among the held `up` segments of the bucket, or NULL.
+- Sweep (`stats/sweep.py`): a bucket `[s, s + 900)` closes once `now >= s + 900 + 60` (`SWEEP_GRACE_SECONDS`). The
+  watermark (`stat_sweep`) is the first unswept bucket start. With no watermark the sweep starts at the bucket of the
+  oldest sample, and with no samples at all it sets the watermark to the current bucket and stops. After downtime the
+  sweep walks every closed bucket from the watermark, in one transaction per run.
+- Idempotence: each bucket is written with `INSERT OR IGNORE` on its primary key `(server_id, start_ts)`. The fold runs
+  only when that insert actually added the row (`if inserted == 1`). So a second run, or a watermark moved back, makes no
+  duplicate bucket and no second fold.
+- Fold: only buckets with `observed_s >= 450` (`FOLD_MIN_OBSERVED`, half a bucket) fold into the grid. The bucket row
+  is stored either way. A fold adds the bucket's mean to `stat_grid` for the local weekday and slot
+  (`hour * 4 + minute // 15`) in the session zone, and increments `n`.
+- DST: the fold reads the local wall time of the bucket's start. A repeated local hour folds both of its occurrences into
+  the same weekday and slot, so `n` counts both. A skipped local hour has no UTC bucket that maps to it, so its slots get
+  no fold that day. The weekly time (`stats/schedule.py`): a wall time in a gap moves forward in 15-minute steps, and a
+  repeated wall time takes its first occurrence (fold=0).
+- Retention and archive: the purge deletes samples older than `STATS_SAMPLE_RETENTION_SECONDS`, buckets older than 14
+  days, and every sample and bucket of an archived server, in its one transaction (`_purge_tx`). Archiving a server
+  (`usecases/scopes.py` `archive_tx`) drops that server's samples and buckets through `forget_server`. The grid is
+  kept by both paths. Its only deletion is adoption.
+- Adoption (`usecases/stats.py` `adopt_stats`): merges the archived server's grid sums and counts into the target, deletes
+  the source grid, and inserts `stat_adoption`. It refuses a non-admin (`not_admin`), the same server twice
+  (`same_server`), a source that is not archived (`source_not_archived`), a missing or archived target
+  (`target_not_found`) and a source already adopted (`already_adopted`), with nothing changed. Nothing calls it yet: it
+  has no command or wiring, and only `tests/test_stats_adopt.py` calls it.
+- Weekly report (`jobs/stats_jobs.py` `WeeklyReportJob`): the week is the local Monday (`week_start`, ISO date) of the
+  scheduled run. The run does nothing before the scheduled instant, then claims the week with one
+  `INSERT OR IGNORE INTO stat_report`, and only the run whose insert added the row publishes. Publishing builds one
+  report per live server with a probe, gives them to each sink (a sink's failure logs `weekly_report_sink_failed` and the
+  others go on), sends the announcement to each chat only when a sink published at least one report, and then sets
+  `done_at` (`weekly_report_published`, count only). Restarts and kicks after the claim find the row and post nothing.
+  A failed claim (the transaction raises) logs `weekly_report_failed` and publishes nothing. A failure after a successful
+  claim, including a crash, leaves the week claimed with `done_at` NULL, and nothing retries it, so that week is
+  skipped. Either way the job moves `due` to the next week.
+- No sink is wired yet: `__main__.py` passes `sinks=()` until Phase 7 adds the Fluxer sink. Until then each week still
+  claims and marks its `stat_report` row done, with count 0, and no announcement goes out.
+- `insufficient_data` (`stats/report.py` `build_report`) is true while the grid holds fewer than 7 * 96 folds in total
+  (the sum of `n` over all cells). Phase 7 draws the no-data image.
+- Logs carry only `card_id`, counts and reason keys (the exception type name). They are `stat_sample_failed`,
+  `stats_swept`, `stats_sweep_failed`, `stats_purged`, `stats_adopted`, `weekly_report_published`,
+  `weekly_report_failed`, `weekly_report_sink_failed` and `weekly_announce_failed`. None carries a title, host, channel
+  name or player name.
+
 ## Database
 
 - `store/db.py` owns the single SQLite connection. All DB work goes through `await db.run(fn)`: one transaction per
@@ -723,6 +797,11 @@ that now names a different place.
   The header check reads only the header block, so a later comment line does not count.
 - `secure_delete = ON` is set, so purged rows do not survive in free pages. `.pre-v<N>` backups are not covered by that
   and keep rows purged before they were taken.
+- Core 0016 (stats, `store/migrations/0016_stats.sql`) adds `stat_sample` (one row per evaluation: state `up`, `off` or
+  `failed`), `stat_bucket` (one row per 15-minute bucket, primary key `(server_id, start_ts)`), `stat_sweep` (the single
+  watermark row), `stat_grid` (weekday by quarter-hour sums and counts), `stat_report` (one row per week, claimed then
+  done) and `stat_adoption`. `stat_sample` and `stat_bucket` reference `cards` with `ON DELETE CASCADE`. `stat_grid`
+  has no foreign key and is never deleted except by adoption (`usecases/stats.py`), so it outlives its server.
 
 ## Retention purge (`lamppost/jobs/purge.py`)
 
@@ -743,6 +822,11 @@ to the `run` purge and nothing to the `purge` subcommand.
 - A closed poll is deleted when it was closed more than `SESSION_RETENTION_SECONDS` ago, in the same transaction as the
   sessions (`_purge_tx`). Its options, ballots and votes go by cascade, with no REST call, so the `purge` subcommand
   deletes them too. The count is `deleted.polls` in the status file.
+- Stats rows go in the same purge transaction (`_purge_tx`): samples older than `STATS_SAMPLE_RETENTION_SECONDS` (default
+  48 hours), buckets whose start is more than 14 days old, and every sample and bucket of an archived server whatever
+  its age. The grid is never purged. `stats_purged` logs the stat row count on each run. The `purge` subcommand deletes
+  stat rows too, since they need no REST call. The status file is unchanged: it has no stats keys and `deleted` keeps
+  its five counts.
 - Cutoffs are strict: a row exactly at a cutoff is kept. The due sessions are read first, in their own transaction
   (`closed_before`). Each due session is then scrubbed, outside any transaction. Every delete runs in one transaction that
   re-checks the due rule, and a WAL checkpoint follows.

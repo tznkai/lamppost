@@ -331,6 +331,13 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 - `src/lamppost/jobs/server_tick.py:175` `if fresh is not None and fresh.state == "live"` — the live re-check under that lock: the card is read again, so a card archived after its evaluation is not published.
 - `src/lamppost/jobs/server_tick.py:182` `await self._chat.after_publish(card_id)` — reaction seeding runs after the lock is released, so no reaction call holds the card lock.
 
+## Statistics
+
+- `src/lamppost/stats/samples.py:45` `WHERE EXISTS (SELECT 1 FROM cards WHERE id = ? AND state = 'live')` — the sample write is a no-op unless the card is still live, so a card archived after its evaluation gets no new sample.
+- `src/lamppost/stats/sweep.py:62` `if inserted == 1:` — the fold runs only for a bucket row this run inserted, so a second run or a moved-back watermark never folds a bucket twice.
+- `src/lamppost/stats/sweep.py:65` `_fold(conn, server_id, start, stats.mean, tz)` — the grid fold, reached only through the guard above. It adds the bucket's mean to one weekday and slot.
+- `src/lamppost/jobs/stats_jobs.py:75` `INSERT OR IGNORE INTO stat_report` — the weekly claim. Only the run whose insert adds the row publishes, so a restart or kick never posts the week twice.
+
 ## Private denylist
 
 - `tests/test_repo_hygiene.py:593` `return Path(common).parent / DENYLIST_RELATIVE` — the denylist lives in the main checkout's `docs/private/`, found through the git common directory, so a worktree reads the same file. The path is computed and the file is not opened here.
