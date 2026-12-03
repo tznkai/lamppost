@@ -122,6 +122,25 @@ Polls (see Polls under Cards). Every one has a default, so none is required. A b
 
 `POLL_INTERVAL_SECONDS` is the poller's tick, not a poll setting.
 
+### Player statistics
+
+Each live server with a probe is sampled after each evaluation. Samples are swept into 15-minute buckets, which are
+kept for 14 days, and each finished bucket is folded into a weekly grid of weekday and quarter-hour slots that is kept
+for good. The weekly report reads that grid. These variables tune it:
+
+- `STATS_CARRY_SECONDS` (default `180`): how long a player count holds after its sample. A failed sample never extends
+  it, and time past the hold is a gap, not zero players.
+- `STATS_SAMPLE_RETENTION_SECONDS` (default `172800`, 48 hours): how long raw samples are kept.
+- `STATS_HEATMAP_BLOCKS` (default `02:00,08:00,15:00-24:00/15m`): the blocks of the weekly heatmap, as comma-separated
+  quarter-hour boundaries or `HH:MM-HH:MM/<N>m` ranges, strictly increasing.
+- `STATS_WEEKLY_AT` (default `MON 09:00`): the local weekday and time of the weekly report, as a three-letter day and
+  `HH:MM`. Each week's report is claimed once, so a restart never posts it twice.
+- `STATS_ANNOUNCE_CHANNEL_ID` (default: `GAMES_CHANNEL_ID`): where the weekly announcement goes. The announcement is sent
+  only when a report was shown.
+
+Time zone: grid cells fold into the weekday and slot of the zone in force at the time, using `SESSION_TIME_ZONE`.
+Changing that zone does not re-fold the cells already in the grid.
+
 Hand-run tools only (`tools/live/`, see `CLAUDE.md`): `LIVE_GUILD_ID`, `LIVE_CHANNEL_ID`,
 `LIVE_USER_ID`, `LIVE_ROLE_ID`, `LIVE_HIGH_ROLE_ID`, `LIVE_PTERO_SERVERS`, `LIVE_PROBES`,
 `LIVE_VOICE_CHANNEL_ID` and `LIVE_OTHER_GUILD_ID`. The

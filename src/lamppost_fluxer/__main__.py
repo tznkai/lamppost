@@ -25,9 +25,6 @@ from lamppost_fluxer.bot import Bot
 from lamppost_fluxer.card_commands import CardContext
 from lamppost_fluxer.config import Config, ConfigError
 from lamppost.app import open_database
-from lamppost.stats.schedule import parse_weekly_at
-from lamppost.stats.template import parse_template
-from lamppost.stats.timeline import DEFAULT_CARRY_SECONDS
 from lamppost.store.db import Database, DatabaseRefused
 from lamppost.domain.dm_backoff import DmBackoff
 from lamppost.domain.policy import NonAdminLimiter
@@ -47,7 +44,7 @@ from lamppost_fluxer.poll_jobs import PollJobs
 from lamppost_fluxer.poll_post import PollPost
 from lamppost_fluxer.poller import Poller
 from lamppost_fluxer.presses import Presses
-from lamppost.jobs.purge import SAMPLE_RETENTION_SECONDS, purge_loop, run_purge
+from lamppost.jobs.purge import purge_loop, run_purge
 from lamppost.jobs.stats_jobs import StatsSweep, WeeklyReportJob
 from lamppost.ports import PlaceRef
 from lamppost_fluxer.seeding import Seeder
@@ -156,18 +153,19 @@ async def run(config: Config, db: Database) -> None:
             # commands use, and their next due time shortens the poller's wait.
             poll_jobs = PollJobs(db=db, rest=rest, config=config, closer=poll_closer, backoff=backoff, kick=poller.kick)
             poller.set_poll_jobs(poll_jobs)
-            # The stats sweep closes each finished bucket after the server tick. Its carry is the module default until
-            # Config supplies it; the zone is the session zone, as the fold uses the zone in force at the time.
-            stats_sweep = StatsSweep(db=db, clock=time.time, carry_seconds=DEFAULT_CARRY_SECONDS,
+            # The stats sweep closes each finished bucket after the server tick. The zone is the session zone, as the fold
+            # uses the zone in force at the time.
+            stats_sweep = StatsSweep(db=db, clock=time.time, carry_seconds=config.stats_carry_seconds,
                                      tz=config.session_time_zone)
             poller.set_stats_sweep(stats_sweep)
             # The weekly report runs right after the sweep. No report sink is wired yet (Phase 7 adds the Fluxer sink), so
             # with no sink nothing is published and nothing is announced; the announcement is also only sent when a sink
-            # showed a report. The schedule and the blocks are the interim defaults until Task 9 moves them into Config.
-            announce_place = PlaceRef(notify.CHAT, config.games_channel_id) if config.games_channel_id else None
+            # showed a report.
+            announce_place = (PlaceRef(notify.CHAT, config.stats_announce_channel_id)
+                              if config.stats_announce_channel_id is not None else None)
             weekly_report = WeeklyReportJob(db, sinks=(), chats=(poller.chat,), announce_place=announce_place,
-                                            spec=parse_weekly_at("MON 09:00"), tz=config.session_time_zone,
-                                            blocks=parse_template("02:00,08:00,15:00-24:00/15m"), clock=time.time)
+                                            spec=config.stats_weekly_at, tz=config.session_time_zone,
+                                            blocks=config.stats_heatmap_blocks, clock=time.time)
             poller.set_weekly_report(weekly_report)
             session_commands = SessionCommands(db=db, rest=rest, config=config, locks=card_ctx.locks,
                                                session_post=session_post, kick=poller.kick, chat=poller.chat)
@@ -201,7 +199,7 @@ async def run(config: Config, db: Database) -> None:
             # purges at once, then every interval, and never ends by itself.
             purge_task = asyncio.create_task(purge_loop(
                 db, config.purge_status_path, config.purge_interval_seconds, scrubber=session_post,
-                retention=config.session_retention_seconds, sample_retention=SAMPLE_RETENTION_SECONDS))
+                retention=config.session_retention_seconds, sample_retention=config.stats_sample_retention_seconds))
             poller_task = asyncio.create_task(poller.run())
             try:
                 done, _ = await asyncio.wait({gw_task, stop_task}, return_when=asyncio.FIRST_COMPLETED)
@@ -271,7 +269,7 @@ def purge_once(config: Config, db: Database) -> int:
     # This subcommand has no REST, so it passes no scrubber: due sessions are left in place and counted as deferred.
     result = asyncio.run(run_purge(db, config.purge_status_path, int(time.time()), scrubber=None,
                                    retention=config.session_retention_seconds,
-                                   sample_retention=SAMPLE_RETENTION_SECONDS))
+                                   sample_retention=config.stats_sample_retention_seconds))
     return 0 if result is not None else 1
 
 

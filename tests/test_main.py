@@ -1113,3 +1113,19 @@ async def test_schema_versions_core_17_exits_3_and_leaves_file_unchanged(tmp_pat
     assert db.stat().st_mtime_ns == mtime
     assert "db_schema_newer" in [e["event"] for e in json_lines(out)]
     assert TOKEN not in out + err
+
+
+@pytest.mark.parametrize(("name", "value"), [
+    ("STATS_HEATMAP_BLOCKS", "02:10"),
+    ("STATS_HEATMAP_BLOCKS", "08:00,02:00"),
+    ("STATS_HEATMAP_BLOCKS", "x"),
+    ("STATS_WEEKLY_AT", "FUNDAY 09:00"),
+])
+def test_bad_stats_settings_exit_2_and_name_the_variable_without_the_value(name, value, tmp_path):
+    proc = subprocess.run([sys.executable, "-m", "lamppost_fluxer"], env=child_env(tmp_path, **{name: value}),
+                          cwd=str(tmp_path), capture_output=True, text=True, timeout=BOUND)
+
+    assert proc.returncode == 2
+    assert name in proc.stderr
+    assert value not in proc.stderr + proc.stdout
+    assert "Traceback" not in proc.stderr

@@ -23,7 +23,7 @@ from lamppost.store.fsutil import atomic_write
 log = logging.getLogger(__name__)
 DAY = 86400
 SESSION_RETENTION = 7 * DAY
-SAMPLE_RETENTION_SECONDS = 2 * DAY   # the default for STATS_SAMPLE_RETENTION_SECONDS; config supplies it (stats Task 9)
+SAMPLE_RETENTION_SECONDS = 2 * DAY   # the default for STATS_SAMPLE_RETENTION_SECONDS (lamppost_fluxer config)
 BUCKET_RETENTION_SECONDS = 14 * DAY  # buckets are kept for 14 days; the grid is never purged
 REQUEST_RETENTION = 30 * DAY
 STATUS_SCHEMA_VERSION = 2

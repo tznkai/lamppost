@@ -13,6 +13,10 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from lamppost.jobs.purge import SAMPLE_RETENTION_SECONDS
+from lamppost.stats.schedule import WeeklyAt, parse_weekly_at
+from lamppost.stats.template import Block, parse_template
+from lamppost.stats.timeline import DEFAULT_CARRY_SECONDS
 from lamppost_sources.registry import SourceSettings
 
 LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
@@ -22,6 +26,8 @@ _HHMM = re.compile(r"([01][0-9]|2[0-3]):([0-5][0-9])")
 MAX_SLOT_TEMPLATES = 6
 _TOKEN = re.compile(r"[\x21-\x7e]{1,512}")          # printable ASCII, no spaces: it goes in a header
 _FOLLOW_ROLE_PREFIX = re.compile(r"[a-z0-9_-]{1,40}")   # becomes part of role names, which Fluxer shows
+DEFAULT_HEATMAP_BLOCKS = "02:00,08:00,15:00-24:00/15m"
+DEFAULT_WEEKLY_AT = "MON 09:00"
 INSTANCE_URL_MAX = 128   # longest FLUXER_INSTANCE_URL in UTF-16 units: Fluxer counts text in units, and a card's Channels field is 1024
 
 
@@ -81,6 +87,23 @@ def _bounded_int(env: Mapping[str, str], name: str, default: str, low: int, high
     return int(raw)
 
 
+def _heatmap_blocks(env: Mapping[str, str]) -> tuple[Block, ...]:
+    raw = _opt(env, "STATS_HEATMAP_BLOCKS") or DEFAULT_HEATMAP_BLOCKS
+    try:
+        return parse_template(raw)
+    except ValueError:           # TemplateError; the value itself is never in the message
+        raise ConfigError("STATS_HEATMAP_BLOCKS must be comma-separated quarter-hour boundaries or HH:MM-HH:MM/<N>m "
+                          "ranges, strictly increasing") from None
+
+
+def _weekly_at(env: Mapping[str, str]) -> WeeklyAt:
+    raw = _opt(env, "STATS_WEEKLY_AT") or DEFAULT_WEEKLY_AT
+    try:
+        return parse_weekly_at(raw)
+    except ValueError:
+        raise ConfigError("STATS_WEEKLY_AT must be a three-letter weekday and HH:MM, such as MON 09:00") from None
+
+
 def _on_off(env: Mapping[str, str], name: str, default: str) -> bool:
     raw = (_opt(env, name) or default).lower()
     if raw not in ("on", "off"):
@@ -129,6 +152,11 @@ class Config:
     poll_ballot_size: int = 6
     poll_max_recipients: int = 50
     poll_reminder: bool = True
+    stats_carry_seconds: int = DEFAULT_CARRY_SECONDS
+    stats_sample_retention_seconds: int = SAMPLE_RETENTION_SECONDS
+    stats_heatmap_blocks: tuple[Block, ...] = parse_template(DEFAULT_HEATMAP_BLOCKS)
+    stats_weekly_at: WeeklyAt = parse_weekly_at(DEFAULT_WEEKLY_AT)
+    stats_announce_channel_id: str | None = None   # None: the weekly announcement is not sent
 
     @property
     def pterodactyl_configured(self) -> bool:
@@ -183,6 +211,10 @@ class Config:
         poll_max_length = _positive_int(env, "POLL_MAX_LENGTH_SECONDS", "604800")
         if poll_max_length < poll_length:
             raise ConfigError("POLL_MAX_LENGTH_SECONDS must be at least POLL_LENGTH_SECONDS")
+        raw_announce = _opt(env, "STATS_ANNOUNCE_CHANNEL_ID")
+        if raw_announce is not None and not _ADMIN_ID.fullmatch(raw_announce):
+            raise ConfigError("STATS_ANNOUNCE_CHANNEL_ID must be a snowflake id")
+        stats_announce = raw_announce if raw_announce is not None else games_channel_id
         data_dir = Path(_opt(env, "DATA_DIR") or "data")
         return cls(
             token=token, instance_url=instance_url, api_url=api_url, gateway_url=gateway_url,
@@ -221,4 +253,10 @@ class Config:
             poll_ballot_size=_bounded_int(env, "POLL_BALLOT_SIZE", "6", 1, 20),
             poll_max_recipients=_positive_int(env, "POLL_MAX_RECIPIENTS", "50"),
             poll_reminder=_on_off(env, "POLL_REMINDER", "on"),
+            stats_carry_seconds=_positive_int(env, "STATS_CARRY_SECONDS", str(DEFAULT_CARRY_SECONDS)),
+            stats_sample_retention_seconds=_positive_int(env, "STATS_SAMPLE_RETENTION_SECONDS",
+                                                         str(SAMPLE_RETENTION_SECONDS)),
+            stats_heatmap_blocks=_heatmap_blocks(env),
+            stats_weekly_at=_weekly_at(env),
+            stats_announce_channel_id=stats_announce,
         )

@@ -1108,3 +1108,35 @@ def test_core_log_call_with_chat_neutral_keys_and_a_non_log_call_are_not_flagged
         'polls.create(guild_id=1, channel_id=2, user_id=3)\n'
     )})
     assert core_fluxer_log_offenders(tmp_path) == []
+
+
+CONFIG_FILE = PROJECT / "src" / "lamppost_fluxer" / "config.py"
+ENV_NAME = re.compile(r"[A-Z][A-Z0-9_]*")
+
+
+def config_env_names(source: str) -> set[str]:
+    """Every environment name the config reads: `helper(env, "NAME", ...)` or `env.get("NAME", ...)`, with a literal name."""
+    names: set[str] = set()
+    for node in ast.walk(ast.parse(source)):
+        if not isinstance(node, ast.Call) or not node.args:
+            continue
+        first = node.args[0]
+        if isinstance(node.func, ast.Attribute) and node.func.attr == "get" and \
+                isinstance(node.func.value, ast.Name) and node.func.value.id == "env":
+            target: ast.expr | None = first
+        elif isinstance(first, ast.Name) and first.id == "env" and len(node.args) >= 2:
+            target = node.args[1]
+        else:
+            continue
+        if isinstance(target, ast.Constant) and isinstance(target.value, str) and ENV_NAME.fullmatch(target.value):
+            names.add(target.value)
+    return names
+
+
+def test_every_config_variable_is_documented():
+    names = config_env_names(CONFIG_FILE.read_text(encoding="utf-8"))
+    assert "STATS_HEATMAP_BLOCKS" in names   # the scan sees the statistics variables
+    readme = (PROJECT / "README.md").read_text(encoding="utf-8")
+    example = (PROJECT / ".env.example").read_text(encoding="utf-8")
+    missing = sorted(name for name in names if name not in readme or name not in example)
+    assert not missing, f"config variables missing from README.md or .env.example: {missing}"
