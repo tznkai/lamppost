@@ -218,7 +218,7 @@ Any change that moves referenced code must update `REVIEW.md` in the same change
 ## Cards and sources rules
 
 - `!card` subcommands are `card_commands.SUBCOMMANDS` (new, set, clear, show, list, publish, archive, subscribe,
-  unsubscribe, interactions, help), routed by `admin.handle` after `authorize`. Fields are `SETTABLE` and `CLEARABLE`;
+  unsubscribe, interactions, stats, help), routed by `admin.handle` after `authorize`. Fields are `SETTABLE` and `CLEARABLE`;
   `README.md` documents syntax and fields. A card is `draft`, `live` or `archived` (`cards.CARD_STATES`); only a live
   card is posted, and only to `GAMES_CHANNEL_ID`. With that unset, a live card's active copies are still posted
   (`jobs/server_tick.py`), so `!card publish` replies with one of three texts: `text.CARD_PUBLISHED` (a games channel is
@@ -665,8 +665,8 @@ rule names its place. The Fluxer config is in `lamppost_fluxer/config.py`; `READ
 - Adoption (`usecases/stats.py` `adopt_stats`): merges the archived server's grid sums and counts into the target, deletes
   the source grid, and inserts `stat_adoption`. It refuses a non-admin (`not_admin`), the same server twice
   (`same_server`), a source that is not archived (`source_not_archived`), a missing or archived target
-  (`target_not_found`) and a source already adopted (`already_adopted`), with nothing changed. Nothing calls it yet: it
-  has no command or wiring, and only `tests/test_stats_adopt.py` calls it.
+  (`target_not_found`) and a source already adopted (`already_adopted`), with nothing changed. `!card stats adopt <new> <old>`
+  calls it (`card_commands._stats`, tested in `tests/test_card_stats_command.py`).
 - Weekly report (`jobs/stats_jobs.py` `WeeklyReportJob`): the week is the local Monday (`week_start`, ISO date) of the
   scheduled run. The run does nothing before the scheduled instant, then claims the week with one
   `INSERT OR IGNORE INTO stat_report`, and only the run whose insert added the row publishes. Publishing builds one
@@ -678,8 +678,9 @@ rule names its place. The Fluxer config is in `lamppost_fluxer/config.py`; `READ
   leaves the week claimed with `done_at` NULL, and nothing retries it, so that week is skipped; `due` moves to the next
   week. Once `due` is in the future a run returns before it touches the database, so the later ticks and kicks of the
   week write nothing.
-- No sink is wired yet: `__main__.py` passes `sinks=()` until Phase 7 adds the Fluxer sink. Until then each week still
-  claims and marks its `stat_report` row done, with count 0, and no announcement goes out.
+- The Fluxer sink is `lamppost_fluxer/report_sink.py` (`FluxerReportSink`), passed in `__main__.py`. A week with no
+  drawable report (no Pillow, or no surface shows the image) publishes nothing and is not announced. The announcement
+  is `FluxerChat.announce`, to `STATS_ANNOUNCE_CHANNEL_ID`.
 - `insufficient_data` (`stats/report.py` `build_report`) is true while the grid holds fewer than 7 * 96 folds in total
   (the sum of `n` over all cells). Phase 7 draws the no-data image.
 - Logs carry only `card_id`, counts and reason keys (the exception type name). They are `stat_sample_failed`,

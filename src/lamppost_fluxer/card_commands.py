@@ -18,6 +18,9 @@ from fluxer_client.events import MessageCreate
 from fluxer_client.rest import FluxerHTTPError, FluxerREST
 from fluxer_client.roles import RoleCache
 from lamppost.domain import interaction_settings, play_now
+from lamppost.domain.policy import Admins
+from lamppost.ports import Refused
+from lamppost.usecases.stats import adopt_stats
 from lamppost_fluxer import bindings, card_fields, follow_roles, notify, render, scope_cleanup, text
 from lamppost.domain import sessions
 from lamppost.domain import cards, subscriptions
@@ -52,7 +55,7 @@ CHANNEL_NAME_MAX = 100
 LIST_CHUNK = 1900  # UTF-16 units: a list message stays under Fluxer's 2000-unit message limit
 PREVIEW_LIMIT = 2000  # Fluxer's message content limit
 SUBCOMMANDS = ("new", "set", "clear", "show", "list", "publish", "archive", "subscribe", "unsubscribe", "interactions",
-               "help")
+               "stats", "help")
 SETTABLE = ("title", "description", "join", "first_time", "sort", "seats", "location",
             *card_fields.SLOT_FIELDS, *card_fields.SUFFIX_FIELDS, *card_fields.PUBLIC_FIELDS,
             "manager", "probe", "show", "follow_role", "play_now_channel")
@@ -1078,6 +1081,42 @@ async def _interactions_card(event: MessageCreate, ctx: CardContext, slug: str, 
 
 # help ------------------------------------------------------------------------------------------------
 
+# stats -----------------------------------------------------------------------------------------------
+
+# Each refusal of the core's `adopt_stats`, with its reply. The core checks the admin again, so a non-admin reaching this
+# handler through another path is refused here too.
+_ADOPT_REFUSALS = {
+    "not_admin": text.CARD_STATS_ADOPT_NOT_ADMIN,
+    "same_server": text.CARD_STATS_ADOPT_SAME,
+    "source_not_archived": text.CARD_STATS_ADOPT_NOT_ARCHIVED,
+    "target_not_found": text.CARD_STATS_ADOPT_TARGET_NOT_FOUND,
+    "already_adopted": text.CARD_STATS_ADOPT_ALREADY,
+}
+
+
+async def _stats(event: MessageCreate, ctx: CardContext, rest: str) -> _Result:
+    """`!card stats adopt <new> <old>`: the archived card's player statistics move into the new card. Both slugs must name
+    a card, which the adapter checks before the core is called."""
+    parts = rest.split()
+    if len(parts) != 3 or parts[0].lower() != "adopt":
+        await _say(ctx, event, text.CARD_STATS_USAGE)
+        return _Result()
+    new = await _find(ctx, parts[1])
+    old = await _find(ctx, parts[2])
+    if new is None or old is None:
+        await _say(ctx, event, text.NO_SUCH_CARD)
+        return _Result()
+    admins = Admins(frozenset(notify.actor_of(user_id) for user_id in ctx.config.admin_user_ids))
+    actor = notify.actor_of(event.author_id)
+    outcome = await ctx.db.run(lambda c: adopt_stats(
+        c, admins=admins, actor=actor, new_server_id=new.id, archived_server_id=old.id, now=int(ctx.clock())))
+    if isinstance(outcome, Refused):
+        await _say(ctx, event, _ADOPT_REFUSALS[outcome.reason])
+        return _Result()
+    await _say(ctx, event, text.CARD_STATS_ADOPTED)
+    return _Result(card_id=new.id)
+
+
 def help_fields_reply() -> str:
     """The fields page, with each limit and kind taken from the code that enforces it."""
     return text.HELP_FIELDS.format(
@@ -1119,5 +1158,6 @@ _HANDLERS: dict[str, Callable[[MessageCreate, CardContext, str], Any]] = {
     "subscribe": _subscribe,
     "unsubscribe": _unsubscribe,
     "interactions": _interactions,
+    "stats": _stats,
     "help": _help,
 }

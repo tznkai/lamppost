@@ -383,11 +383,13 @@ message. The board is laid out for the desktop and web clients. Phones show the 
                                             mode=local or both runs its own sessions and polls there
 !card unsubscribe <slug> <channel>         deletes that copy and stops posting there
 !card interactions on|off [slug]           turns the reaction taps off or on, for every card or for one
+!card stats adopt <new> <old>              moves an archived card's player statistics into a live card
 !card help                                 the subcommands and the field names
 !card help fields                          each field, its format and its limits
 ```
 
-The last argument takes the rest of the line, so no quoting is needed. `!card help` and
+The last argument takes the rest of the line, so no quoting is needed. `!card stats adopt <new> <old>` adds an archived card's player statistics to a live card and then deletes the
+archived card's own statistics, so each archived card can be adopted once. The new card must not be archived. `!card help` and
 `!card help fields` are the replies to read when you forget a format or a limit.
 
 ### Wake requests

@@ -90,6 +90,7 @@ HELP_COMMANDS = (
     "of the card in another text channel, or run its sessions and polls there\n"
     "!card unsubscribe <slug> <channel>: remove that copy and stop posting there\n"
     "!card interactions on|off [slug]: turn the reaction taps on or off, for every card or for one\n"
+    "!card stats adopt <new> <old>: move an archived card's player statistics into a live card\n"
     "!card help fields: each field, its format and its limits\n"
     "Fields: title, description, join, first_time, sort, seats, location, voice, voice2, voice3, text_channel, "
     "text_channel2, text_channel3, address, address2, address3, address_public, address2_public, address3_public, "
@@ -523,3 +524,12 @@ HEATMAP_FALLBACK_ALERT = (
     "Heads up: the weekly heatmap could not be attached in {count} channel(s). A fallback image was posted there in "
     "its place. If this keeps happening, check that the bot can attach files in those channels.")
 WEEKLY_STATS_UPDATED = "Weekly stats are updated for {servers} server(s)."
+
+# `!card stats adopt <new> <old>`. The replies are fixed: the slugs the admin typed are never echoed back.
+CARD_STATS_USAGE = "Usage: !card stats adopt <new> <old>. The new card must not be archived, and the old one must be."
+CARD_STATS_ADOPTED = "The archived card's player statistics are now in the new card."
+CARD_STATS_ADOPT_NOT_ADMIN = "Only an admin can move player statistics between cards."
+CARD_STATS_ADOPT_SAME = "A card cannot take its own player statistics."
+CARD_STATS_ADOPT_NOT_ARCHIVED = "Only an archived card's player statistics can be moved. Archive the old card first."
+CARD_STATS_ADOPT_TARGET_NOT_FOUND = "The new card must exist and must not be archived."
+CARD_STATS_ADOPT_ALREADY = "That archived card's player statistics were already moved once."
