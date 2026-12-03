@@ -39,7 +39,7 @@ def run_web(tmp_path: Path, **overrides: str | None) -> subprocess.CompletedProc
 
 def test_importing_the_package_prints_nothing_and_starts_nothing(tmp_path):
     result = subprocess.run(
-        [sys.executable, "-c", "import lamppost_web, lamppost_web.__main__"],
+        [sys.executable, "-c", "import lamppost_web, lamppost_web.app, lamppost_web.__main__"],
         env=child_env(tmp_path), capture_output=True, text=True, timeout=BOUND, cwd=tmp_path,
     )
     assert (result.returncode, result.stdout, result.stderr) == (0, "", "")
