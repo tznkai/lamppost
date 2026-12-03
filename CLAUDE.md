@@ -625,7 +625,7 @@ Player statistics live in the core (`stats/`, `jobs/stats_jobs.py`, `usecases/st
 rule names its place. The Fluxer config is in `lamppost_fluxer/config.py`; `README.md` documents the variables.
 
 - Tick order (`Poller.tick`, `lamppost_fluxer/poller.py`): the server tick, then `StatsSweep.run`, then
-  `WeeklyReportJob.run`, then the session and poll jobs. The stats steps sit in the tick's `try` after the server tick,
+  `WeeklyReportJob.run`, then the after-tick passes, then the session and poll jobs. The stats steps sit in the tick's `try` after the server tick,
   so a tick where the server tick raised skips them. Both `due` values shorten the poller's wait.
 - Sample classification (`stats/samples.py` `classify`, the plan's table): no probe, no sample at all. A raised
   evaluation is `failed`. Manager `OFFLINE` or `SUSPENDED` is `off` (online 0, max NULL). Any other non-`RUNNING`
@@ -671,9 +671,11 @@ rule names its place. The Fluxer config is in `lamppost_fluxer/config.py`; `READ
   report per live server with a probe, gives them to each sink (a sink's failure logs `weekly_report_sink_failed` and the
   others go on), sends the announcement to each chat only when a sink published at least one report, and then sets
   `done_at` (`weekly_report_published`, count only). Restarts and kicks after the claim find the row and post nothing.
-  A failed claim (the transaction raises) logs `weekly_report_failed` and publishes nothing. A failure after a successful
-  claim, including a crash, leaves the week claimed with `done_at` NULL, and nothing retries it, so that week is
-  skipped. Either way the job moves `due` to the next week.
+  A failed claim (the transaction raises) logs `weekly_report_failed`, publishes nothing, and is retried on the next
+  tick: `due` stays at or before now until a claim succeeds. A failure after a successful claim, including a crash,
+  leaves the week claimed with `done_at` NULL, and nothing retries it, so that week is skipped; `due` moves to the next
+  week. Once `due` is in the future a run returns before it touches the database, so the later ticks and kicks of the
+  week write nothing.
 - No sink is wired yet: `__main__.py` passes `sinks=()` until Phase 7 adds the Fluxer sink. Until then each week still
   claims and marks its `stat_report` row done, with count 0, and no announcement goes out.
 - `insufficient_data` (`stats/report.py` `build_report`) is true while the grid holds fewer than 7 * 96 folds in total

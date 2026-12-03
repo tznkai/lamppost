@@ -91,9 +91,10 @@ def _reports(conn: sqlite3.Connection, now: int, tz: tzinfo, blocks: Sequence[Bl
 
 class WeeklyReportJob:
     """Builds and publishes the weekly report once per week, at the scheduled local time. Each run claims the week first
-    (`stat_report`), so a crash after the claim skips that week rather than posting it twice. Every sink publishes the
-    reports it can; the announcement goes to each chat only when some report was shown. `run` never raises, and `due` is
-    the scheduled time of this week while it is unclaimed, else the next week's."""
+    (`stat_report`). A failed claim publishes nothing and is retried on the next tick; a failure after the claim leaves
+    the week claimed and skipped, so it is never posted twice. Every sink publishes the reports it can; the announcement
+    goes to each chat only when some report was shown. `run` never raises, and `due` is the scheduled time of this week
+    while the week is unclaimed (a failed claim keeps it due), else the next week's."""
 
     def __init__(self, db: Database, *, sinks: Sequence[ReportSink], chats: Sequence[ChatAdapter],
                  announce_place: PlaceRef | None, spec: WeeklyAt, tz: ZoneInfo, blocks: Sequence[Block],
@@ -110,22 +111,33 @@ class WeeklyReportJob:
 
     @property
     def due(self) -> float | None:
-        """The scheduled time of this week's run while it is unclaimed, else next week's; None before the first run."""
+        """The scheduled time of this week's run while it is unclaimed (at or before now after a failed claim, so the next
+        tick retries it), else next week's; None before the first run."""
         return self._due
 
     async def run(self) -> None:
         now = int(self._clock())
+        if self._due is not None and now < self._due:
+            return   # nothing is due: no database write until the scheduled time
         week_start, at = current_week(now, self._spec, self._tz)
         if now < at:
             self._due = float(at)
             return
         try:
-            if await self._db.run(lambda c: _claim(c, week_start, now)):
-                await self._publish(week_start, now)
+            claimed = await self._db.run(lambda c: _claim(c, week_start, now))
         except asyncio.CancelledError:
             raise
-        except Exception as exc:  # noqa: BLE001 - a failed week is logged; the loop and the poller keep running
+        except Exception as exc:  # noqa: BLE001 - a failed claim publishes nothing; the loop and the poller keep running
             log_event(log, "weekly_report_failed", level=logging.WARNING, reason=type(exc).__name__)
+            self._due = float(at)   # still unclaimed, so it stays due: the next tick retries the claim
+            return
+        if claimed:
+            try:
+                await self._publish(week_start, now)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:  # noqa: BLE001 - claimed and not retried: a second post would be worse than a gap
+                log_event(log, "weekly_report_failed", level=logging.WARNING, reason=type(exc).__name__)
         self._due = float(self._next_at(week_start))
 
     async def _publish(self, week_start: str, now: int) -> None:

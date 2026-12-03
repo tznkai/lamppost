@@ -15,6 +15,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from lamppost.domain import cards
+from lamppost.jobs import stats_jobs
 from lamppost.jobs.stats_jobs import StatsSweep, WeeklyReportJob
 from lamppost.logs import FIELDS_ATTR
 from lamppost.ports import Notice, PlaceRef
@@ -247,3 +248,159 @@ async def test_a_failing_announce_is_logged_and_the_run_completes(tmp_path: Path
     assert (await claims(db))[0][2] == MONDAY_0900
     failed = [r for r in caplog.records if r.getMessage() == "weekly_announce_failed"]
     assert len(failed) == 1 and getattr(failed[0], FIELDS_ATTR) == {"reason": "NotImplementedError"}
+
+
+def claim_spy(monkeypatch: pytest.MonkeyPatch, fail_first: int = 0) -> list[int]:
+    """Wraps the weekly claim: records the time of each call and raises for the first `fail_first` calls."""
+    original = stats_jobs._claim
+    calls: list[int] = []
+
+    def claim(conn: Any, week_start: str, now: int) -> bool:
+        calls.append(now)
+        if len(calls) <= fail_first:
+            raise RuntimeError("detail that must not be logged")
+        return original(conn, week_start, now)
+
+    monkeypatch.setattr(stats_jobs, "_claim", claim)
+    return calls
+
+
+async def test_a_failed_claim_publishes_nothing_and_the_next_tick_publishes_once(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
+    db = Database.open(tmp_path / "lamppost.db", ())
+    await week_world(db)
+    claim_spy(monkeypatch, fail_first=1)
+    caplog.set_level(logging.WARNING)
+    sink, chat = FakeReportSink(), FakeChatAdapter()
+    clock = Clock(MONDAY_0900)
+    job = make_job(db, sinks=[sink], chats=[chat], clock=clock)
+
+    await job.run()
+
+    failed = [r for r in caplog.records if r.getMessage() == "weekly_report_failed"]
+    assert len(failed) == 1 and getattr(failed[0], FIELDS_ATTR) == {"reason": "RuntimeError"}
+    assert sink.calls == [] and chat.announced == []
+    assert await claims(db) == []
+    assert job.due == MONDAY_0900   # still unclaimed, so still due: the next tick retries
+
+    clock.now = MONDAY_0900 + 5 * 60
+    await job.run()
+
+    assert len(sink.calls) == 1 and len(chat.announced) == 1
+    assert await claims(db) == [("2026-11-30", MONDAY_0900 + 5 * 60, MONDAY_0900 + 5 * 60)]
+    assert job.due == NEXT_MONDAY_0900
+
+
+async def test_a_failure_after_the_claim_is_logged_and_the_week_is_not_retried(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
+    db = Database.open(tmp_path / "lamppost.db", ())
+    await week_world(db)
+    original_finish = stats_jobs._finish
+
+    def finish_fails(conn: Any, week_start: str, now: int) -> None:
+        raise RuntimeError("detail that must not be logged")
+
+    monkeypatch.setattr(stats_jobs, "_finish", finish_fails)
+    caplog.set_level(logging.WARNING)
+    sink = FakeReportSink()
+    clock = Clock(MONDAY_0900)
+    job = make_job(db, sinks=[sink], chats=[FakeChatAdapter()], clock=clock)
+
+    await job.run()
+    monkeypatch.setattr(stats_jobs, "_finish", original_finish)
+    clock.now = MONDAY_0900 + 5 * 60
+    await job.run()
+
+    failed = [r for r in caplog.records if r.getMessage() == "weekly_report_failed"]
+    assert len(failed) == 1 and getattr(failed[0], FIELDS_ATTR) == {"reason": "RuntimeError"}
+    assert len(sink.calls) == 1
+    assert await claims(db) == [("2026-11-30", MONDAY_0900, None)]
+    assert job.due == NEXT_MONDAY_0900
+
+
+async def test_once_claimed_the_week_is_not_touched_again_by_later_runs_or_a_restart(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    db = Database.open(tmp_path / "lamppost.db", ())
+    await week_world(db)
+    calls = claim_spy(monkeypatch)
+    sink, chat = FakeReportSink(), FakeChatAdapter()
+    clock = Clock(MONDAY_0900)
+    job = make_job(db, sinks=[sink], chats=[chat], clock=clock)
+
+    await job.run()
+    clock.now = MONDAY_0900 + 5 * 60
+    await job.run()
+    clock.now = MONDAY_0900 + 20 * 60
+    await job.run()    # a kick
+    assert calls == [MONDAY_0900]
+    assert job.due == NEXT_MONDAY_0900
+
+    await make_job(db, sinks=[sink], chats=[chat], clock=Clock(MONDAY_0900 + 10 * 60)).run()    # a restart
+    assert len(calls) == 2
+    assert len(sink.calls) == 1 and len(chat.announced) == 1
+
+
+def add_servers_that_are_not_reported(conn: Any) -> list[int]:
+    """A live server with no probe, an archived server with a probe and a draft with a probe, each with a grid row."""
+    no_probe = cards.create_card(conn, slug="no-probe", title="No probe", author_id="1000", now=1000)
+    cards.set_state(conn, no_probe, "live", 1000)
+    archived = cards.create_card(conn, slug="archived", title="Archived", author_id="1000", now=1000)
+    cards.set_probe(conn, archived, cards.ProbeRef("minecraft", "gamma-host", 25565))
+    cards.set_state(conn, archived, "archived", 1000)
+    draft = cards.create_card(conn, slug="draft", title="Draft", author_id="1000", now=1000)
+    cards.set_probe(conn, draft, cards.ProbeRef("minecraft", "delta-host", 25565))
+    ids = [no_probe, archived, draft]
+    conn.executemany("INSERT INTO stat_grid (server_id, weekday, slot, sum, n) VALUES (?, 0, 40, 5.0, 1)",
+                     [(server_id,) for server_id in ids])
+    return ids
+
+
+async def test_only_live_servers_with_a_probe_are_in_the_report(tmp_path: Path) -> None:
+    db = Database.open(tmp_path / "lamppost.db", ())
+    alpha, beta = await week_world(db)
+    await db.run(add_servers_that_are_not_reported)
+    sink = FakeReportSink()
+
+    await make_job(db, sinks=[sink], chats=[FakeChatAdapter()], clock=Clock(MONDAY_0900)).run()
+
+    assert [[report.server_id for report in reports] for reports in sink.calls] == [[alpha, beta]]
+
+
+async def test_with_no_announce_place_a_publishing_sink_is_still_delivered_and_nothing_is_announced(
+        tmp_path: Path) -> None:
+    db = Database.open(tmp_path / "lamppost.db", ())
+    await week_world(db)
+    sink, chat = FakeReportSink(), FakeChatAdapter()
+
+    await make_job(db, sinks=[sink], chats=[chat], clock=Clock(MONDAY_0900), place=None).run()
+
+    assert len(sink.calls) == 1
+    assert chat.announced == []
+    assert await claims(db) == [("2026-11-30", MONDAY_0900, MONDAY_0900)]
+
+
+async def test_a_week_of_hourly_sweeps_and_runs_delivers_each_week_once(tmp_path: Path) -> None:
+    db = Database.open(tmp_path / "lamppost.db", ())
+    alpha = await make_live_server(db, "alpha")
+    beta = await make_live_server(db, "beta")
+    clock = Clock(SEVEN_DAYS_START)
+    sweeper = StatsSweep(db=db, clock=clock, carry_seconds=CARRY, tz=UTC_ZONE)
+    sink, chat = FakeReportSink(), FakeChatAdapter()
+    job = make_job(db, sinks=[sink], chats=[chat], clock=clock)
+
+    hour = SEVEN_DAYS_START
+    while hour < MONDAY_0900 + 3600:
+        await add_minutes(db, alpha, hour, hour + 3600, steady(2))
+        await add_minutes(db, beta, hour, hour + 3600, by_hour(6, 1))
+        clock.now = hour + 3600
+        await sweeper.run()
+        await job.run()
+        hour += 3600
+
+    # The week of 23 Nov is claimed at its own 09:00, with nine hours of samples; the week of 30 Nov has the full week.
+    nov_23_0900 = SEVEN_DAYS_START + 9 * 3600
+    assert [sink_call[0].week_start for sink_call in sink.calls] == ["2026-11-23", "2026-11-30"]
+    assert [report.server_id for report in sink.calls[1]] == [alpha, beta]
+    assert all(report.insufficient_data is False for report in sink.calls[1])
+    assert chat.announced == [(PLACE, Notice("weekly_stats_updated", counts={"servers": 2}))] * 2
+    assert await claims(db) == [("2026-11-23", nov_23_0900, nov_23_0900), ("2026-11-30", MONDAY_0900, MONDAY_0900)]
