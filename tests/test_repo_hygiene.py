@@ -1140,3 +1140,69 @@ def test_every_config_variable_is_documented():
     example = (PROJECT / ".env.example").read_text(encoding="utf-8")
     missing = sorted(name for name in names if name not in readme or name not in example)
     assert not missing, f"config variables missing from README.md or .env.example: {missing}"
+
+
+# The heatmap drawing helper (Phase 7). Pillow is imported only by the drawing packages (lamppost_draw, and
+# lamppost_web if it ever needs it) and by tests/test_draw.py, which decodes the PNG it draws. lamppost_draw imports
+# from the project only lamppost.views and lamppost.stats.
+PIL_ALLOWED = ("src/lamppost_draw/", "src/lamppost_web/", "tests/test_draw.py")
+DRAW_FORBIDDEN = (
+    "lamppost_fluxer", "lamppost_sources", "lamppost_web", "fluxer_panel", "fluxer_client", "aiohttp", "yarl",
+    "mcstatus", "a2s",
+)
+DRAW_ALLOWED_PROJECT = ("lamppost.views", "lamppost.stats")
+
+
+def pil_import_offenders(root: Path) -> list[str]:
+    """`path: module` for each PIL import under src, tools and tests that is outside the allowed paths."""
+    offenders = []
+    for rel in ("src", "tools", "tests"):
+        base = root / rel
+        if not base.is_dir():
+            continue
+        for entry in boundary_offenders(base, forbidden=("PIL",)):
+            path, module = entry.split(": ", 1)
+            full = f"{rel}/{path}"
+            if not full.startswith(PIL_ALLOWED):
+                offenders.append(f"{full}: {module}")
+    return sorted(offenders)
+
+
+def test_only_the_drawing_packages_import_pil():
+    # Guard against a vacuous pass: the drawing package must exist before its imports can be checked.
+    assert (PROJECT / "src" / "lamppost_draw" / "heatmap.py").is_file(), "lamppost_draw package is missing"
+    assert pil_import_offenders(PROJECT) == []
+
+
+def test_pil_import_offenders_flags_planted_violations(tmp_path):
+    (tmp_path / "src" / "lamppost").mkdir(parents=True)
+    (tmp_path / "src" / "lamppost" / "x.py").write_text("import PIL.Image\n", "utf-8")
+    (tmp_path / "src" / "lamppost_draw").mkdir()
+    (tmp_path / "src" / "lamppost_draw" / "ok.py").write_text("from PIL import Image\n", "utf-8")
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_draw.py").write_text("from PIL import Image\n", "utf-8")
+    (tmp_path / "tests" / "test_other.py").write_text("from PIL import Image\n", "utf-8")
+    assert pil_import_offenders(tmp_path) == [
+        "src/lamppost/x.py: PIL.Image",
+        "tests/test_other.py: PIL",
+    ]
+
+
+def test_lamppost_draw_imports_only_the_views_and_stats():
+    draw = PROJECT / "src" / "lamppost_draw"
+    assert (draw / "heatmap.py").is_file(), "lamppost_draw package is missing"
+    assert boundary_offenders(draw, forbidden=DRAW_FORBIDDEN, allowed_project=DRAW_ALLOWED_PROJECT) == []
+
+
+def test_lamppost_draw_boundary_flags_a_planted_import(tmp_path):
+    draw = tmp_path / "src" / "lamppost_draw"
+    draw.mkdir(parents=True)
+    (draw / "x.py").write_text(
+        "from lamppost.domain.cards import Card\n"
+        "from lamppost.views import WeeklyReport\n"
+        "from lamppost.stats.template import Block\n"
+        "import aiohttp\n",
+        "utf-8",
+    )
+    offenders = boundary_offenders(draw, forbidden=DRAW_FORBIDDEN, allowed_project=DRAW_ALLOWED_PROJECT)
+    assert sorted(offenders) == ["x.py: aiohttp", "x.py: lamppost.domain.cards"]

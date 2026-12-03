@@ -27,12 +27,13 @@ dev = [
     "pytest-aiohttp>=1.1",
     "ruff>=0.17.2",
     "reuse>=6.2.0",
+    "Pillow>=12.3",
 ]
-draw = []
+draw = ["Pillow>=12.3"]
 web = []
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/fluxer_client", "src/lamppost", "src/lamppost_fluxer", "src/lamppost_sources", "src/fluxer_panel"]
+packages = ["src/fluxer_client", "src/lamppost", "src/lamppost_draw", "src/lamppost_fluxer", "src/lamppost_sources", "src/fluxer_panel"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
