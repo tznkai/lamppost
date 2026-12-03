@@ -26,8 +26,8 @@ The operator does these steps in the Fluxer community LampPost serves:
 
 1. Give the bot these permissions. Manage Roles creates follow roles and adds or removes a member's follow role.
    Manage Messages removes a member's reaction after a press. Add Reactions lets the bot seed the buttons.
-   Attach Files (`ATTACH_FILES`) lets the bot post the weekly heatmap image. Without it, a channel gets a fallback image
-   message instead (see Player statistics).
+   Attach Files (`ATTACH_FILES`) lets the bot post the weekly heatmap image. Without it, no heatmap image shows in that
+   channel (see Player statistics).
    Fluxer has no "Mention Roles" permission: a follow role is pinged only while it is mentionable.
 2. Place the bot's top role above every follow role it changes. A role at or above the bot is refused. Fluxer
    answers that refusal with the same 403 as a missing permission, so the bot checks the hierarchy before it acts.
@@ -148,11 +148,15 @@ Changing that zone does not re-fold the cells already in the grid.
 
 Weekly heatmap: each week the bot draws a PNG heatmap of the average player count by weekday and time block, and
 uploads it to every card and active copy. The heatmap needs Pillow, the optional extra: `pip install 'lamppost[draw]'`.
-The bot runs without it: the heatmap and its announcement are skipped, and `heatmap_unavailable` is logged once. A
-channel that refuses the upload, because the bot lacks Attach Files there (`ATTACH_FILES`) or Fluxer rejects the file,
-gets one fallback image message instead. A new week's fallback replaces the last one. The admins get one DM per week
-with the number of channels that fell back. When the heatmap is on the cards, the announcement is a short message that
-mentions nobody, sent to `STATS_ANNOUNCE_CHANNEL_ID`.
+The bot runs without it: the heatmap and its announcement are skipped, and `heatmap_unavailable` is logged once.
+The weekly edit is refused when the bot lacks Attach Files in that channel (`ATTACH_FILES`), or when Fluxer rejects
+the file. Then the surface gets one fallback image message in its own channel, and the previous week's fallback is
+deleted. The fallback is an upload too, so in a channel without Attach Files it is refused as well and no image shows
+there. The admins get one DM per week that says how many channels got a fallback image and how many could not show the
+image at all, with a reminder to check Attach Files. A card or copy that is posted again carries the stored image. In a
+channel that refuses the upload it is posted without the image, and a copy is not paused for that refusal. When the
+heatmap is on the cards, the announcement is a short message that mentions nobody, sent to
+`STATS_ANNOUNCE_CHANNEL_ID`.
 
 Hand-run tools only (`tools/live/`, see `CLAUDE.md`): `LIVE_GUILD_ID`, `LIVE_CHANNEL_ID`,
 `LIVE_USER_ID`, `LIVE_ROLE_ID`, `LIVE_HIGH_ROLE_ID`, `LIVE_PTERO_SERVERS`, `LIVE_PROBES`,

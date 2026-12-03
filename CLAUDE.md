@@ -710,20 +710,31 @@ The weekly heatmap is drawn by `lamppost_draw` (Pillow, the `draw` extra) and de
   Whether a JSON edit keeps attachments is settled by the live check `tools/live/heatmap_attach.py` (see
   `docs/fluxer-notes.md`), not by the docs.
 - Repost: `chat._post` sends the card's stored PNG as a multipart POST (`fluxer_heatmap`, latest per card, kept across
-  archive). A card with no stored PNG is posted as JSON. A 404 on an edit reposts through `_post`, so the repost carries
-  the image (AC5.7).
-- Refused upload: a 403 (any 403, since Fluxer gives the same answer for every missing permission), or a 400 or 413 whose
-  code names an attachment or a file. Then one fallback image message is posted in the surface's channel, with no
-  mentions, and stored in `fluxer_heatmap_fallback` (`sub_id` 0 for the home card, else the copy's subscription id). The
+  archive) through `chat._send_with_heatmap`. A card with no stored PNG is posted as JSON. A 404 on an edit reposts
+  through `_post`, so the repost carries the image (AC5.7). A repost the channel refuses as an upload (the same
+  `report_sink.refused_upload` rule) is posted once more as JSON, with no image and no fallback, and logged as
+  `card_repost_without_image`. Only that refusal is retried: any other refusal raises as before, so a copy is paused
+  only for a refusal of its own message.
+- Refused upload: the fallback covers a refused weekly edit only. A 403 (any 403, since Fluxer gives the same answer for
+  every missing permission), or a 400 or 413 whose code names an attachment or a file, refuses the edit. Then one
+  fallback image message is posted in the surface's channel, with no mentions, and stored in `fluxer_heatmap_fallback`
+  (`sub_id` 0 for the home card, else the copy's subscription id). The fallback is an upload too: in a channel without
+  Attach Files it is refused as well, so no image shows there, and the surface is counted as refused (below). The
   previous week's fallback is deleted after the new one is stored; a 404 on that delete counts as done. A later week in
   which the upload succeeds on that surface deletes its fallback and clears the row.
+- Board: a fallback posted in the board's channel arms the board check. The bot drops its own MESSAGE_CREATE events, so
+  the sink calls its `arm_board` callback (`chat.on_games_message`, wired in `__main__`), as the announcement does.
 - Gone: a 404 on the weekly edit means the message was deleted. It gets no fallback. Its binding is cleared, so the next
   minute tick reposts the surface.
 - Other errors: `heatmap_edit_failed` with `card_id`, `sub_id` and `code`. No fallback, and no retry until next week.
-- Retire: a copy's retire (unsubscribe, archive) and the card's message retire delete their fallback message and row, in
-  `FluxerChat.retire` (`report_sink.retire_copy_fallback`, `retire_home_fallback`). A 404 counts as done.
-- Admin DM: one `notify.dm_admins` per weekly run when at least one surface fell back, with the count
-  (`text.HEATMAP_FALLBACK_ALERT`).
+- Retire: a copy's retire deletes its fallback message and row, in `FluxerChat.retire` (`report_sink.retire_copy_fallback`)
+  and in the unsubscribe (`card_commands._unsubscribe`, under the card lock, before the row goes). The card's message retire
+  does the same for `sub_id` 0 (`retire_home_fallback`). A 404 counts as done. The archive also calls
+  `report_sink.retire_card_fallbacks` once it has finished (`card_commands._archive`, under the card lock): the core
+  skips a copy with no stored message, so its fallback is cleared there, and the copy's row is kept.
+- Admin DM: one `notify.dm_admins` per weekly run when at least one surface got a fallback image or was refused one, with
+  two counts (`text.HEATMAP_FALLBACK_ALERT`): `posted`, the surfaces that got a fallback image, and `failed`, the surfaces
+  that could not show the image at all (the fallback was refused too). The text asks the admins to check Attach Files.
 - Announcement: when any report showed the image, the weekly job calls `FluxerChat.announce`, which posts
   `text.WEEKLY_STATS_UPDATED` to `STATS_ANNOUNCE_CHANNEL_ID` (default `GAMES_CHANNEL_ID`) with no mentions. A post in the
   games channel arms the board check, so the board is reposted below it.

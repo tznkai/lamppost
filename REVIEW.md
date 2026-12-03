@@ -343,11 +343,11 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 - `src/fluxer_client/rest.py:250` `if not _FILENAME.fullmatch(filename):` — the multipart guard in `edit_message`: the attachment name is checked before the form is built or any request is sent, so a bad name never reaches the upload.
 - `src/fluxer_client/rest.py:243` `if attachments is not UNSET:` — `attachments` enter the JSON body only when the caller passes them, so a JSON edit that leaves them out never sends the key.
 - `src/lamppost_fluxer/chat.py:695` `await self._rest.edit_message(channel_id, message_id, embeds=payload["embeds"],` — the minute edit is JSON with embeds and `allowed_mentions` and no `attachments`, so the weekly image stays on the message.
-- `src/lamppost_fluxer/report_sink.py:115` `if exc.status == 404:` — a 404 on the weekly edit means the message is gone: no fallback, its binding is cleared, and the next tick reposts it with the stored PNG.
-- `src/lamppost_fluxer/report_sink.py:206` `if exc.status == 403:` — every 403 on the weekly edit is a refused upload, since Fluxer answers every missing permission the same way, so each one takes the fallback path.
-- `src/lamppost_fluxer/report_sink.py:210` `return "ATTACH" in upper or "FILE" in upper` — a 400 or 413 is a refused upload only when its code names an attachment or a file; any other error is logged and not retried.
-- `src/lamppost_fluxer/report_sink.py:138` `sent = await self._rest.send_message(channel_id, file=(FILENAME, png, CONTENT_TYPE),` — the fallback image is posted in the surface's own channel, with no mentions, and stored before the previous week's is deleted.
-- `src/lamppost_fluxer/report_sink.py:153` `await _delete_fallback(self._rest, old.channel_id, old.message_id)` — the previous week's fallback is deleted only after the new one is stored; a 404 on that delete counts as done.
+- `src/lamppost_fluxer/report_sink.py:116` `if exc.status == 404:` — a 404 on the weekly edit means the message is gone: no fallback, its binding is cleared, and the next tick reposts it with the stored PNG.
+- `src/lamppost_fluxer/report_sink.py:207` `if exc.status == 403:` — every 403 on the weekly edit is a refused upload, since Fluxer answers every missing permission the same way, so each one takes the fallback path.
+- `src/lamppost_fluxer/report_sink.py:211` `return "ATTACH" in upper or "FILE" in upper` — a 400 or 413 is a refused upload only when its code names an attachment or a file; any other error is logged and not retried.
+- `src/lamppost_fluxer/report_sink.py:139` `sent = await self._rest.send_message(channel_id, file=(FILENAME, png, CONTENT_TYPE),` — the fallback image is posted in the surface's own channel, with no mentions, and stored before the previous week's is deleted.
+- `src/lamppost_fluxer/report_sink.py:154` `await _delete_fallback(self._rest, old.channel_id, old.message_id)` — the previous week's fallback is deleted only after the new one is stored; a 404 on that delete counts as done.
 - `src/lamppost_fluxer/chat.py:686` `if not report_sink.refused_upload(exc):` — a card or copy repost refused as an upload is posted once more as JSON, and only that refusal is retried. Any other refusal raises, so a copy is paused only for a genuine refusal of its message.
 
 ## Private denylist

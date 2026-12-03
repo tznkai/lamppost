@@ -3,9 +3,10 @@
 """The weekly heatmap on the Fluxer side: the `ReportSink` the core's weekly job calls. For each report it stores the
 latest PNG, then makes one multipart edit on the card's own message and on each active copy's message.
 
-A refused upload (403, or 400 or 413 naming the file) falls back to one new image message in the same channel, and the
-previous week's fallback is deleted. A 404 means the message is gone: its binding is forgotten, so the next minute tick
-posts it again, and the repost carries the stored PNG. Every other failure is logged and that surface is skipped.
+A refused weekly edit (403, or 400 or 413 naming the file) falls back to one new image message in the same channel, and the
+previous week's fallback is deleted. The fallback is an upload too: a channel that refuses the edit usually refuses it,
+and then no image shows there. A 404 means the message is gone: its binding is forgotten, so the next minute tick posts
+it again, and the repost carries the stored PNG. Every other failure is logged and that surface is skipped.
 
 Minute edits are not here: they stay JSON in `chat.py` and never send `attachments`, so the image stays.
 """
