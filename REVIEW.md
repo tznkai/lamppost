@@ -242,8 +242,8 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 - `src/lamppost_sources/registry.py:40` `MANAGER_PLUGINS: dict` — the host-manager kinds, each with its factory and the ref it expects. Adding a kind is one line here.
 - `src/lamppost_sources/registry.py:43` `PROBES: dict[str, Probe]` — the probe kinds, each mapped to one fixed instance.
 - `src/lamppost_sources/registry.py:60` `if manager is not None:` — a factory that returns None (the manager is not configured) registers nothing, so the plugin is unreachable.
-- `src/lamppost/ports.py:208` `class HostManager(Protocol):` — the host-manager contract. `validate_ref` raises only `CardFieldError`, and `power_state` never raises.
-- `src/lamppost/ports.py:224` `class Probe(Protocol):` — the probe contract. A probe returns a result or `ProbeFailed` and never raises.
+- `src/lamppost/ports.py:245` `class HostManager(Protocol):` — the host-manager contract. `validate_ref` raises only `CardFieldError`, and `power_state` never raises.
+- `src/lamppost/ports.py:261` `class Probe(Protocol):` — the probe contract. A probe returns a result or `ProbeFailed` and never raises.
 - `src/lamppost_sources/_probe_util.py:35` `async def _guard(` — every probe runs under this guard, which maps each failure to a fixed reason.
 - `src/lamppost_sources/_probe_util.py:48` `never let a library message escape` — the catch-all. A library's error text is never returned.
 - `tests/test_repo_hygiene.py:472` `def boundary_offenders(` — the import scan for the core and the sources, including imports under `if TYPE_CHECKING:`. It reports the path and module only.
@@ -288,7 +288,7 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 ## Card commands
 
 - `src/lamppost_fluxer/admin.py:74` `if head == "card":` — the `!card` branch runs only after `authorize` has passed, so card commands share the DM-only, admin-only check.
-- `src/lamppost/ports.py:153` `super().__init__(f"{field}: {rule}")` — `CardFieldError` carries a field name and a rule key. The submitted value is never in the message.
+- `src/lamppost/ports.py:190` `super().__init__(f"{field}: {rule}")` — `CardFieldError` carries a field name and a rule key. The submitted value is never in the message.
 - `src/lamppost/domain/card_fields.py:41` `def suffix(field: str, value: str) -> str:` — the suffix validator. Suffixes are card text and will come from members later, so they are untrusted: composed to NFC, trimmed of spaces only (a newline is refused, not trimmed), runs of spaces collapsed, then 1 to 20 characters. A refusal names the field and the rule, never the value.
 - `src/lamppost/domain/card_fields.py:57` `def _suffix_char(` — the allowlist: Unicode letters, decimal digits and `SUFFIX_MARKS` (space and - + . '). Everything else is refused, parentheses, backticks, markdown, `@`, `<`, `#`, controls, format characters, bidi controls and emoji included, and so are the Hangul filler letters (`_BLANK_LETTERS`), which render blank.
 - `src/lamppost/store/migrations/0007_card_slots.sql:19` `suffix NOT GLOB` — the schema's second layer for suffixes, on all three slot tables: length 1-20, trimmed, no double space, and no ASCII control or punctuation other than - + . '.

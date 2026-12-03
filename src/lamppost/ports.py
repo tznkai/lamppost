@@ -17,7 +17,9 @@ from typing import TYPE_CHECKING, Literal, Protocol, TypeAlias
 if TYPE_CHECKING:
     from lamppost.domain.cards import Card
     from lamppost.domain.sessions import Session
-    from lamppost.views import View
+    from lamppost.stats.report import Grid
+    from lamppost.stats.timeline import BucketStats
+    from lamppost.views import View, WeeklyReport
 
 
 @dataclass(frozen=True)
@@ -143,6 +145,41 @@ class Scrubber(Protocol):
     the purge logs the failure and deletes the row anyway."""
 
     async def scrub(self, session: Session) -> None:
+        ...
+
+
+@dataclass(frozen=True)
+class ServerSummary:
+    """A server the stats outputs can name. `kind` is the probe kind (empty when it has none); never a host."""
+    id: int
+    title: str
+    kind: str
+
+
+class ReportSink(Protocol):
+    """An output for the weekly report. Returns how many of the reports it actually showed, so the job knows whether an
+    announcement is worth sending. It may raise; the job logs the failure and goes on."""
+
+    async def publish_weekly(self, reports: Sequence[WeeklyReport]) -> int:
+        ...
+
+
+class StatsReader(Protocol):
+    """Read access to the stats for outputs. Synchronous, so a web applet can use it over a read-only connection."""
+
+    def servers(self) -> list[ServerSummary]:
+        ...
+
+    def buckets(self, server_id: int, since: int, until: int) -> list[BucketStats]:
+        """Buckets starting in [since, until), clamped to the last 14 days."""
+        ...
+
+    def grid(self, server_id: int) -> Grid:
+        """7 rows of 96 slots, each a (sum, n) cell or None."""
+        ...
+
+    def report(self, server_id: int) -> WeeklyReport:
+        """The current week's report, built from the grid and the last 14 days of buckets."""
         ...
 
 
