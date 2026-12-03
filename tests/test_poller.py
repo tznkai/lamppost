@@ -2711,3 +2711,43 @@ async def test_the_poller_never_back_fills_a_missing_mirror_of_a_both_copy(world
     await poller.tick()
 
     assert await db.run(lambda c: mirrors.for_sub(c, sub_id)) == []
+
+
+# The stats sweep in the poller: each tick runs it right after the server tick, and its due time ends the wait.
+
+
+class StubSweep:
+    """Stands in for StatsSweep: a run records itself in `events`, and `due` is what the wait reads."""
+
+    def __init__(self, events: list[str], due: float | None = None) -> None:
+        self.events = events
+        self.due = due
+
+    async def run(self) -> None:
+        self.events.append("sweep")
+
+
+async def test_the_stats_sweep_runs_on_each_tick_right_after_the_server_tick(
+        world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    poller = world.make_poller()
+    events: list[str] = []
+    original = poller._server_tick.run_once
+
+    async def recorded(requested: Any) -> Any:
+        events.append("tick")
+        return await original(requested)
+
+    monkeypatch.setattr(poller._server_tick, "run_once", recorded)
+    poller.set_stats_sweep(StubSweep(events))
+
+    await poller.tick()
+
+    assert events == ["tick", "sweep"]
+
+
+async def test_the_wait_ends_when_the_next_stats_sweep_is_due(world: World) -> None:
+    poller = world.make_poller()
+    poller.set_stats_sweep(StubSweep([], due=1000.0))
+    world.clock.now = 800
+
+    assert poller._wait_timeout() == 200   # the sweep at 1000, not the poll interval

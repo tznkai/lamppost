@@ -25,6 +25,7 @@ from lamppost_fluxer.bot import Bot
 from lamppost_fluxer.card_commands import CardContext
 from lamppost_fluxer.config import Config, ConfigError
 from lamppost.app import open_database
+from lamppost.stats.timeline import DEFAULT_CARRY_SECONDS
 from lamppost.store.db import Database, DatabaseRefused
 from lamppost.domain.dm_backoff import DmBackoff
 from lamppost.domain.policy import NonAdminLimiter
@@ -44,6 +45,7 @@ from lamppost_fluxer.poll_post import PollPost
 from lamppost_fluxer.poller import Poller
 from lamppost_fluxer.presses import Presses
 from lamppost.jobs.purge import purge_loop, run_purge
+from lamppost.jobs.stats_jobs import StatsSweep
 from lamppost_fluxer.seeding import Seeder
 from lamppost_fluxer.session_commands import SessionCommands
 from lamppost_fluxer.session_flow import SessionFlow
@@ -150,6 +152,11 @@ async def run(config: Config, db: Database) -> None:
             # commands use, and their next due time shortens the poller's wait.
             poll_jobs = PollJobs(db=db, rest=rest, config=config, closer=poll_closer, backoff=backoff, kick=poller.kick)
             poller.set_poll_jobs(poll_jobs)
+            # The stats sweep closes each finished bucket after the server tick. Its carry is the module default until
+            # Config supplies it; the zone is the session zone, as the fold uses the zone in force at the time.
+            stats_sweep = StatsSweep(db=db, clock=time.time, carry_seconds=DEFAULT_CARRY_SECONDS,
+                                     tz=config.session_time_zone)
+            poller.set_stats_sweep(stats_sweep)
             session_commands = SessionCommands(db=db, rest=rest, config=config, locks=card_ctx.locks,
                                                session_post=session_post, kick=poller.kick, chat=poller.chat)
             session_post.set_on_gone(session_commands.on_message_gone)   # a deleted session message cancels it

@@ -740,6 +740,9 @@ def _probe_poller(monkeypatch: pytest.MonkeyPatch) -> _PollerProbe:
         def set_poll_jobs(self, jobs: Any) -> None:
             pass
 
+        def set_stats_sweep(self, sweep: Any) -> None:
+            pass
+
         def on_games_message(self, channel_id: str) -> None:
             pass
 

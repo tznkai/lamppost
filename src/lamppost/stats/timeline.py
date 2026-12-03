@@ -10,6 +10,8 @@ from typing import Literal
 
 BUCKET_SECONDS = 900
 FOLD_MIN_OBSERVED = 450
+# The default carry: how long a reading holds after its sample. Config (STATS_CARRY_SECONDS) replaces this default.
+DEFAULT_CARRY_SECONDS = 180
 
 Segment = tuple[int, int, int, int | None]    # (seg_start, seg_end, value, capacity)
 
