@@ -21,7 +21,7 @@ from lamppost.domain import interaction_settings, play_now
 from lamppost.domain.policy import Admins
 from lamppost.ports import Refused
 from lamppost.usecases.stats import adopt_stats
-from lamppost_fluxer import bindings, card_fields, follow_roles, notify, render, scope_cleanup, text
+from lamppost_fluxer import bindings, card_fields, follow_roles, notify, render, report_sink, scope_cleanup, text
 from lamppost.domain import sessions
 from lamppost.domain import cards, subscriptions
 from lamppost.domain.cards import SHOW_ITEMS, CardFieldError, ChannelLink
@@ -935,6 +935,8 @@ async def _unsubscribe(event: MessageCreate, ctx: CardContext, rest: str) -> _Re
             copy = await ctx.db.run(lambda c: bindings.copy_message(c, sub.id))
             copy_gone = (copy is None
                          or await delete_posted(ctx.rest, channel_id, copy.message_id) is Delete.GONE)
+            # The copy's heatmap fallback goes with it, or the image would stay in the channel with no row to find it.
+            await report_sink.retire_copy_fallback(ctx.db, ctx.rest, sub.id)
             if await ctx.db.run(lambda c: scope_cleanup.has_scope_rows(c, sub.id)):
                 await scope_cleanup.delete_scope_rows_locked(ctx, sub.id)
             await ctx.db.run(lambda c: subscriptions.remove_by_id(c, sub.id))

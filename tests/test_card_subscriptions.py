@@ -33,6 +33,7 @@ CHANNELS = tuple(str(2000 + n) for n in range(1, 7))   # 2001 to 2006: text chan
 CAP_CHANNELS = tuple(str(2300 + n) for n in range(1, 22))   # 2301 to 2321: enough to fill the cap and go one over
 HASH = "c" * 64
 COPY = "5101"
+FALLBACK = "5301"   # a copy's fallback image message
 
 
 def channel_path(channel_id: str) -> str:
@@ -309,6 +310,22 @@ async def test_unsubscribe_removes_the_row_and_says_so_when_the_copy_cannot_be_d
     await world.run(f"!card unsubscribe mc {GUILD} {CHANNELS[0]}")
     assert await stored(world, card.id, CHANNELS[0]) is None
     assert world.last_reply() == text.UNSUBSCRIBED_COPY_LEFT.format(channel_id=CHANNELS[0])
+
+
+async def test_unsubscribe_deletes_the_copy_fallback_image_and_forgets_its_row(world: World) -> None:
+    card = await make_card(world)
+    await subscribe_by_ids(world, "mc", CHANNELS[0])
+    sub = await stored(world, card.id, CHANNELS[0])
+    assert sub is not None
+    await post_copy(world, card, CHANNELS[0])
+    world.state.messages[(CHANNELS[0], FALLBACK)] = {"embeds": []}
+    await world.db.run(lambda c: bindings.set_fallback(c, card.id, sub.id, CHANNELS[0], FALLBACK))
+
+    await world.run(f"!card unsubscribe mc {GUILD} {CHANNELS[0]}")
+
+    assert world.last_reply() == text.UNSUBSCRIBED
+    assert (CHANNELS[0], FALLBACK) in world.state.deleted
+    assert await world.db.run(lambda c: bindings.fallback(c, card.id, sub.id)) is None
 
 
 async def test_unsubscribe_of_a_channel_not_subscribed_says_so(world: World) -> None:
