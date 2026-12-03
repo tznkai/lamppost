@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-import { formatTemplate, parseTemplate, reblock, TemplateError } from '../template.mjs';
+import { formatTemplate, parseTemplate, reblock, slotLabel, TemplateError } from '../template.mjs';
 
 const FIXTURE = fileURLToPath(new URL('../../../../tests/fixtures/reblock_cases.json', import.meta.url));
 
@@ -161,4 +161,10 @@ test('reblock gives the core block means for every committed fixture case (AC6.5
       });
     });
   }
+});
+
+test('slotLabel gives the clock time of a slot, with 96 as the end of the day', () => {
+  assert.equal(slotLabel(0), '00:00');
+  assert.equal(slotLabel(57), '14:15');
+  assert.equal(slotLabel(96), '24:00');
 });

@@ -79,7 +79,8 @@ export function parseTemplate(text) {
   return starts.map((startSlot, index) => ({ startSlot, endSlot: ends[index] }));
 }
 
-function hhmm(slot) {
+// The clock time of a slot, HH:MM. Slot 96 is the end of the day, written 24:00.
+export function slotLabel(slot) {
   const minutes = slot * 15;
   const pad = (value) => String(value).padStart(2, '0');
   return `${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}`;
@@ -102,11 +103,11 @@ export function formatTemplate(blocks) {
     if (run >= 3) {
       let last = block.startSlot + (run - 1) * width;
       if (blocks[index + run - 1].endSlot === SLOTS) last = SLOTS; // a run that reaches the end of the day
-      entries.push(`${hhmm(block.startSlot)}-${hhmm(last)}/${width * 15}m`);
+      entries.push(`${slotLabel(block.startSlot)}-${slotLabel(last)}/${width * 15}m`);
     } else {
       for (let k = 0; k < run; k += 1) {
         const slot = block.startSlot + k * width;
-        if (slot > 0) entries.push(hhmm(slot));
+        if (slot > 0) entries.push(slotLabel(slot));
       }
     }
     index += run;

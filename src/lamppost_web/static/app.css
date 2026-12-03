@@ -1,0 +1,191 @@
+/* SPDX-FileCopyrightText: 2026 K. Chen */
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Layout and classes only. The page has no inline style: the charts and handles set their own geometry through CSSOM. */
+
+:root {
+  color-scheme: light dark;
+  --page: #f6f7f9;
+  --panel: #ffffff;
+  --ink: #1d2330;
+  --muted: #5a6474;
+  --line: #d5dae3;
+  --accent: #2e6fdb;
+  --danger: #b3261e;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --page: #141821;
+    --panel: #1d232f;
+    --ink: #e7ebf3;
+    --muted: #9aa5b8;
+    --line: #34405a;
+    --accent: #7aa7ff;
+    --danger: #ff8a80;
+  }
+}
+
+:root[data-theme="dark"] {
+  --page: #141821;
+  --panel: #1d232f;
+  --ink: #e7ebf3;
+  --muted: #9aa5b8;
+  --line: #34405a;
+  --accent: #7aa7ff;
+  --danger: #ff8a80;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--ink);
+  font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  overflow-x: hidden;
+}
+
+.masthead {
+  padding: 16px;
+}
+
+.masthead h1 {
+  margin: 0;
+  font-size: 1.4rem;
+}
+
+.status {
+  margin: 4px 0 0;
+  color: var(--muted);
+}
+
+.layout {
+  display: grid;
+  gap: 16px;
+  padding: 0 16px 32px;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@media (min-width: 960px) {
+  .layout {
+    grid-template-columns: 300px minmax(0, 1fr);
+  }
+  .filters {
+    grid-row: span 3;
+  }
+}
+
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 16px;
+  min-width: 0;
+}
+
+.panel h2 {
+  margin: 0 0 8px;
+  font-size: 1.05rem;
+}
+
+.field {
+  display: grid;
+  gap: 4px;
+  margin: 0 0 12px;
+  border: 0;
+  padding: 0;
+}
+
+.field > span,
+.field legend {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.field input[type="text"],
+.field input[type="date"],
+.field select {
+  width: 100%;
+  min-height: 36px;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--page);
+  color: var(--ink);
+  font: inherit;
+}
+
+.field input[type="range"] {
+  width: 100%;
+}
+
+.filters fieldset.field label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-right: 8px;
+}
+
+.chart {
+  width: 100%;
+  height: 320px;
+}
+
+.heatmap {
+  height: 380px;
+}
+
+.track {
+  position: relative;
+  height: 28px;
+  margin: 8px 0 12px;
+  border-radius: 4px;
+  background: var(--page);
+  border: 1px solid var(--line);
+  touch-action: none;
+}
+
+.handle {
+  position: absolute;
+  top: -4px;
+  width: 12px;
+  height: 34px;
+  margin-left: -6px;
+  border-radius: 3px;
+  background: var(--accent);
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.error {
+  min-height: 1.2em;
+  margin: 0 0 8px;
+  color: var(--danger);
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+button {
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--page);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+button:focus-visible,
+select:focus-visible,
+input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}

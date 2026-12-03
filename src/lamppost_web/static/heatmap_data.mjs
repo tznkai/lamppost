@@ -18,17 +18,24 @@ export function emptyGrid() {
   return Array.from({ length: 7 }, () => Array.from({ length: SLOTS }, () => ({ sum: 0, n: 0 })));
 }
 
-export function gridFromBuckets(buckets, zone) {
-  const grid = emptyGrid();
+// The local weekday (Monday is 0) and quarter-hour slot of an epoch-seconds instant in the zone.
+export function slotOf(start, zone) {
   const format = new Intl.DateTimeFormat('en-US', {
     timeZone: zone, weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
   });
+  const parts = {};
+  for (const part of format.formatToParts(new Date(start * 1000))) parts[part.type] = part.value;
+  return {
+    weekday: WEEKDAYS[parts.weekday],
+    slot: Number(parts.hour) * 4 + Math.floor(Number(parts.minute) / 15),
+  };
+}
+
+export function gridFromBuckets(buckets, zone) {
+  const grid = emptyGrid();
   for (const bucket of buckets) {
     if (bucket.observed_s < FOLD_MIN_OBSERVED_S) continue;
-    const parts = {};
-    for (const part of format.formatToParts(new Date(bucket.start * 1000))) parts[part.type] = part.value;
-    const weekday = WEEKDAYS[parts.weekday];
-    const slot = Number(parts.hour) * 4 + Math.floor(Number(parts.minute) / 15);
+    const { weekday, slot } = slotOf(bucket.start, zone);
     const cell = grid[weekday][slot];
     cell.sum += bucket.mean;
     cell.n += 1;

@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { cellsToRects, gridFromBuckets } from '../heatmap_data.mjs';
+import { cellsToRects, gridFromBuckets, slotOf } from '../heatmap_data.mjs';
 
 const utc = (year, month, day, hour, minute) => Date.UTC(year, month - 1, day, hour, minute) / 1000;
 
@@ -56,4 +56,9 @@ test('cellsToRects gives one [x0, x1, weekday, value] row per non-null cell', ()
   const blocks = [{ startSlot: 0, endSlot: 8 }, { startSlot: 8, endSlot: 96 }];
   const cells = [[2.5, null], ...Array.from({ length: 6 }, () => [null, null])];
   assert.deepEqual(cellsToRects(cells, blocks), [[0, 8, 0, 2.5]]);
+});
+
+test('slotOf gives the local weekday and quarter-hour slot of a bucket start', () => {
+  assert.deepEqual(slotOf(utc(2026, 12, 7, 13, 15), 'Europe/Berlin'), { weekday: 0, slot: 57 });
+  assert.deepEqual(slotOf(utc(2026, 12, 6, 23, 45), 'UTC'), { weekday: 6, slot: 95 });
 });
