@@ -476,7 +476,7 @@ async def test_a_home_repost_refused_its_image_is_posted_again_as_json_so_the_ca
 
 
 async def test_a_copy_repost_refused_its_image_is_posted_again_as_json_and_is_not_paused(
-        world: World, poller: Any, db: Any) -> None:
+        world: World, poller: Any, db: Any, caplog: pytest.LogCaptureFixture) -> None:
     card_id = await seed(db, "alpha", title="Alpha")
     await posted_card(world, poller, card_id)
     await add_copy(world, card_id, TEXT_A, "5201")
@@ -484,6 +484,7 @@ async def test_a_copy_repost_refused_its_image_is_posted_again_as_json_and_is_no
     world.fluxer.requests.clear()
     world.fluxer.forbid_attachments = True
     world.fluxer.deleted.add((TEXT_A, "5201"))
+    caplog.set_level(logging.INFO)
 
     await poller.tick()
 
@@ -492,6 +493,11 @@ async def test_a_copy_repost_refused_its_image_is_posted_again_as_json_and_is_no
     sub = await world.db.run(lambda c: subscriptions.get(c, card_id, TEXT_A))
     assert sub is not None and sub.paused is False
     assert await world.db.run(lambda c: bindings.copy_message(c, sub.id)) is not None
+    [refused] = records(caplog, "card_repost_without_image")
+    assert refused.levelno == logging.WARNING
+    assert set(getattr(refused, FIELDS_ATTR)) == {"card_id", "channel_id", "sub_id", "code"}
+    assert getattr(refused, FIELDS_ATTR) == {"card_id": card_id, "channel_id": TEXT_A, "sub_id": sub.id,
+                                             "code": "MISSING_PERMISSIONS"}
 
 
 async def test_a_new_subscription_posted_once_a_png_is_stored_is_posted_as_json_and_is_not_paused(
