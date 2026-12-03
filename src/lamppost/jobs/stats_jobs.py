@@ -60,7 +60,8 @@ class StatsSweep:
         except Exception as exc:  # noqa: BLE001 - a failed sweep is logged; the loop and the poller keep running
             log_event(log, "stats_sweep_failed", level=logging.WARNING, reason=type(exc).__name__)
         else:
-            log_event(log, "stats_swept", count=result.buckets)
+            if result.buckets:   # a run that stores no bucket logs nothing: the poller's tick runs every few seconds
+                log_event(log, "stats_swept", count=result.buckets)
         try:
             self._due = await self._db.run(_due_tx)
         except asyncio.CancelledError:

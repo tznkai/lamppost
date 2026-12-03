@@ -679,7 +679,7 @@ rule names its place. The Fluxer config is in `lamppost_fluxer/config.py`; `READ
 - `insufficient_data` (`stats/report.py` `build_report`) is true while the grid holds fewer than 7 * 96 folds in total
   (the sum of `n` over all cells). Phase 7 draws the no-data image.
 - Logs carry only `card_id`, counts and reason keys (the exception type name). They are `stat_sample_failed`,
-  `stats_swept`, `stats_sweep_failed`, `stats_purged`, `stats_adopted`, `weekly_report_published`,
+  `stats_swept` (only from a run that stores a bucket), `stats_sweep_failed`, `stats_purged`, `stats_adopted`, `weekly_report_published`,
   `weekly_report_failed`, `weekly_report_sink_failed` and `weekly_announce_failed`. None carries a title, host, channel
   name or player name.
 

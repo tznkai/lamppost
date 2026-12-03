@@ -232,3 +232,24 @@ async def test_stats_sweep_run_never_raises_and_logs_the_reason(tmp_path: Path, 
     failed = [r for r in caplog.records if r.getMessage() == "stats_sweep_failed"]
     assert len(failed) == 1
     assert getattr(failed[0], FIELDS_ATTR) == {"reason": "RuntimeError"}
+
+
+async def test_stats_swept_is_logged_only_by_a_run_that_stores_a_bucket(tmp_path: Path,
+                                                                        caplog: pytest.LogCaptureFixture) -> None:
+    db = Database.open(tmp_path / "lamppost.db", ())
+    server = await make_server(db, "alpha")
+    s = utc(2026, 11, 30, 13, 15)
+    now = [float(s)]
+    caplog.set_level(logging.INFO)
+    job = StatsSweep(db=db, clock=lambda: now[0], carry_seconds=CARRY, tz=UTC_ZONE)
+
+    await job.run()    # no sample yet: nothing stored, so nothing logged
+    assert [r for r in caplog.records if r.getMessage() == "stats_swept"] == []
+
+    await add_samples(db, server, [(s, "up", 1, 1)])
+    now[0] = float(s + 2000)
+    await job.run()    # one bucket closes and is stored
+    await job.run()    # the same clock again: nothing new to store, so nothing logged
+    swept = [r for r in caplog.records if r.getMessage() == "stats_swept"]
+    assert len(swept) == 1
+    assert getattr(swept[0], FIELDS_ATTR) == {"count": 1}

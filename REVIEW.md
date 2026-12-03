@@ -336,7 +336,7 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 - `src/lamppost/stats/samples.py:45` `WHERE EXISTS (SELECT 1 FROM cards WHERE id = ? AND state = 'live')` — the sample write is a no-op unless the card is still live, so a card archived after its evaluation gets no new sample.
 - `src/lamppost/stats/sweep.py:62` `if inserted == 1:` — the fold runs only for a bucket row this run inserted, so a second run or a moved-back watermark never folds a bucket twice.
 - `src/lamppost/stats/sweep.py:65` `_fold(conn, server_id, start, stats.mean, tz)` — the grid fold, reached only through the guard above. It adds the bucket's mean to one weekday and slot.
-- `src/lamppost/jobs/stats_jobs.py:75` `INSERT OR IGNORE INTO stat_report` — the weekly claim. Only the run whose insert adds the row publishes, so a restart or kick never posts the week twice.
+- `src/lamppost/jobs/stats_jobs.py:76` `INSERT OR IGNORE INTO stat_report` — the weekly claim. Only the run whose insert adds the row publishes, so a restart or kick never posts the week twice.
 
 ## Private denylist
 
