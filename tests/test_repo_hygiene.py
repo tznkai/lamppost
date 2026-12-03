@@ -1025,10 +1025,11 @@ ADAPTER_PRIVATE_TOPS = ("lamppost", "lamppost_sources", "lamppost_draw")
 FLUXER_LOG_KEYS = frozenset({"guild_id", "channel_id", "message_id", "user_id", "role_id"})
 
 
-def adapter_boundary_offenders(root: Path) -> list[str]:
-    """`path: module` for each absolute import under `root` that is a forbidden package, or reaches a private
-    (`_`-prefixed) module or name of the core or of lamppost_sources. Relative imports stay inside their package."""
-    offenders = boundary_offenders(root, forbidden=ADAPTER_FORBIDDEN)
+def private_reach_offenders(root: Path, tops: Iterable[str]) -> list[str]:
+    """`path: module` (or `module.name`) for each absolute import under `root` of a package in `tops` that reaches a
+    `_`-prefixed module or name. Relative imports stay inside their package."""
+    top_names = set(tops)
+    offenders: list[str] = []
     for path in sorted(root.rglob("*.py")):
         tree = ast.parse(path.read_text("utf-8"), filename=str(path))
         for node in ast.walk(tree):
@@ -1039,14 +1040,67 @@ def adapter_boundary_offenders(root: Path) -> list[str]:
             else:
                 continue
             for module, name in pairs:
-                if module.split(".")[0] not in ADAPTER_PRIVATE_TOPS:
+                if module.split(".")[0] not in top_names:
                     continue
                 private_module = any(part.startswith("_") for part in module.split(".")[1:])
                 if private_module:
                     offenders.append(f"{path.relative_to(root)}: {module}")
                 elif name is not None and name.startswith("_"):
                     offenders.append(f"{path.relative_to(root)}: {module}.{name}")
-    return sorted(offenders)
+    return offenders
+
+
+def adapter_boundary_offenders(root: Path) -> list[str]:
+    """`path: module` for each absolute import under `root` that is a forbidden package, or reaches a private
+    (`_`-prefixed) module or name of the core or of lamppost_sources. Relative imports stay inside their package."""
+    offenders = boundary_offenders(root, forbidden=ADAPTER_FORBIDDEN)
+    return sorted(offenders + private_reach_offenders(root, ADAPTER_PRIVATE_TOPS))
+
+
+# The web applet's imports (Phase 8). lamppost_web may import the core's public modules and its own package, and nothing
+# else of this repo: not the adapter, the drawing package, the game inputs or the client, and no `_`-prefixed module or
+# name of the core. The core never imports lamppost_web (CORE_FORBIDDEN).
+WEB_FORBIDDEN = ("lamppost_fluxer", "lamppost_draw", "lamppost_sources", "fluxer_panel", "fluxer_client")
+WEB_ALLOWED_PROJECT = ("lamppost", "lamppost_web")
+
+
+def web_boundary_offenders(root: Path) -> list[str]:
+    """`path: module` for each import under `root` that leaves the core's public modules and lamppost_web, or reaches a
+    private (`_`-prefixed) module or name of the core."""
+    offenders = boundary_offenders(root, forbidden=WEB_FORBIDDEN, allowed_project=WEB_ALLOWED_PROJECT)
+    return sorted(offenders + private_reach_offenders(root, ("lamppost",)))
+
+
+def test_web_boundary_flags_planted_violations(tmp_path):
+    pkg = tmp_path / "web"
+    pkg.mkdir()
+    (pkg / "a.py").write_text(
+        "from lamppost_fluxer.bot import Poller\n"
+        "from lamppost_draw.heatmap import render_heatmap\n"
+        "from lamppost_sources.base import W\n"
+        "from fluxer_client.rest import Rest\n"
+        "from lamppost.store.db import _private\n"
+        "from lamppost.stats._internal import Q\n"
+        "from lamppost.stats.reader import SqliteStatsReader\n"
+        "from lamppost.logs import log_event\n"
+        "from lamppost_web.store import open_read_only\n"
+        "import aiohttp\n",
+        "utf-8",
+    )
+    assert web_boundary_offenders(tmp_path) == sorted([
+        "web/a.py: lamppost_fluxer.bot",
+        "web/a.py: lamppost_draw.heatmap",
+        "web/a.py: lamppost_sources.base",
+        "web/a.py: fluxer_client.rest",
+        "web/a.py: lamppost.store.db._private",
+        "web/a.py: lamppost.stats._internal",
+    ])
+
+
+def test_the_web_package_imports_only_the_core_public_modules():
+    web = PROJECT / "src" / "lamppost_web"
+    assert (web / "__init__.py").is_file(), "lamppost_web package is missing"   # guard against a vacuous pass
+    assert web_boundary_offenders(web) == []
 
 
 def test_adapter_boundary_flags_planted_violations(tmp_path):
@@ -1162,7 +1216,13 @@ def test_core_log_call_with_chat_neutral_keys_and_a_non_log_call_are_not_flagged
     assert core_fluxer_log_offenders(tmp_path) == []
 
 
-CONFIG_FILE = PROJECT / "src" / "lamppost_fluxer" / "config.py"
+# The process configs and the shared parsers they call. A variable read through a shared helper is found where the helper
+# is called with the literal name, so every file that reads one is listed here.
+CONFIG_FILES = (
+    PROJECT / "src" / "lamppost_fluxer" / "config.py",
+    PROJECT / "src" / "lamppost_web" / "config.py",
+    PROJECT / "src" / "lamppost" / "config_parse.py",
+)
 ENV_NAME = re.compile(r"[A-Z][A-Z0-9_]*")
 
 
@@ -1186,8 +1246,10 @@ def config_env_names(source: str) -> set[str]:
 
 
 def test_every_config_variable_is_documented():
-    names = config_env_names(CONFIG_FILE.read_text(encoding="utf-8"))
-    assert "STATS_HEATMAP_BLOCKS" in names   # the scan sees the statistics variables
+    names: set[str] = set()
+    for path in CONFIG_FILES:
+        names |= config_env_names(path.read_text(encoding="utf-8"))
+    assert {"STATS_HEATMAP_BLOCKS", "LOG_LEVEL", "SESSION_TIME_ZONE", "WEB_BIND", "WEB_PORT"} <= names   # the scan sees them
     readme = (PROJECT / "README.md").read_text(encoding="utf-8")
     example = (PROJECT / ".env.example").read_text(encoding="utf-8")
     missing = sorted(name for name in names if name not in readme or name not in example)

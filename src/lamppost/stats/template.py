@@ -9,6 +9,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 SLOTS = 96
+DEFAULT_HEATMAP_BLOCKS = "02:00,08:00,15:00-24:00/15m"   # the STATS_HEATMAP_BLOCKS default, shared by the adapter and the web applet
 _DAY_MINUTES = 1440
 
 _BOUNDARY = re.compile(r"(\d{2}):(\d{2})")

@@ -10,10 +10,10 @@ Paths are relative to this directory.
 ## Token handling
 
 - `src/lamppost_fluxer/config.py:28` `_TOKEN = re.compile(` — the token must be printable ASCII with no spaces, because it is placed in an `Authorization` header.
-- `src/lamppost_fluxer/config.py:36` `Message names the variable, never its value.` — configuration errors name the variable, so a bad token is reported without being echoed. This is the docstring's intent; the enforcement is in the raise lines below.
-- `src/lamppost_fluxer/config.py:187` `raise ConfigError("FLUXER_TOKEN must be printable ASCII without spaces")` — the bad-token message states the rule and names the variable, and it never includes the token.
-- `src/lamppost_fluxer/config.py:52` `raise ConfigError(message) from None` — a URL that fails to parse raises the generic message, and the parser's own text (which may echo the value) is dropped.
-- `src/lamppost_fluxer/config.py:128` `token: str = field(repr=False)` — the token is left out of `repr(Config)`, so a logged or printed config does not show it.
+- `src/lamppost/config_parse.py:19` `Message names the variable, never its value.` — configuration errors name the variable, so a bad token is reported without being echoed. This is the docstring's intent; the enforcement is in the raise lines below.
+- `src/lamppost_fluxer/config.py:160` `raise ConfigError("FLUXER_TOKEN must be printable ASCII without spaces")` — the bad-token message states the rule and names the variable, and it never includes the token.
+- `src/lamppost_fluxer/config.py:42` `raise ConfigError(message) from None` — a URL that fails to parse raises the generic message, and the parser's own text (which may echo the value) is dropped.
+- `src/lamppost_fluxer/config.py:101` `token: str = field(repr=False)` — the token is left out of `repr(Config)`, so a logged or printed config does not show it.
 - `src/fluxer_client/rest.py:102` `self._headers = {"Authorization": f"Bot {token}"}` — the only place REST sends the token. It goes in a header, never in a URL or a log line.
 - `src/fluxer_client/gateway.py:135` `"token": self.token, "session_id"` — the resume frame (op 6) carries the token.
 - `src/fluxer_client/gateway.py:173` `"token": self.token,` — the identify frame (op 2) carries the token.
@@ -196,7 +196,7 @@ Paths are relative to this directory.
 - `tests/test_repo_hygiene.py:31` `def is_secret(` — the check that a tracked name is a secret.
 - `tools/live/_live.py:40` `def read_env_file(` — the live tool's own `KEY=VALUE` parser. It does no interpolation. Only the live tool reads a `.env` file.
 - `tools/live/_live.py:61` `**read_env_file(env_file)` — values from the real environment override values from the `.env` file.
-- `src/lamppost_fluxer/config.py:181` `def from_env(` — the panel reads environment variables only. It never opens `.env`; the operator sources the file in their shell.
+- `src/lamppost_fluxer/config.py:154` `def from_env(` — the panel reads environment variables only. It never opens `.env`; the operator sources the file in their shell.
 
 ## Published-tree hygiene
 
@@ -251,8 +251,8 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 - `tests/test_repo_hygiene.py:568` `def test_sources_import_only_the_ports_logs_and_their_own_package(` — the sources import from the project only `lamppost.ports`, `lamppost.logs` and their own package.
 - `src/lamppost/logs.py:34` `def register_id_keys(` — the only way an adapter's id keys reach the allowlist. A registered key is kept only when its value is a decimal id, and a key that is already an other key is refused. `lamppost_fluxer/__init__.py` registers the five Fluxer keys on import.
 - `tests/test_repo_hygiene.py:954` `def core_vocabulary_offenders(` — the chat-neutral vocabulary scan of the core's Python and its migrations 0011 and up (snowflake, emoji, embed, reaction, allowed_mentions, webhook, emoji ranges). It reports `path:line` only.
-- `tests/test_repo_hygiene.py:1073` `def test_the_adapter_imports_no_web_or_private_name(` — the adapter imports no `lamppost_web`, and no `_`-prefixed core, sources or draw module or name. Its use of `lamppost_draw`'s public API is allowed.
-- `tests/test_repo_hygiene.py:1126` `def core_fluxer_log_offenders(` — the core's `log_event` calls may not pass one of the five Fluxer id keys as a keyword. It reports `path:line` only.
+- `tests/test_repo_hygiene.py:1127` `def test_the_adapter_imports_no_web_or_private_name(` — the adapter imports no `lamppost_web`, and no `_`-prefixed core, sources or draw module or name. Its use of `lamppost_draw`'s public API is allowed.
+- `tests/test_repo_hygiene.py:1180` `def core_fluxer_log_offenders(` — the core's `log_event` calls may not pass one of the five Fluxer id keys as a keyword. It reports `path:line` only.
 
 ## Card rendering
 

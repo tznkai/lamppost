@@ -163,6 +163,19 @@ Hand-run tools only (`tools/live/`, see `CLAUDE.md`): `LIVE_GUILD_ID`, `LIVE_CHA
 `LIVE_VOICE_CHANNEL_ID` and `LIVE_OTHER_GUILD_ID`. The
 bot never reads them. `.env.example` lists them all.
 
+### Web applet
+
+`python -m lamppost_web` serves a read-only statistics view of the same database. It never writes to it. It reads these
+variables, and the bot's `DATA_DIR`, `DB_PATH`, `SESSION_TIME_ZONE`, `STATS_HEATMAP_BLOCKS`, `POLL_INTERVAL_SECONDS` and
+`LOG_LEVEL` with the same defaults. It never needs `FLUXER_TOKEN`.
+
+- `SESSION_TIME_ZONE` (required, as for the bot): the zone the grid is shown in.
+- `WEB_BIND` (default `127.0.0.1`): the address to listen on, an IP address or `localhost`.
+- `WEB_PORT` (default `8086`): the port, from 1 to 65535.
+
+It exits 2 for a configuration error, and 3 when the database is missing, is not a database, or was written by another
+core version (the file is left as it is).
+
 ## Commands
 
 - `python -m lamppost_fluxer run` (the default) connects to Fluxer and runs the bot.

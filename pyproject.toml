@@ -30,10 +30,11 @@ dev = [
     "Pillow>=12.3",
 ]
 draw = ["Pillow>=12.3"]
-web = []
+web = ["aiohttp>=3.11"]   # documents the web applet; aiohttp is already a base dependency
+smoke = ["playwright>=1.50"]   # the hand-run browser smoke check of the web applet only
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/fluxer_client", "src/lamppost", "src/lamppost_draw", "src/lamppost_fluxer", "src/lamppost_sources", "src/fluxer_panel"]
+packages = ["src/fluxer_client", "src/lamppost", "src/lamppost_draw", "src/lamppost_fluxer", "src/lamppost_sources", "src/lamppost_web", "src/fluxer_panel"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
