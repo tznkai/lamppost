@@ -9,6 +9,7 @@ import logging
 import sqlite3
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -16,8 +17,11 @@ from lamppost.domain import cards
 from lamppost.domain.locks import CardLocks
 from lamppost.domain.policy import Admins
 from lamppost.jobs.server_tick import ServerTick, TickSettings
+from lamppost.jobs.stats_jobs import StatsSweep
 from lamppost.logs import FIELDS_ATTR
 from lamppost.ports import ActorRef, PowerState, ProbeFailed, SurfaceRef
+from lamppost.stats.samples import write_sample
+from lamppost.stats.timeline import Sample
 from lamppost.store.db import Database
 from tests.dummy_source import DummyProbe
 from tests.fake_chat import FakeChatAdapter
@@ -78,6 +82,19 @@ class CountingProbe:
         return await DummyProbe().probe(host, port, timeout)
 
 
+class ArchivingProbe:
+    """Archives the card while its probe runs, so the card is no longer live when its sample is written."""
+    kind = "dummy"
+
+    def __init__(self, db: Database, card_id: int) -> None:
+        self._db = db
+        self._card_id = card_id
+
+    async def probe(self, host: str, port: int, timeout: float) -> Any:
+        await self._db.run(lambda c: cards.set_state(c, self._card_id, "archived", 1000))
+        return await DummyProbe().probe(host, port, timeout)
+
+
 def no_sessions(conn: Any, card: cards.Card, now: int) -> tuple[None, dict[int, None]]:
     return None, {}
 
@@ -108,6 +125,12 @@ async def make_card(db: Database, slug: str, *, title: str | None = None,
 async def samples_of(db: Database, card_id: int) -> list[tuple[Any, ...]]:
     return await db.run(lambda c: c.execute(
         "SELECT ts, state, online, max FROM stat_sample WHERE server_id = ? ORDER BY ts", (card_id,)).fetchall())
+
+
+async def bucket_starts_of(db: Database, card_id: int) -> list[int]:
+    rows = await db.run(lambda c: c.execute(
+        "SELECT start_ts FROM stat_bucket WHERE server_id = ? ORDER BY start_ts", (card_id,)).fetchall())
+    return [row[0] for row in rows]
 
 
 def server(card_id: int) -> SurfaceRef:
@@ -163,12 +186,47 @@ async def test_an_evaluation_that_raises_writes_a_failed_sample(tmp_path: Path) 
     assert await samples_of(db, card_id) == [(1000, "failed", None, None)]
 
 
-async def test_a_card_without_a_probe_writes_no_sample(tmp_path: Path) -> None:
+async def test_a_card_without_a_probe_writes_no_sample_and_no_bucket_after_a_sweep(tmp_path: Path) -> None:
     db = Database.open(tmp_path / "lamppost.db", ())
-    card_id = await make_card(db, "alpha", probe=None)
+    bare_id = await make_card(db, "alpha", probe=None)
+    probed_id = await make_card(db, "beta")
 
     await make_tick(db, FakeChatAdapter(), Clock()).run_once({})
+    await StatsSweep(db=db, clock=Clock(2000), carry_seconds=180, tz=ZoneInfo("UTC")).run()
 
+    assert await samples_of(db, bare_id) == []
+    assert await bucket_starts_of(db, bare_id) == []
+    assert await bucket_starts_of(db, probed_id) == [900]
+
+
+@pytest.mark.parametrize("state", ["draft", "archived"])
+async def test_the_sample_write_adds_no_row_for_a_card_that_is_not_live(tmp_path: Path, state: str) -> None:
+    db = Database.open(tmp_path / "lamppost.db", ())
+    card_id = await db.run(lambda c: cards.create_card(c, slug="alpha", title="Alpha", author_id="1000", now=1000))
+    if state == "archived":
+        await db.run(lambda c: cards.set_state(c, card_id, "archived", 1000))
+
+    await db.run(lambda c: write_sample(c, card_id, Sample(1000, "up", 3, 10)))
+
+    assert await samples_of(db, card_id) == []
+
+
+async def test_the_sample_write_adds_its_row_for_a_live_card(tmp_path: Path) -> None:
+    db = Database.open(tmp_path / "lamppost.db", ())
+    card_id = await make_card(db, "alpha")
+
+    await db.run(lambda c: write_sample(c, card_id, Sample(1000, "up", 3, 10)))
+
+    assert await samples_of(db, card_id) == [(1000, "up", 3, 10)]
+
+
+async def test_a_card_archived_between_its_evaluation_and_its_sample_gets_no_sample(tmp_path: Path) -> None:
+    db = Database.open(tmp_path / "lamppost.db", ())
+    card_id = await make_card(db, "alpha")
+
+    await make_tick(db, FakeChatAdapter(), Clock(), probe=ArchivingProbe(db, card_id)).run_once({})
+
+    assert (await db.run(lambda c: cards.get_by_id(c, card_id))).state == "archived"
     assert await samples_of(db, card_id) == []
 
 
