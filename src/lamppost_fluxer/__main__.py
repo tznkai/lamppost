@@ -165,8 +165,9 @@ async def run(config: Config, db: Database) -> None:
                               if config.stats_announce_channel_id is not None else None)
             # A fallback image in the board's channel arms the board check, as the announcement does: the bot's own messages
             # never reach `on_games_message`.
+            # The chat is read when a fallback is posted, not here, so the sink does not depend on the poller's chat being set.
             report_sink = FluxerReportSink(db=db, rest=rest, config=config, locks=card_ctx.locks,
-                                           arm_board=poller.chat.on_games_message)
+                                           arm_board=lambda channel_id: poller.chat.on_games_message(channel_id))
             weekly_report = WeeklyReportJob(db, sinks=(report_sink,), chats=(poller.chat,), announce_place=announce_place,
                                             spec=config.stats_weekly_at, tz=config.session_time_zone,
                                             blocks=config.stats_heatmap_blocks, clock=time.time)
