@@ -20,6 +20,7 @@ from lamppost.domain import cards, play_now, polls, subscriptions
 from lamppost.domain.play_now import PlayNow
 from lamppost.logs import log_event
 from lamppost.ports import ActorRef, ShowOutcome, SurfaceRef
+from lamppost.stats.samples import forget_server
 from lamppost.store.db import Database
 from lamppost.usecases import play_now as play_now_uc
 from lamppost.usecases import polls as poll_uc
@@ -168,6 +169,7 @@ async def archive_server_locked(deps: ScopeDeps, *, card_id: int, actor: ActorRe
 
     def archive_tx(conn: sqlite3.Connection) -> None:
         deps.store.forget_card(conn, card_id)
+        forget_server(conn, card_id)   # its samples and buckets go; its grid stays
         cards.set_state(conn, card_id, "archived", now)
 
     await deps.db.run(archive_tx)

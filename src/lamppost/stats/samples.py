@@ -31,6 +31,13 @@ def classify(card: Card, power: PowerState | None, probe: ProbeResult | ProbeFai
     return Sample(ts, "failed", None, None)
 
 
+def forget_server(conn: sqlite3.Connection, server_id: int) -> None:
+    """Deletes one server's samples and buckets, in the caller's transaction. The grid is kept: it is the long-term record
+    that adoption can move to a new server."""
+    conn.execute("DELETE FROM stat_sample WHERE server_id = ?", (server_id,))
+    conn.execute("DELETE FROM stat_bucket WHERE server_id = ?", (server_id,))
+
+
 def write_sample(conn: sqlite3.Connection, server_id: int, sample: Sample) -> None:
     """Inserts one sample. The guard makes a write for a card that is no longer live a no-op."""
     conn.execute(

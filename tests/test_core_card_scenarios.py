@@ -364,3 +364,38 @@ async def test_a_both_copy_has_its_mirrors_retired_with_one_call_and_a_failed_mi
     assert [surface for surface in _retires(world.chat) if surface == mirror] == [mirror]
     assert result.reason is None and result.left == (COPY_CHANNEL,)
     assert await _card_state(world) == "archived"
+
+
+async def test_archiving_drops_the_server_samples_and_buckets_and_keeps_its_grid(tmp_path: Path) -> None:
+    world = await _archive_world(tmp_path)
+    other = await create(world.db, "other", ref="srv-other")
+
+    def seed(conn: Any) -> None:
+        conn.executemany("INSERT INTO stat_sample (server_id, ts, state, online, max) VALUES (?, ?, 'up', 2, 4)",
+                         [(world.card_id, 900), (world.card_id, 990), (other, 990)])
+        conn.execute("INSERT INTO stat_bucket (server_id, start_ts, min, max, mean, median, observed_s, capacity) "
+                     "VALUES (?, 900, 2, 4, 3.0, 3.0, 900, 4)", (world.card_id,))
+        conn.execute("INSERT INTO stat_grid (server_id, weekday, slot, sum, n) VALUES (?, 1, 2, 3.5, 2)",
+                     (world.card_id,))
+
+    await world.db.run(seed)
+
+    def counts(conn: Any) -> tuple[list[int], list[int], list[tuple[Any, ...]], list[int]]:
+        samples = [row[0] for row in conn.execute("SELECT ts FROM stat_sample WHERE server_id = ? ORDER BY ts",
+                                                  (world.card_id,))]
+        buckets = [row[0] for row in conn.execute("SELECT start_ts FROM stat_bucket WHERE server_id = ?",
+                                                  (world.card_id,))]
+        grid = conn.execute("SELECT weekday, slot, sum, n FROM stat_grid WHERE server_id = ?",
+                            (world.card_id,)).fetchall()
+        others = [row[0] for row in conn.execute("SELECT ts FROM stat_sample WHERE server_id = ?", (other,))]
+        return samples, buckets, grid, others
+
+    grid_before = (await world.db.run(counts))[2]
+
+    result = await _archive(world)
+
+    assert result.reason is None
+    samples, buckets, grid, others = await world.db.run(counts)
+    assert (samples, buckets) == ([], [])
+    assert grid == grid_before == [(1, 2, 3.5, 2)]
+    assert others == [990]

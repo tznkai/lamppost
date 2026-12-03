@@ -44,7 +44,7 @@ from lamppost_fluxer.poll_jobs import PollJobs
 from lamppost_fluxer.poll_post import PollPost
 from lamppost_fluxer.poller import Poller
 from lamppost_fluxer.presses import Presses
-from lamppost.jobs.purge import purge_loop, run_purge
+from lamppost.jobs.purge import SAMPLE_RETENTION_SECONDS, purge_loop, run_purge
 from lamppost.jobs.stats_jobs import StatsSweep
 from lamppost_fluxer.seeding import Seeder
 from lamppost_fluxer.session_commands import SessionCommands
@@ -189,7 +189,7 @@ async def run(config: Config, db: Database) -> None:
             # purges at once, then every interval, and never ends by itself.
             purge_task = asyncio.create_task(purge_loop(
                 db, config.purge_status_path, config.purge_interval_seconds, scrubber=session_post,
-                retention=config.session_retention_seconds))
+                retention=config.session_retention_seconds, sample_retention=SAMPLE_RETENTION_SECONDS))
             poller_task = asyncio.create_task(poller.run())
             try:
                 done, _ = await asyncio.wait({gw_task, stop_task}, return_when=asyncio.FIRST_COMPLETED)
@@ -258,7 +258,8 @@ def purge_once(config: Config, db: Database) -> int:
     """`purge` subcommand: one purge and one status write, never the network. 0 on success, 1 if the purge failed."""
     # This subcommand has no REST, so it passes no scrubber: due sessions are left in place and counted as deferred.
     result = asyncio.run(run_purge(db, config.purge_status_path, int(time.time()), scrubber=None,
-                                   retention=config.session_retention_seconds))
+                                   retention=config.session_retention_seconds,
+                                   sample_retention=SAMPLE_RETENTION_SECONDS))
     return 0 if result is not None else 1
 
 

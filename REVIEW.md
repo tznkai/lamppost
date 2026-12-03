@@ -17,10 +17,10 @@ Paths are relative to this directory.
 - `src/fluxer_client/rest.py:102` `self._headers = {"Authorization": f"Bot {token}"}` — the only place REST sends the token. It goes in a header, never in a URL or a log line.
 - `src/fluxer_client/gateway.py:135` `"token": self.token, "session_id"` — the resume frame (op 6) carries the token.
 - `src/fluxer_client/gateway.py:173` `"token": self.token,` — the identify frame (op 2) carries the token.
-- `src/lamppost_fluxer/__main__.py:274` `print(f"Configuration error: {exc}"` — one of the two panel prints (the other is the usage line below). It writes to stderr a configuration message, which names variables and never values.
-- `src/lamppost_fluxer/__main__.py:269` `print(USAGE, file=sys.stderr)` — the second panel print, for a bad command line. It writes the fixed `USAGE` text to stderr, which names no values.
-- `src/lamppost_fluxer/__main__.py:276` `setup_logging(config.log_level, [s for s in (config.token, config.pterodactyl_api_key) if s])` — the token and the Pterodactyl key are handed to the redaction filter before anything can log.
-- `src/lamppost_fluxer/__main__.py:293` `last resort: log (redacted) and exit 1` — the last-resort catch-all logs through the redacting handler and returns 1. No raw traceback reaches stderr.
+- `src/lamppost_fluxer/__main__.py:275` `print(f"Configuration error: {exc}"` — one of the two panel prints (the other is the usage line below). It writes to stderr a configuration message, which names variables and never values.
+- `src/lamppost_fluxer/__main__.py:270` `print(USAGE, file=sys.stderr)` — the second panel print, for a bad command line. It writes the fixed `USAGE` text to stderr, which names no values.
+- `src/lamppost_fluxer/__main__.py:277` `setup_logging(config.log_level, [s for s in (config.token, config.pterodactyl_api_key) if s])` — the token and the Pterodactyl key are handed to the redaction filter before anything can log.
+- `src/lamppost_fluxer/__main__.py:294` `last resort: log (redacted) and exit 1` — the last-resort catch-all logs through the redacting handler and returns 1. No raw traceback reaches stderr.
 
 ## Logging
 
@@ -119,13 +119,13 @@ Paths are relative to this directory.
 - `src/lamppost/domain/sessions.py:232` `PURGE_DUE_SQL = ("state <> 'upcoming' AND closed_at < ?` — the expiry rule, shared by the due list and the delete's re-check. A session expires when it has been ended or cancelled (`closed_at`) for more than the session retention (7 days by default).
 - `src/lamppost/domain/sessions.py:232` `state <> 'upcoming' AND closed_at < ?` — an upcoming session (`closed_at` NULL) never matches, so it is never purged, however old its end.
 - `src/lamppost/domain/sessions.py:233` `AND NOT (recurrence IS 'weekly' AND next_posted = 0)` — keeps a weekly occurrence whose successor is not posted yet, so its purge cannot end the series. `IS` is NULL-safe, so a non-recurring session (recurrence NULL) is not kept by this test and is still purged.
-- `src/lamppost/jobs/purge.py:43` `def _purge_tx(` — one transaction: count the RSVPs of the due sessions, delete the due sessions, delete the old requests and play-now posts, and delete the closed polls past retention. The session delete re-checks the due rule, so a row that changed since it was read is kept.
-- `src/lamppost/jobs/purge.py:57` `DELETE FROM sessions` — deletes the due sessions. Their RSVPs go with them by cascade.
-- `src/lamppost/jobs/purge.py:58` `DELETE FROM requests` — deletes requests older than 30 days, whatever their status.
-- `src/lamppost/jobs/purge.py:81` `await scrubber.scrub(session)` — the scrub runs before each due session's delete, so the edit is sent while the row exists. A failed scrub is logged with the session id, and the delete still runs.
-- `src/lamppost/jobs/purge.py:99` `def write_status(` — the status file is written atomically and holds only timestamps and counts, and the deferred count.
-- `src/lamppost/jobs/purge.py:120` `await db.checkpoint()` — a WAL checkpoint after each run. A checkpoint failure after the commit is reported as `ok: false`, though the rows may already be gone.
-- `src/lamppost/jobs/purge.py:148` `log.exception("purge_loop_error")` — the per-iteration catch-all. A failing iteration is logged, and the loop goes on.
+- `src/lamppost/jobs/purge.py:47` `def _purge_tx(` — one transaction: count the RSVPs of the due sessions, delete the due sessions, delete the old requests and play-now posts, and delete the closed polls past retention. The session delete re-checks the due rule, so a row that changed since it was read is kept.
+- `src/lamppost/jobs/purge.py:62` `DELETE FROM sessions` — deletes the due sessions. Their RSVPs go with them by cascade.
+- `src/lamppost/jobs/purge.py:63` `DELETE FROM requests` — deletes requests older than 30 days, whatever their status.
+- `src/lamppost/jobs/purge.py:94` `await scrubber.scrub(session)` — the scrub runs before each due session's delete, so the edit is sent while the row exists. A failed scrub is logged with the session id, and the delete still runs.
+- `src/lamppost/jobs/purge.py:114` `def write_status(` — the status file is written atomically and holds only timestamps and counts, and the deferred count.
+- `src/lamppost/jobs/purge.py:135` `await db.checkpoint()` — a WAL checkpoint after each run. A checkpoint failure after the commit is reported as `ok: false`, though the rows may already be gone.
+- `src/lamppost/jobs/purge.py:165` `log.exception("purge_loop_error")` — the per-iteration catch-all. A failing iteration is logged, and the loop goes on.
 - `src/lamppost_fluxer/__main__.py:190` `purge_task = asyncio.create_task(purge_loop(` — the purge task and the poller start only once the gateway task exists, so a stop that wins discovery never starts either.
 - `src/lamppost_fluxer/__main__.py:191` `scrubber=session_post,` — the `run` purge gets the session scrubber. The `purge` subcommand passes none, so it defers due sessions instead of deleting them.
 - `src/lamppost_fluxer/__main__.py:209` `gw_task.cancel()` — `run()`'s finally cancels the gateway task first, so the session never closes under a live reconnect.
@@ -299,7 +299,7 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 - `src/lamppost_fluxer/card_commands.py:372` `if channel.get("type") != channel_type:` — the channel must be the type its slot takes: a voice channel for the voice slot, a text channel for a text slot.
 - `src/lamppost_fluxer/card_commands.py:49` `TEXT_CHANNEL_TYPE = 0` — the text channel type, the same value as Discord's. It was confirmed on a live instance: `tools/live/markup_live.py` printed type 0 for the posting channel.
 - `src/lamppost_fluxer/card_commands.py:374` `str(channel.get("guild_id")) != guild_id` — the channel must belong to the community the admin named.
-- `src/lamppost/usecases/scopes.py:171` `cards.set_state(conn, card_id, "archived", now)` — archive keeps the card row and its slots. It clears the message and sets the state, so the card can be read again.
+- `src/lamppost/usecases/scopes.py:173` `cards.set_state(conn, card_id, "archived", now)` — archive keeps the card row and its slots. It clears the message and sets the state, so the card can be read again.
 - `src/lamppost_fluxer/card_commands.py:785` `return text.SUBSCRIPTION_NOT_IN_COMMUNITY` — a subscription is refused unless the bot is in the community. `_check_channel` answers a 403 or 404 on the community lookup with an unverified link, and a subscription never stores one.
 
 ## Card poller
@@ -350,10 +350,10 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 
 ## Session purge scrub
 
-- `src/lamppost/jobs/purge.py:79` `for session in due:` — the scrub loop in `run`. Every due session is visited before any row is deleted.
-- `src/lamppost/jobs/purge.py:81` `await scrubber.scrub(session)` — the scrub edits the message to its closed form without the location, while the row still exists.
-- `src/lamppost/jobs/purge.py:83` `"session_scrub_failed"` — a failed scrub is logged with the session id and the exception type only.
-- `src/lamppost/jobs/purge.py:86` `_purge_tx(conn, now, session_ids=session_ids` — the delete runs for every due id after the loop, even when a scrub failed. The delete re-checks the due rule, so a row that changed since it was read is kept.
+- `src/lamppost/jobs/purge.py:92` `for session in due:` — the scrub loop in `run`. Every due session is visited before any row is deleted.
+- `src/lamppost/jobs/purge.py:94` `await scrubber.scrub(session)` — the scrub edits the message to its closed form without the location, while the row still exists.
+- `src/lamppost/jobs/purge.py:96` `"session_scrub_failed"` — a failed scrub is logged with the session id and the exception type only.
+- `src/lamppost/jobs/purge.py:99` `_purge_tx(conn, now, session_ids=session_ids` — the delete runs for every due id after the loop, even when a scrub failed. The delete re-checks the due rule, so a row that changed since it was read is kept.
 - `src/lamppost_fluxer/__main__.py:191` `scrubber=session_post,` — the `run` purge is the only caller that gets the scrubber.
 - `src/lamppost_fluxer/__main__.py:260` `scrubber=None,` — the `purge` subcommand passes no scrubber, so due sessions stay in place and are reported as deferred.
 
@@ -422,16 +422,16 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 - `src/lamppost_fluxer/poll_post.py:566` `jump = poll_jump(conn, poll, None if ballot is None else ballot.via_sub_id)` — a reminder links the poll message that the recipient's own ballot came from: home, or their far mirror. Without a ballot it takes the home link.
 - `src/lamppost_fluxer/scope_cleanup.py:102` `await ctx.session_commands.scrub(session)` — unsubscribe scrubs each scoped session message before any row is deleted, so no location stays in Fluxer.
 - `src/lamppost_fluxer/scope_cleanup.py:106` `_delete_scope_rows_tx(c, sub_id))` — the scope's play-now, poll and session rows are deleted only after those scrubs, in one transaction.
-- `src/lamppost/usecases/scopes.py:143` `await session_uc.cancel_card_sessions_locked(deps.sessions, card_id=card_id, actor=actor)` — archive cancels the upcoming sessions of every scope in one call under the card lock, before any poll is closed or other message is touched. The default scope is every scope, so a redirect copy's session is cancelled too.
-- `src/lamppost/usecases/scopes.py:220` `poll_uc.close_poll_locked(deps.polls, poll_id=poll.id, outcome_override="none")` — archive closes every open poll of the card, in every scope, with no winner (`polls.open_for_card_any`). A failed close is logged and the archive goes on.
-- `src/lamppost/usecases/scopes.py:190` `play_now_uc.end_play_now_locked(deps.play_now, live, counts)` — archive expires every live play-now post of every scope, and their mirrors get the end edit. The reactions of each post and of its mirrors are listed before the mirror rows are deleted, and cleared after the lock.
+- `src/lamppost/usecases/scopes.py:144` `await session_uc.cancel_card_sessions_locked(deps.sessions, card_id=card_id, actor=actor)` — archive cancels the upcoming sessions of every scope in one call under the card lock, before any poll is closed or other message is touched. The default scope is every scope, so a redirect copy's session is cancelled too.
+- `src/lamppost/usecases/scopes.py:222` `poll_uc.close_poll_locked(deps.polls, poll_id=poll.id, outcome_override="none")` — archive closes every open poll of the card, in every scope, with no winner (`polls.open_for_card_any`). A failed close is logged and the archive goes on.
+- `src/lamppost/usecases/scopes.py:192` `play_now_uc.end_play_now_locked(deps.play_now, live, counts)` — archive expires every live play-now post of every scope, and their mirrors get the end edit. The reactions of each post and of its mirrors are listed before the mirror rows are deleted, and cleared after the lock.
 - `src/lamppost/usecases/play_now.py:131` `if not await deps.db.run(lambda c, row_id=pn.id: play_now.expire_if(c, row_id)):` — the play-now expiry is a compare-and-set: a row another caller already expired is skipped, so its message is edited once.
 - `src/lamppost_fluxer/interactions.py:91` `bindings.set_play_now_message(conn, row_id, message_id)` — a play-now row and its message binding are stored in one transaction, so a stored post always has its message. A failed bind deletes the posted message.
 - `src/lamppost/usecases/play_now.py:154` `async with deps.locks.get(pn.card_id):` — each due call expires under its card's lock, and its reactions are cleared only after that lock is released.
-- `src/lamppost/usecases/scopes.py:149` `left.extend(await retire_mirrors_locked(deps, sub.id))` — archive deletes each subscription's mirrors before the copies and the card's message. Any failed mirror delete (not a 404) is named in the reply and never stops the archive.
-- `src/lamppost/usecases/scopes.py:154` `outcome = await deps.chat.retire(SurfaceRef("copy", card_id, scope_sub_id=sub.id))` — archive retires each copy after every mirror and before the card's own message. A copy that is left (403) is named; a failed copy stops the archive with the card live.
-- `src/lamppost/usecases/scopes.py:162` `outcome = await deps.chat.retire(SurfaceRef("server", card_id))` — archive retires the card's own message last, after every copy, and only then changes the state to archived.
-- `src/lamppost/usecases/scopes.py:157` `if outcome is ShowOutcome.FORBIDDEN:` — the outcome mapping for a copy: FORBIDDEN leaves that copy in place and the archive goes on, and the channel is named in the reply.
+- `src/lamppost/usecases/scopes.py:150` `left.extend(await retire_mirrors_locked(deps, sub.id))` — archive deletes each subscription's mirrors before the copies and the card's message. Any failed mirror delete (not a 404) is named in the reply and never stops the archive.
+- `src/lamppost/usecases/scopes.py:155` `outcome = await deps.chat.retire(SurfaceRef("copy", card_id, scope_sub_id=sub.id))` — archive retires each copy after every mirror and before the card's own message. A copy that is left (403) is named; a failed copy stops the archive with the card live.
+- `src/lamppost/usecases/scopes.py:163` `outcome = await deps.chat.retire(SurfaceRef("server", card_id))` — archive retires the card's own message last, after every copy, and only then changes the state to archived.
+- `src/lamppost/usecases/scopes.py:158` `if outcome is ShowOutcome.FORBIDDEN:` — the outcome mapping for a copy: FORBIDDEN leaves that copy in place and the archive goes on, and the channel is named in the reply.
 - `src/lamppost_fluxer/chat.py:673` `return ShowOutcome.FORBIDDEN if delete is Delete.LEFT else ShowOutcome.FAILED` — the adapter's half of the mapping: a 403 is FORBIDDEN, any other failure is FAILED, and a 404 is GONE (a deleted message).
 - `src/lamppost/jobs/server_tick.py:242` `if not await self._db.run(lambda c: subscriptions.pause(` — the copy-pause compare-and-set: only the call that changes an active row sends the admin DMs, so a paused copy is announced once.
 - `src/lamppost_fluxer/chat.py:318` `return ShowOutcome.FORBIDDEN` — a 403 on a copy's post or edit pauses the copy; the copy's message is not retried until an admin resubscribes.

@@ -55,6 +55,7 @@ STARTS = 1_800_000_000
 # No markdown control character, so `render.escape` leaves it as it is and the raw absence check is real.
 LOCATION = "PURGE SCRUB LOCATION SENTINEL"
 PATCH = f"/api/v1/channels/{CHANNEL}/messages/{MSG}"
+SAMPLE_RETENTION = 172800   # 48 hours, the default STATS_SAMPLE_RETENTION_SECONDS
 
 
 @pytest.fixture
@@ -201,12 +202,13 @@ class _Scrubbing:
         await self._scrub_fn(session)
 
 
-async def _purge(db: Database, now: int = NOW, *, scrub: Any = _ok, retention: int = 7 * DAY) -> PurgeResult:
-    return await purge(db, now, scrubber=scrub, retention=retention)
+async def _purge(db: Database, now: int = NOW, *, scrub: Any = _ok, retention: int = 7 * DAY,
+                sample_retention: int = SAMPLE_RETENTION) -> PurgeResult:
+    return await purge(db, now, scrubber=scrub, retention=retention, sample_retention=sample_retention)
 
 
 async def _run(db: Database, status: Path, now: int = NOW, *, scrub: Any = _ok) -> PurgeResult | None:
-    return await run_purge(db, status, now, scrubber=scrub)
+    return await run_purge(db, status, now, scrubber=scrub, sample_retention=SAMPLE_RETENTION)
 
 
 # AC6.1 ------------------------------------------------------------------------------------------------
@@ -411,7 +413,8 @@ async def test_purge_loop_keeps_running_through_failures_and_recovers(db: Databa
     await db.run(lambda conn: _request(conn, _card(conn), status="open", created_at=REQ_CUT - 1))
     await db.run(lambda conn: conn.execute(FAIL_TRIGGER))
     clock = itertools.count(NOW)
-    task = asyncio.create_task(purge_loop(db, status, interval=0.05, clock=lambda: next(clock)))
+    task = asyncio.create_task(purge_loop(db, status, interval=0.05, clock=lambda: next(clock),
+                                                    sample_retention=SAMPLE_RETENTION))
     try:
         # the loop runs on its own: two failed attempts at NOW and NOW + 1, and the task is still alive
         await wait_until(lambda: (_read_status(status) or {}).get("last_attempt_at", 0) >= NOW + 1,
@@ -445,7 +448,8 @@ async def test_purge_loop_survives_an_iteration_that_raises(db: Database, status
     monkeypatch.setattr(purge_module, "run_purge", first_call_raises)
     caplog.set_level(logging.ERROR, logger="lamppost.jobs.purge")
     clock = itertools.count(NOW)
-    task = asyncio.create_task(purge_loop(db, status, interval=0.05, clock=lambda: next(clock)))
+    task = asyncio.create_task(purge_loop(db, status, interval=0.05, clock=lambda: next(clock),
+                                                    sample_retention=SAMPLE_RETENTION))
     try:
         await wait_until(lambda: task.done() or (_read_status(status) or {}).get("ok") is True,
                          waiting_for="the purge status file")
@@ -603,7 +607,8 @@ async def test_a_task_cancelled_during_a_scrub_ends_run_purge_without_deleting_o
         await never_released.wait()                # blocks until the task is cancelled
 
     caplog.set_level(logging.WARNING, logger="lamppost.jobs.purge")
-    task = asyncio.create_task(run_purge(db, status, NOW, scrubber=_Scrubbing(blocking_scrub)))
+    task = asyncio.create_task(run_purge(db, status, NOW, scrubber=_Scrubbing(blocking_scrub),
+                                             sample_retention=SAMPLE_RETENTION))
     await asyncio.wait_for(in_scrub.wait(), 5)     # the scrub is running; the cancel lands inside it
     task.cancel()
 
@@ -628,7 +633,7 @@ async def test_without_a_scrubber_due_sessions_stay_and_are_counted_as_deferred(
 
     await db.run(seed)
 
-    result = await run_purge(db, status, NOW)
+    result = await run_purge(db, status, NOW, sample_retention=SAMPLE_RETENTION)
 
     assert result == PurgeResult(sessions=0, rsvps=0, requests=1, play_now=1, sessions_deferred=2)
     assert await db.run(lambda c: _count(c, "sessions")) == 2
@@ -650,7 +655,8 @@ async def test_purge_loop_passes_the_scrubber_and_the_retention_to_each_run(db: 
 
     due, at_cutoff = await db.run(seed)
     scrub = _Scrubber(db)
-    task = asyncio.create_task(purge_loop(db, status, interval=60, scrubber=scrub, retention=60, clock=lambda: NOW))
+    task = asyncio.create_task(purge_loop(db, status, interval=60, scrubber=scrub, retention=60, clock=lambda: NOW,
+                                            sample_retention=SAMPLE_RETENTION))
     try:
         await wait_until(lambda: (_read_status(status) or {}).get("ok") is True, waiting_for="the purge status file")
     finally:
@@ -945,3 +951,110 @@ async def test_checkpoint_failure_after_commit_reports_not_ok_and_keeps_the_rows
     # the commit happened before the checkpoint failed: the expired rows are gone
     assert await db.run(lambda c: _count(c, "sessions")) == 0
     assert await db.run(lambda c: _count(c, "rsvps")) == 0
+
+
+# Stats retention (stats Task 6): samples past their retention, buckets past 14 days and the rows of archived servers
+# go; the grid stays. Cutoffs are strict, as elsewhere in the purge.
+
+STAT_BUCKET_RETENTION = 14 * DAY
+
+
+def _stat_server(conn: sqlite3.Connection, slug: str, state: str = "live") -> int:
+    card_id = cards.create_card(conn, slug=slug, title=slug.title(), author_id=ADMIN, now=1000)
+    cards.set_state(conn, card_id, state, 1000)
+    return card_id
+
+
+def _sample_ts(conn: sqlite3.Connection, server_id: int) -> list[int]:
+    return [row[0] for row in conn.execute("SELECT ts FROM stat_sample WHERE server_id = ? ORDER BY ts", (server_id,))]
+
+
+def _bucket_starts(conn: sqlite3.Connection, server_id: int) -> list[int]:
+    return [row[0] for row in conn.execute(
+        "SELECT start_ts FROM stat_bucket WHERE server_id = ? ORDER BY start_ts", (server_id,))]
+
+
+async def test_samples_past_the_sample_retention_are_deleted_and_the_newer_are_kept(db: Database) -> None:
+    def seed(conn: sqlite3.Connection) -> int:
+        server = _stat_server(conn, "alpha")
+        conn.executemany("INSERT INTO stat_sample (server_id, ts, state, online, max) VALUES (?, ?, 'up', 1, 1)",
+                         [(server, NOW - SAMPLE_RETENTION - 1), (server, NOW - SAMPLE_RETENTION + 1)])
+        return server
+
+    server = await db.run(seed)
+
+    await _purge(db, NOW)
+
+    assert await db.run(lambda c: _sample_ts(c, server)) == [NOW - SAMPLE_RETENTION + 1]
+
+
+async def test_buckets_older_than_fourteen_days_are_deleted_and_the_younger_are_kept(db: Database) -> None:
+    cutoff = NOW - STAT_BUCKET_RETENTION
+    older = cutoff // 900 * 900 - 900        # aligned, strictly before the cutoff
+    younger = cutoff // 900 * 900 + 900      # aligned, strictly after the cutoff
+
+    def seed(conn: sqlite3.Connection) -> int:
+        server = _stat_server(conn, "alpha")
+        conn.executemany(
+            "INSERT INTO stat_bucket (server_id, start_ts, min, max, mean, median, observed_s, capacity) "
+            "VALUES (?, ?, 1, 1, 1.0, 1.0, 900, NULL)", [(server, older), (server, younger)])
+        return server
+
+    server = await db.run(seed)
+
+    await _purge(db, NOW)
+
+    assert await db.run(lambda c: _bucket_starts(c, server)) == [younger]
+
+
+async def test_the_purge_keeps_the_grid_unchanged(db: Database) -> None:
+    def seed(conn: sqlite3.Connection) -> int:
+        server = _stat_server(conn, "alpha")
+        conn.execute("INSERT INTO stat_grid (server_id, weekday, slot, sum, n) VALUES (?, 0, 0, 3.0, 2)", (server,))
+        conn.execute("INSERT INTO stat_sample (server_id, ts, state, online, max) VALUES (?, 5, 'up', 1, 1)", (server,))
+        return server
+
+    server = await db.run(seed)
+
+    await _purge(db, NOW)
+
+    grid = await db.run(lambda c: c.execute("SELECT weekday, slot, sum, n FROM stat_grid WHERE server_id = ?",
+                                            (server,)).fetchall())
+    assert grid == [(0, 0, 3.0, 2)]
+
+
+async def test_the_purge_deletes_the_samples_and_buckets_of_archived_servers_only(db: Database) -> None:
+    def seed(conn: sqlite3.Connection) -> tuple[int, int]:
+        archived = _stat_server(conn, "gone", state="archived")
+        live = _stat_server(conn, "here")
+        for server in (archived, live):
+            conn.execute("INSERT INTO stat_sample (server_id, ts, state, online, max) VALUES (?, ?, 'up', 1, 1)",
+                         (server, NOW - 10))
+            conn.execute(
+                "INSERT INTO stat_bucket (server_id, start_ts, min, max, mean, median, observed_s, capacity) "
+                "VALUES (?, ?, 1, 1, 1.0, 1.0, 900, NULL)", (server, NOW - 10 - (NOW - 10) % 900))
+        return archived, live
+
+    archived, live = await db.run(seed)
+
+    await _purge(db, NOW)
+
+    assert await db.run(lambda c: _sample_ts(c, archived)) == []
+    assert await db.run(lambda c: _bucket_starts(c, archived)) == []
+    assert await db.run(lambda c: _sample_ts(c, live)) == [NOW - 10]
+    assert await db.run(lambda c: _bucket_starts(c, live)) == [NOW - 10 - (NOW - 10) % 900]
+
+
+async def test_the_purge_logs_the_stat_rows_it_deleted_by_count(db: Database, caplog: pytest.LogCaptureFixture) -> None:
+    def seed(conn: sqlite3.Connection) -> None:
+        server = _stat_server(conn, "alpha")
+        conn.execute("INSERT INTO stat_sample (server_id, ts, state, online, max) VALUES (?, 1, 'up', 1, 1)", (server,))
+
+    await db.run(seed)
+    caplog.set_level(logging.INFO)
+
+    await _purge(db, NOW)
+
+    logged = [r for r in caplog.records if r.getMessage() == "stats_purged"]
+    assert len(logged) == 1
+    assert getattr(logged[0], FIELDS_ATTR) == {"count": 1}

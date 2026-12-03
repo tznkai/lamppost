@@ -39,7 +39,7 @@ from lamppost.logs import FIELDS_ATTR, JsonFormatter
 from lamppost_fluxer.pacer import ChannelPacer
 from lamppost_fluxer.poller import Poller
 from lamppost_fluxer.presses import Action, Press, Surface
-from lamppost.jobs.purge import run_purge
+from lamppost.jobs.purge import SAMPLE_RETENTION_SECONDS, run_purge
 from lamppost_fluxer.seeding import Seeder
 from lamppost_fluxer.session_commands import SessionCommands
 from lamppost_fluxer.session_flow import SessionFlow
@@ -277,7 +277,8 @@ async def test_a_full_session_scenario_never_touches_the_games_channel_and_logs_
     retention = s.config.session_retention_seconds
     assert ended.closed_at is not None
     s.clock.now = ended.closed_at + retention + 1
-    result = await run_purge(s.db, s.status_path, int(s.clock.now), scrubber=s.post, retention=retention)
+    result = await run_purge(s.db, s.status_path, int(s.clock.now), scrubber=s.post, retention=retention,
+                             sample_retention=SAMPLE_RETENTION_SECONDS)
     assert result is not None and result.sessions == 1
     assert await s.db.run(lambda c: sessions.get(c, first_id)) is None
     scrub_patch = requests(s, "PATCH", first_path)[-1]
