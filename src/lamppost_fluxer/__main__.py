@@ -163,7 +163,10 @@ async def run(config: Config, db: Database) -> None:
             # announcement goes only when that sink showed a report, so without Pillow nothing is announced.
             announce_place = (PlaceRef(notify.CHAT, config.stats_announce_channel_id)
                               if config.stats_announce_channel_id is not None else None)
-            report_sink = FluxerReportSink(db=db, rest=rest, config=config, locks=card_ctx.locks)
+            # A fallback image in the board's channel arms the board check, as the announcement does: the bot's own messages
+            # never reach `on_games_message`.
+            report_sink = FluxerReportSink(db=db, rest=rest, config=config, locks=card_ctx.locks,
+                                           arm_board=poller.chat.on_games_message)
             weekly_report = WeeklyReportJob(db, sinks=(report_sink,), chats=(poller.chat,), announce_place=announce_place,
                                             spec=config.stats_weekly_at, tz=config.session_time_zone,
                                             blocks=config.stats_heatmap_blocks, clock=time.time)

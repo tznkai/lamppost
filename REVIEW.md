@@ -17,10 +17,10 @@ Paths are relative to this directory.
 - `src/fluxer_client/rest.py:102` `self._headers = {"Authorization": f"Bot {token}"}` — the only place REST sends the token. It goes in a header, never in a URL or a log line.
 - `src/fluxer_client/gateway.py:135` `"token": self.token, "session_id"` — the resume frame (op 6) carries the token.
 - `src/fluxer_client/gateway.py:173` `"token": self.token,` — the identify frame (op 2) carries the token.
-- `src/lamppost_fluxer/__main__.py:286` `print(f"Configuration error: {exc}"` — one of the two panel prints (the other is the usage line below). It writes to stderr a configuration message, which names variables and never values.
-- `src/lamppost_fluxer/__main__.py:281` `print(USAGE, file=sys.stderr)` — the second panel print, for a bad command line. It writes the fixed `USAGE` text to stderr, which names no values.
-- `src/lamppost_fluxer/__main__.py:288` `setup_logging(config.log_level, [s for s in (config.token, config.pterodactyl_api_key) if s])` — the token and the Pterodactyl key are handed to the redaction filter before anything can log.
-- `src/lamppost_fluxer/__main__.py:305` `last resort: log (redacted) and exit 1` — the last-resort catch-all logs through the redacting handler and returns 1. No raw traceback reaches stderr.
+- `src/lamppost_fluxer/__main__.py:289` `print(f"Configuration error: {exc}"` — one of the two panel prints (the other is the usage line below). It writes to stderr a configuration message, which names variables and never values.
+- `src/lamppost_fluxer/__main__.py:284` `print(USAGE, file=sys.stderr)` — the second panel print, for a bad command line. It writes the fixed `USAGE` text to stderr, which names no values.
+- `src/lamppost_fluxer/__main__.py:291` `setup_logging(config.log_level, [s for s in (config.token, config.pterodactyl_api_key) if s])` — the token and the Pterodactyl key are handed to the redaction filter before anything can log.
+- `src/lamppost_fluxer/__main__.py:308` `last resort: log (redacted) and exit 1` — the last-resort catch-all logs through the redacting handler and returns 1. No raw traceback reaches stderr.
 
 ## Logging
 
@@ -126,11 +126,11 @@ Paths are relative to this directory.
 - `src/lamppost/jobs/purge.py:114` `def write_status(` — the status file is written atomically and holds only timestamps and counts, and the deferred count.
 - `src/lamppost/jobs/purge.py:135` `await db.checkpoint()` — a WAL checkpoint after each run. A checkpoint failure after the commit is reported as `ok: false`, though the rows may already be gone.
 - `src/lamppost/jobs/purge.py:165` `log.exception("purge_loop_error")` — the per-iteration catch-all. A failing iteration is logged, and the loop goes on.
-- `src/lamppost_fluxer/__main__.py:201` `purge_task = asyncio.create_task(purge_loop(` — the purge task and the poller start only once the gateway task exists, so a stop that wins discovery never starts either.
-- `src/lamppost_fluxer/__main__.py:202` `scrubber=session_post,` — the `run` purge gets the session scrubber. The `purge` subcommand passes none, so it defers due sessions instead of deleting them.
-- `src/lamppost_fluxer/__main__.py:220` `gw_task.cancel()` — `run()`'s finally cancels the gateway task first, so the session never closes under a live reconnect.
-- `src/lamppost_fluxer/__main__.py:225` `poller_task.cancel()` — the card poller is cancelled and awaited after the gateway task and before the purge task, so no card write is in flight when the session closes.
-- `src/lamppost_fluxer/__main__.py:232` `purge_task.cancel()` — the purge task is cancelled and awaited on every exit, after the poller.
+- `src/lamppost_fluxer/__main__.py:204` `purge_task = asyncio.create_task(purge_loop(` — the purge task and the poller start only once the gateway task exists, so a stop that wins discovery never starts either.
+- `src/lamppost_fluxer/__main__.py:205` `scrubber=session_post,` — the `run` purge gets the session scrubber. The `purge` subcommand passes none, so it defers due sessions instead of deleting them.
+- `src/lamppost_fluxer/__main__.py:223` `gw_task.cancel()` — `run()`'s finally cancels the gateway task first, so the session never closes under a live reconnect.
+- `src/lamppost_fluxer/__main__.py:228` `poller_task.cancel()` — the card poller is cancelled and awaited after the gateway task and before the purge task, so no card write is in flight when the session closes.
+- `src/lamppost_fluxer/__main__.py:235` `purge_task.cancel()` — the purge task is cancelled and awaited on every exit, after the poller.
 - `src/lamppost/store/migrations/0008_sessions.sql:11` `REFERENCES cards(id) ON DELETE RESTRICT` — a card that still has sessions cannot be deleted.
 - `src/lamppost/store/migrations/0008_sessions.sql:23` `state IN ('upcoming', 'ended', 'cancelled')` — the session states the purge reads.
 - `src/lamppost/store/migrations/0008_sessions.sql:29` `CHECK ((state = 'upcoming') = (closed_at IS NULL))` — a session has a close time exactly when it is no longer upcoming, so `closed_at` is the purge's clock.
@@ -315,7 +315,7 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 - `src/lamppost_fluxer/chat.py:712` `bindings.set_card_hash_if(c, card_id` — the rendered hash is stored only if the message is still the same one, so a delete during an edit is not written back.
 - `src/lamppost_fluxer/chat.py:41` `_DELETED_CAP = 256` — the remembered deletes are bounded. The oldest entries are evicted, which covers the window between a send and its commit.
 - `src/lamppost_fluxer/chat.py:289` `self._deleted[(channel_id, message_id)] = None` — a repeated delete keeps its place, so eviction is by insertion order.
-- `src/lamppost_fluxer/__main__.py:225` `poller_task.cancel()` — the poller is cancelled and awaited before the purge task, so no card write is in flight when the session closes.
+- `src/lamppost_fluxer/__main__.py:228` `poller_task.cancel()` — the poller is cancelled and awaited before the purge task, so no card write is in flight when the session closes.
 
 - `src/lamppost_fluxer/chat.py:366` `log_event(log, "board_sync_failed"` — a failed board post or edit is logged with the exception type only, and the next tick retries it. No title or status is logged.
 - `src/lamppost_fluxer/chat.py:422` `bindings.set_board_hash_if(c, channel_id` — the board hash is stored only while the board still holds that message, so a delete during an edit is not written back.
@@ -343,11 +343,11 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 - `src/fluxer_client/rest.py:250` `if not _FILENAME.fullmatch(filename):` — the multipart guard in `edit_message`: the attachment name is checked before the form is built or any request is sent, so a bad name never reaches the upload.
 - `src/fluxer_client/rest.py:243` `if attachments is not UNSET:` — `attachments` enter the JSON body only when the caller passes them, so a JSON edit that leaves them out never sends the key.
 - `src/lamppost_fluxer/chat.py:695` `await self._rest.edit_message(channel_id, message_id, embeds=payload["embeds"],` — the minute edit is JSON with embeds and `allowed_mentions` and no `attachments`, so the weekly image stays on the message.
-- `src/lamppost_fluxer/report_sink.py:110` `if exc.status == 404:` — a 404 on the weekly edit means the message is gone: no fallback, its binding is cleared, and the next tick reposts it with the stored PNG.
-- `src/lamppost_fluxer/report_sink.py:189` `if exc.status == 403:` — every 403 on the weekly edit is a refused upload, since Fluxer answers every missing permission the same way, so each one takes the fallback path.
-- `src/lamppost_fluxer/report_sink.py:193` `return "ATTACH" in upper or "FILE" in upper` — a 400 or 413 is a refused upload only when its code names an attachment or a file; any other error is logged and not retried.
-- `src/lamppost_fluxer/report_sink.py:133` `sent = await self._rest.send_message(channel_id, file=(FILENAME, png, CONTENT_TYPE),` — the fallback image is posted in the surface's own channel, with no mentions, and stored before the previous week's is deleted.
-- `src/lamppost_fluxer/report_sink.py:148` `await _delete_fallback(self._rest, old.channel_id, old.message_id)` — the previous week's fallback is deleted only after the new one is stored; a 404 on that delete counts as done.
+- `src/lamppost_fluxer/report_sink.py:115` `if exc.status == 404:` — a 404 on the weekly edit means the message is gone: no fallback, its binding is cleared, and the next tick reposts it with the stored PNG.
+- `src/lamppost_fluxer/report_sink.py:196` `if exc.status == 403:` — every 403 on the weekly edit is a refused upload, since Fluxer answers every missing permission the same way, so each one takes the fallback path.
+- `src/lamppost_fluxer/report_sink.py:200` `return "ATTACH" in upper or "FILE" in upper` — a 400 or 413 is a refused upload only when its code names an attachment or a file; any other error is logged and not retried.
+- `src/lamppost_fluxer/report_sink.py:138` `sent = await self._rest.send_message(channel_id, file=(FILENAME, png, CONTENT_TYPE),` — the fallback image is posted in the surface's own channel, with no mentions, and stored before the previous week's is deleted.
+- `src/lamppost_fluxer/report_sink.py:153` `await _delete_fallback(self._rest, old.channel_id, old.message_id)` — the previous week's fallback is deleted only after the new one is stored; a 404 on that delete counts as done.
 - `src/lamppost_fluxer/chat.py:686` `if not report_sink.refused_upload(exc):` — a card or copy repost refused as an upload is posted once more as JSON, and only that refusal is retried. Any other refusal raises, so a copy is paused only for a genuine refusal of its message.
 
 ## Private denylist
@@ -373,8 +373,8 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 - `src/lamppost/jobs/purge.py:94` `await scrubber.scrub(session)` — the scrub edits the message to its closed form without the location, while the row still exists.
 - `src/lamppost/jobs/purge.py:96` `"session_scrub_failed"` — a failed scrub is logged with the session id and the exception type only.
 - `src/lamppost/jobs/purge.py:99` `_purge_tx(conn, now, session_ids=session_ids` — the delete runs for every due id after the loop, even when a scrub failed. The delete re-checks the due rule, so a row that changed since it was read is kept.
-- `src/lamppost_fluxer/__main__.py:202` `scrubber=session_post,` — the `run` purge is the only caller that gets the scrubber.
-- `src/lamppost_fluxer/__main__.py:271` `scrubber=None,` — the `purge` subcommand passes no scrubber, so due sessions stay in place and are reported as deferred.
+- `src/lamppost_fluxer/__main__.py:205` `scrubber=session_post,` — the `run` purge is the only caller that gets the scrubber.
+- `src/lamppost_fluxer/__main__.py:274` `scrubber=None,` — the `purge` subcommand passes no scrubber, so due sessions stay in place and are reported as deferred.
 
 ## Session jobs (core)
 
@@ -480,7 +480,7 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 - `src/lamppost/usecases/polls.py:538` `linked = await deps.db.run(lambda c: polls.set_session_if_unset(c, poll_id, scheduled.session_id))` — 📅 links one session only: the compare-and-set on the poll having no session.
 - `src/lamppost/jobs/poll_jobs.py:72` `polls.reminder_due(c, now)` — The reminder step lists only shown polls: a stored poll with no message gets no reminder.
 - `src/lamppost/jobs/poll_jobs.py:88` `partial(polls.mark_reminded_if, poll_id=poll.id, user_id=user_id)` — A reminder is marked before its notice is sent, and only after its text can be built; a recipient in backoff is skipped unmarked.
-- `src/lamppost_fluxer/__main__.py:196` `await clear_unbound_polls(db)` — before the gateway connects, open polls with no message are removed, so no ballot, reminder or close reaches a stored poll that was never shown.
+- `src/lamppost_fluxer/__main__.py:199` `await clear_unbound_polls(db)` — before the gateway connects, open polls with no message are removed, so no ballot, reminder or close reaches a stored poll that was never shown.
 - `src/lamppost/store/migrations/0014_drop_poll_message_ids.sql:4` `-- needs-extra-sets` — core 14 copies no data itself; it refuses a file with data unless the fluxer set (migration 0003) runs first.
 - `src/lamppost_fluxer/migrations/0003_poll_bindings.sql:3` `-- after-core: 13` — the fluxer copy runs after core 13 and before core 14 drops the poll and ballot message columns.
 - `src/lamppost_fluxer/poll_flow.py:149` `if bindings.is_bound_poll(c, poll.id)])` — a DM reply reaches only an open poll whose message is bound, so a stored poll with no message takes no ballot reply.

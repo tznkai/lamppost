@@ -15,7 +15,7 @@ from __future__ import annotations
 import asyncio
 import enum
 import logging
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Any
 
 import lamppost_draw
@@ -49,11 +49,16 @@ class FluxerReportSink:
     """The Fluxer output for the weekly report. `publish_weekly` returns how many reports showed the image on at least one
     surface, which the job uses to decide whether to announce."""
 
-    def __init__(self, *, db: Database, rest: FluxerREST, config: Config, locks: CardLocks) -> None:
+    def __init__(self, *, db: Database, rest: FluxerREST, config: Config, locks: CardLocks,
+                 arm_board: Callable[[str], None] | None = None) -> None:
         self._db = db
         self._rest = rest
         self._config = config
         self._locks = locks
+        # Called with the channel of each fallback image posted. The bot drops its own MESSAGE_CREATE events, so a
+        # fallback in the board's channel would never arm the board check. The chat's `on_games_message` filters to the
+        # board's channel itself.
+        self._arm_board = arm_board
         # Logged once for this sink, which the composition root builds once per process.
         self._unavailable_logged = False
 
@@ -146,6 +151,8 @@ class FluxerReportSink:
         await self._db.run(lambda c: bindings.set_fallback(c, card_id, sub_id, channel_id, message_id))
         if old is not None:
             await _delete_fallback(self._rest, old.channel_id, old.message_id)
+        if self._arm_board is not None:
+            self._arm_board(channel_id)
         return _Surface.FALLBACK
 
     async def _retire_fallback(self, card_id: int, sub_id: int) -> None:

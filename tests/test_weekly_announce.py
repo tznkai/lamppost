@@ -30,6 +30,7 @@ from tests.dbutil import open_test_db
 from tests.fakes import Override, Recorded
 from tests.report_world import BOARD_MESSAGE, build_world
 from tests.test_poller import GAMES, World, seed
+from tests.test_report_sink import report
 
 ANNOUNCE_CHANNEL = "4001"
 UTC_ZONE = ZoneInfo("UTC")
@@ -150,6 +151,29 @@ async def test_an_announcement_elsewhere_does_not_arm_the_board_check(world: Wor
     await poller.tick()
 
     assert board_posts(world) == []
+
+
+async def test_a_fallback_image_in_the_games_channel_makes_the_next_check_repost_the_board_below_it(
+        db: Database, session: Any, aiohttp_server: Any) -> None:
+    """The bot's own messages never reach the chat's message handler, so the sink arms the board check itself. The
+    announcement goes to another channel here, so only the fallback can arm the check."""
+    world = await build_world(db, session, aiohttp_server, STATS_ANNOUNCE_CHANNEL_ID=ANNOUNCE_CHANNEL)
+    poller = world.make_poller()
+    card_id = await seed(db, "alpha", title="Alpha")
+    await forget_seeded_board(world, db)
+    await poller.tick()                # posts the card, then the board, which is the newest message
+    await poller.tick()                # the startup check finds the board newest: nothing to do
+    world.fluxer.forbid_attachment_edits = True   # the weekly edit is refused, the fallback is a new message
+    sink = FluxerReportSink(db=db, rest=world.rest, config=world.config, locks=world.locks,
+                            arm_board=poller.chat.on_games_message)
+    clear(world)
+
+    shown = await sink.publish_weekly([report(card_id)])
+    await poller.tick()
+
+    assert shown == 1
+    [reposted] = board_posts(world)
+    assert posts_to(world, GAMES)[-1] is reposted   # the board is below the fallback image again
 
 
 # Failures keep the contract: DELIVERED or UNDELIVERABLE, never a raise ------------------------------------
