@@ -227,7 +227,11 @@ class FluxerREST:
         content: str | None | Unset = UNSET,
         embeds: list[dict[str, Any]] | Unset = UNSET,
         allowed_mentions: Mapping[str, Any] | Unset = UNSET,
+        file: tuple[str, bytes, str] | None = None,
+        attachments: list[Mapping[str, object]] | Unset = UNSET,
     ) -> Any:
+        """PATCH a message. `file` is (filename, data, content_type) and is sent as multipart files[0]. Fields left out
+        stay as they are; `attachments` replaces the whole list."""
         path = f"/channels/{require_snowflake(channel_id)}/messages/{require_snowflake(message_id)}"
         body: dict[str, Any] = {}
         if content is not UNSET:
@@ -236,9 +240,23 @@ class FluxerREST:
             body["embeds"] = embeds  # replaces the whole list
         if allowed_mentions is not UNSET:
             body["allowed_mentions"] = dict(allowed_mentions)
-        if not body.keys() - {"allowed_mentions"}:
-            raise ValueError("edit_message needs content or embeds")
-        return await self.request("PATCH", path, json_body=body)
+        if attachments is not UNSET:
+            body["attachments"] = [dict(entry) for entry in attachments]
+        if not body.keys() - {"allowed_mentions"} and file is None:
+            raise ValueError("edit_message needs content, embeds, a file or attachments")
+        if file is None:
+            return await self.request("PATCH", path, json_body=body)
+        filename, data, content_type = file
+        if not _FILENAME.fullmatch(filename):
+            raise ValueError("attachment filename must match [A-Za-z0-9._-]{1,64}")
+
+        def form() -> aiohttp.FormData:
+            fd = aiohttp.FormData()
+            fd.add_field("payload_json", json.dumps(body), content_type="application/json")
+            fd.add_field("files[0]", data, filename=filename, content_type=content_type)
+            return fd
+
+        return await self.request("PATCH", path, form=form)
 
     def _reaction_path(self, channel_id: str, message_id: str, emoji: str, who: str) -> str:
         return (f"/channels/{require_snowflake(channel_id)}/messages/{require_snowflake(message_id)}"

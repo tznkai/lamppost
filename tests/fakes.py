@@ -101,9 +101,15 @@ class FakeFluxerState:
     queries: list[dict[str, str]] = field(default_factory=list)
     # repr() of any exception a scenario script raised (tests fail fast on these).
     errors: list[str] = field(default_factory=list)
+    # message id -> the filenames of its attachments. A multipart post or edit sets them from its uploaded files; a JSON
+    # edit that carries `attachments` replaces them with the entries' filenames; a JSON edit without it leaves them.
+    attachments: dict[str, list[str]] = field(default_factory=dict)
 
     def requests_to(self, path: str) -> list[Recorded]:
         return [r for r in self.requests if r.path == path]
+
+    def attachments_of(self, message_id: str) -> list[str]:
+        return list(self.attachments.get(message_id, []))
 
 
 def _note(state: FakeFluxerState, recorded: Recorded) -> None:
@@ -147,6 +153,20 @@ def _send(
     return web.json_response(body, status=status)
 
 
+async def _read_body(request: web.Request) -> tuple[Any, list[tuple[str, bytes]]]:
+    """A message body as (payload, files). Multipart carries the JSON in `payload_json` and the files as `files[N]`."""
+    if request.content_type != "multipart/form-data":
+        return await request.json(), []
+    form = await request.post()
+    payload = json.loads(form["payload_json"])
+    files = [
+        (value.filename, value.file.read())
+        for name, value in form.items()
+        if name.startswith("files[") and hasattr(value, "filename")
+    ]
+    return payload, files
+
+
 def _record(request: web.Request, status: int, payload: Any, files: list[tuple[str, bytes]] | None) -> Recorded:
     return Recorded(
         method=request.method,
@@ -174,17 +194,7 @@ def make_rest_app(state: FakeFluxerState) -> web.Application:
         return _send(state, request, 200, {"url": state.gateway_url, "shards": 1})
 
     async def create_message(request: web.Request) -> web.Response:
-        if request.content_type == "multipart/form-data":
-            form = await request.post()
-            payload = json.loads(form["payload_json"])
-            files = [
-                (value.filename, value.file.read())
-                for name, value in form.items()
-                if name.startswith("files[") and hasattr(value, "filename")
-            ]
-        else:
-            payload = await request.json()
-            files = []
+        payload, files = await _read_body(request)
         if files and state.forbid_attachments:
             return _send(state, request, 403, {"code": "MISSING_PERMISSIONS", "message": "Missing Permissions"},
                          payload=payload, files=files)
@@ -197,6 +207,8 @@ def make_rest_app(state: FakeFluxerState) -> web.Application:
         def commit() -> None:
             state.next_message_id += 1
             state.messages[(cid, mid)] = payload
+            if files:
+                state.attachments[mid] = [name for name, _ in files]
 
         return _send(state, request, 200, {"id": mid, "channel_id": cid}, payload=payload, files=files,
                      commit=commit)
@@ -336,19 +348,28 @@ def make_rest_app(state: FakeFluxerState) -> web.Application:
         return _send(state, request, 200, [_message_view(key) for key in keys[:limit]])
 
     async def edit_message(request: web.Request) -> web.Response:
-        payload = await request.json()
+        payload, files = await _read_body(request)
         key = _key(request)
         mid = key[1]
         if key in state.deleted:
             return _send(state, request, 404, {"code": "UNKNOWN_MESSAGE", "message": "Unknown Message"},
-                         payload=payload)
+                         payload=payload, files=files)
+        if files and state.forbid_attachments:
+            return _send(state, request, 403, {"code": "MISSING_PERMISSIONS", "message": "Missing Permissions"},
+                         payload=payload, files=files)
+        fields = {name: value for name, value in payload.items() if name != "attachments"}
 
         def commit() -> None:
             # Only messages the fake created are updated; an unknown id echoes without being stored.
-            if key in state.messages:
-                state.messages[key] = {**state.messages[key], **payload}
+            if key not in state.messages:
+                return
+            state.messages[key] = {**state.messages[key], **fields}
+            if files:
+                state.attachments[mid] = [name for name, _ in files]
+            elif "attachments" in payload:
+                state.attachments[mid] = [entry["filename"] for entry in payload["attachments"] if "filename" in entry]
 
-        return _send(state, request, 200, {"id": mid, **payload}, payload=payload, commit=commit)
+        return _send(state, request, 200, {"id": mid, **payload}, payload=payload, files=files, commit=commit)
 
     def _message_view(key: tuple[str, str]) -> dict[str, Any]:
         cid, mid = key

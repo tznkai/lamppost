@@ -322,6 +322,83 @@ async def test_edit_message_allowed_mentions_alone_raises_without_request(fake, 
     assert state.requests == []
 
 
+# AC5.5 and AC5.6: a multipart edit uploads the heatmap; minute edits (JSON) never send attachments and keep it.
+
+PNG_BYTES = b"\x89PNG\r\n\x1a\nheatmap"  # stand-in bytes: the fake stores whatever it is sent
+HEATMAP_ATTACHMENT = [{"id": 0, "filename": "heatmap.png"}]
+
+
+async def test_edit_message_multipart_sends_one_patch_with_the_file(fake, session):
+    state, base = fake
+    await make_rest(session, base).edit_message(
+        "1", "2", file=("heatmap.png", PNG_BYTES, "image/png"), attachments=HEATMAP_ATTACHMENT,
+        allowed_mentions=ALLOWED_NONE,
+    )
+    assert len(state.requests) == 1
+    patch = state.requests[0]
+    assert patch.method == "PATCH"
+    assert patch.content_type == "multipart/form-data"
+    assert patch.payload["attachments"] == HEATMAP_ATTACHMENT
+    assert patch.payload["allowed_mentions"] == ALLOWED_NONE
+    assert patch.files == [("heatmap.png", PNG_BYTES)]
+
+
+async def test_edit_message_multipart_429_is_retried_with_the_file(fake, session):
+    state, base = fake
+    state.rate_limit["PATCH /api/v1/channels/1/messages/2"] = 1
+    sleeps: list[float] = []
+    await make_rest(session, base, sleeps=sleeps).edit_message(
+        "1", "2", file=("heatmap.png", PNG_BYTES, "image/png"), attachments=HEATMAP_ATTACHMENT,
+    )
+    assert [rec.status for rec in state.requests] == [429, 200]
+    assert len(sleeps) == 1
+    assert state.requests[1].files == [("heatmap.png", PNG_BYTES)]
+
+
+async def test_json_edit_after_a_multipart_edit_sends_no_attachments_and_keeps_the_file(fake, session):
+    state, base = fake
+    rest = make_rest(session, base)
+    mid = (await rest.send_message("1", content="card"))["id"]
+    await rest.edit_message("1", mid, file=("heatmap.png", PNG_BYTES, "image/png"), attachments=HEATMAP_ATTACHMENT)
+    await rest.edit_message("1", mid, embeds=[{"description": "d"}], allowed_mentions=ALLOWED_NONE)
+    minute_edit = state.requests[-1]
+    assert minute_edit.content_type == "application/json"
+    assert "attachments" not in minute_edit.payload
+    assert state.attachments_of(mid) == ["heatmap.png"]
+
+
+async def test_json_edit_with_attachments_replaces_the_stored_list(fake, session):
+    state, base = fake
+    rest = make_rest(session, base)
+    mid = (await rest.send_message("1", content="card", file=("card.png", PNG_BYTES, "image/png")))["id"]
+    assert state.attachments_of(mid) == ["card.png"]
+    await rest.edit_message("1", mid, attachments=[])
+    assert state.requests[-1].payload == {"attachments": []}
+    assert state.attachments_of(mid) == []
+
+
+async def test_forbid_attachments_refuses_the_multipart_patch_and_allows_json(fake, session):
+    state, base = fake
+    rest = make_rest(session, base)
+    mid = (await rest.send_message("1", content="card"))["id"]
+    state.forbid_attachments = True
+    with pytest.raises(FluxerHTTPError) as refused:
+        await rest.edit_message("1", mid, file=("heatmap.png", PNG_BYTES, "image/png"), attachments=HEATMAP_ATTACHMENT)
+    assert (refused.value.status, refused.value.code) == (403, "MISSING_PERMISSIONS")
+    assert state.attachments_of(mid) == []
+    await rest.edit_message("1", mid, embeds=[{"description": "d"}])
+    assert state.requests[-1].status == 200
+
+
+async def test_edit_message_multipart_bad_filename_raises_before_any_request(fake, session):
+    state, base = fake
+    with pytest.raises(ValueError, match="attachment filename"):
+        await make_rest(session, base).edit_message(
+            "1", "2", content="x", file=("../x.png", PNG_BYTES, "image/png"),
+        )
+    assert state.requests == []
+
+
 # Channel, guild and message reads and message delete
 
 
