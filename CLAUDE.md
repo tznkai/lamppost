@@ -3,7 +3,7 @@
 
 # LampPost
 
-Last verified: 2026-12-02
+Last verified: 2026-12-03
 
 Standalone project. Its packages under `src/` are `lamppost` (the chat-neutral core), `lamppost_sources` (the game
 inputs), `fluxer_client` (a panel-agnostic Fluxer REST and gateway client) and `lamppost_fluxer` (the LampPost bot
@@ -62,7 +62,8 @@ Migrations: core migrations live in `src/lamppost/store/migrations/`. From core 
   (`StatsSweep`, `WeeklyReportJob`) and `usecases/stats.py` (`adopt_stats`) are core too. See Statistics.
 - `src/lamppost_sources/`: game inputs. `base.py` (result types re-exported from `lamppost.ports`, plus the probe
   helpers), `registry.py` (the kind-to-plugin map), `pterodactyl.py`, `minecraft.py`, `a2s.py`, `_probe_util.py`.
-- `src/lamppost_fluxer/`: `__main__.py` (`run|purge` entry point), `config.py`, `admin.py`, `bot.py`. `bindings.py` holds the card, copy, board, session, poll, ballot, play-now and wake DM bindings (where each is
+- `src/lamppost_fluxer/`: `__main__.py` (`run|purge` entry point), `config.py`, `admin.py`, `bot.py`. `report_sink.py` (`FluxerReportSink`, the core's weekly `ReportSink`: the heatmap edits, the
+  stored PNG and the fallback; see Heatmap output). `bindings.py` holds the card, copy, board, session, poll, ballot, play-now and wake DM bindings (where each is
   posted; migration set `fluxer`, `migrations/`). `chat.py` (`FluxerChat`, the `ChatAdapter` the core calls: it renders,
   posts, edits, reposts and seeds the messages it is given, and remembers their ids through `bindings`). Sessions:
   `scope.py` (the Fluxer scope targets and the checked play-now channel; its `resolve_scope` wraps the core's
@@ -100,6 +101,8 @@ Migrations: core migrations live in `src/lamppost/store/migrations/`. From core 
   or expiry), core `domain/wake_requests.py` (the request store), `request_commands.py` (`!request list|clear`). core `domain/play_now.py` is
   the play-now store: one row per press, live until its expiry, then expired. The play-now send itself is
   `interactions.send_play_now`.
+- `src/lamppost_draw/`: the optional heatmap renderer (`heatmap.py`, Pillow imported lazily). Its public API is
+  `available`, `render_heatmap`, `HeatmapLabels` and `DrawUnavailable`. It holds no user-facing strings.
 - `tests/`: pytest suite. `tests/fakes.py` holds the fake REST and gateway servers. `tests/fake_ptero.py` and `tests/fake_probes.py` hold the Panel and probe fakes. `tests/test_review_refs.py`
   and `tests/test_repo_hygiene.py` are the structural checks.
 - `tools/live/`: hand-run live scripts and the shared harness `_live.py` (see Live tools).
@@ -142,7 +145,8 @@ Migrations: core migrations live in `src/lamppost/store/migrations/`. From core 
   (`test_no_bidi_or_zero_width_characters_in_tracked_files`). A finding names the path and line, never the character.
 - Every new file needs an SPDX header or a `REUSE.toml` entry, or `reuse lint` fails.
 - Do not modify `../green-oaks-bot`. It is the source of the copied client code and is read-only here.
-- Do not re-add the source bot's imports (card rendering, Pillow). `fluxer_client` was cut loose from them on purpose.
+- `fluxer_client` never imports Pillow or card rendering (it was cut loose from the source bot on purpose). Pillow is an
+  optional extra (`lamppost[draw]`), imported only by `lamppost_draw` (and by `lamppost_web` if it ever needs it).
 
 ## REVIEW.md
 
@@ -243,7 +247,8 @@ Any change that moves referenced code must update `REVIEW.md` in the same change
   `next_power_action` may raise `SourceError`, which the caller hides.
 - No library message, Panel body, player name or command payload leaves a plugin. Errors leave as fixed reason keys.
 - The Pterodactyl module is GET-only over three read paths. `tests/test_pterodactyl_ast.py` enforces it.
-- Every card send and edit uses `allowed_mentions={"parse": []}` and goes through `render`.
+- Every card send and edit uses `allowed_mentions={"parse": []}` and goes through `render`. The one exception is the
+  weekly heatmap edit, which sends only the file, `attachments` and `allowed_mentions` (see Heatmap output).
 - `outside_location` takes a bool, never the location text.
 - Card replies and card text live in `text.py`, which never says "guild". `tests/test_text.py` enforces it.
 - `!card list` sends its lines in messages under `card_commands.LIST_CHUNK` UTF-16 units each (`render.units`), so a
@@ -679,14 +684,56 @@ rule names its place. The Fluxer config is in `lamppost_fluxer/config.py`; `READ
   week. Once `due` is in the future a run returns before it touches the database, so the later ticks and kicks of the
   week write nothing.
 - The Fluxer sink is `lamppost_fluxer/report_sink.py` (`FluxerReportSink`), passed in `__main__.py`. A week with no
-  drawable report (no Pillow, or no surface shows the image) publishes nothing and is not announced. The announcement
-  is `FluxerChat.announce`, to `STATS_ANNOUNCE_CHANNEL_ID`.
+  drawable report (no Pillow, or no surface shows the image) publishes nothing and is not announced. Its claim is still
+  marked done, so the week is not redrawn later. The announcement is `FluxerChat.announce`, to
+  `STATS_ANNOUNCE_CHANNEL_ID`. The heatmap itself is described under Heatmap output.
 - `insufficient_data` (`stats/report.py` `build_report`) is true while the grid holds fewer than 7 * 96 folds in total
-  (the sum of `n` over all cells). Phase 7 draws the no-data image.
+  (the sum of `n` over all cells). The heatmap draws the no-data state: every cell grey, and `text.HEATMAP_NO_DATA`
+  centred over the grid.
 - Logs carry only `card_id`, counts and reason keys (the exception type name). They are `stat_sample_failed`,
   `stats_swept` (only from a run that stores a bucket), `stats_sweep_failed`, `stats_purged`, `stats_adopted`, `weekly_report_published`,
-  `weekly_report_failed`, `weekly_report_sink_failed` and `weekly_announce_failed`. None carries a title, host, channel
+  `weekly_report_failed`, `weekly_report_sink_failed` and `weekly_announce_failed`, plus the heatmap events under
+  Heatmap output. None carries a title, host, channel
   name or player name.
+
+## Heatmap output
+
+The weekly heatmap is drawn by `lamppost_draw` (Pillow, the `draw` extra) and delivered by `lamppost_fluxer/report_sink.py`
+(`FluxerReportSink`). The bot runs without Pillow: see the skip below. `fluxer_client.rest.edit_message` is the upload path.
+
+- Weekly edit: for each report the PNG is rendered with the labels from `text.py`, then stored (`bindings.set_heatmap`,
+  one latest PNG per card). Under the card's lock, each surface with a stored message gets one multipart edit: the home
+  card, then each active copy. A paused copy and a copy with no stored message get none. The edit sends `file`,
+  `attachments=[{"id": 0, "filename": "heatmap.png"}]` and `allowed_mentions={"parse": []}`, and no embeds, so the card's
+  text stays as it was. The multipart guard (`_FILENAME`) runs before any request.
+- Minute edits are JSON. `chat._edit` sends `embeds` and `allowed_mentions` and never `attachments`, so the image stays.
+  Whether a JSON edit keeps attachments is settled by the live check `tools/live/heatmap_attach.py` (see
+  `docs/fluxer-notes.md`), not by the docs.
+- Repost: `chat._post` sends the card's stored PNG as a multipart POST (`fluxer_heatmap`, latest per card, kept across
+  archive). A card with no stored PNG is posted as JSON. A 404 on an edit reposts through `_post`, so the repost carries
+  the image (AC5.7).
+- Refused upload: a 403 (any 403, since Fluxer gives the same answer for every missing permission), or a 400 or 413 whose
+  code names an attachment or a file. Then one fallback image message is posted in the surface's channel, with no
+  mentions, and stored in `fluxer_heatmap_fallback` (`sub_id` 0 for the home card, else the copy's subscription id). The
+  previous week's fallback is deleted after the new one is stored; a 404 on that delete counts as done. A later week in
+  which the upload succeeds on that surface deletes its fallback and clears the row.
+- Gone: a 404 on the weekly edit means the message was deleted. It gets no fallback. Its binding is cleared, so the next
+  minute tick reposts the surface.
+- Other errors: `heatmap_edit_failed` with `card_id`, `sub_id` and `code`. No fallback, and no retry until next week.
+- Retire: a copy's retire (unsubscribe, archive) and the card's message retire delete their fallback message and row, in
+  `FluxerChat.retire` (`report_sink.retire_copy_fallback`, `retire_home_fallback`). A 404 counts as done.
+- Admin DM: one `notify.dm_admins` per weekly run when at least one surface fell back, with the count
+  (`text.HEATMAP_FALLBACK_ALERT`).
+- Announcement: when any report showed the image, the weekly job calls `FluxerChat.announce`, which posts
+  `text.WEEKLY_STATS_UPDATED` to `STATS_ANNOUNCE_CHANNEL_ID` (default `GAMES_CHANNEL_ID`) with no mentions. A post in the
+  games channel arms the board check, so the board is reposted below it.
+- Skip without Pillow: `publish_weekly` returns 0 and logs `heatmap_unavailable` once per sink, with no REST call and no
+  announcement. The card tick still posts the cards.
+- Boundary decision: `lamppost_fluxer` may import `lamppost_draw`'s public API (the four names above) and never a
+  `_`-prefixed name in it. `fluxer_client` never imports PIL or `lamppost_draw`.
+- Logs: `heatmap_published` (count), `heatmap_fallback` and `heatmap_fallback_failed` (ids and `code` or the exception
+  type), `heatmap_edit_failed`, `heatmap_fallback_delete_failed` (status or the exception type) and `heatmap_alert_failed`.
+  None carries a title, host or player name.
 
 ## Database
 
@@ -739,6 +786,11 @@ rule names its place. The Fluxer config is in `lamppost_fluxer/config.py`; `READ
   Core tables hold no message id, hash or origin (core 15). Each `fluxer_*` table is read and written only by its adapter
   store: `bindings.py` (card, copy, board, session, poll, ballot, play-now and wake DM), `mirrors.py` (mirrors),
   `session_presence.py` (RSVP origins) and `reaction_health.py` (degraded channels).
+- Heatmap tables (`lamppost_fluxer` migration 0005, untagged, so it runs after the last core version; the plan called it
+  0004, but 0004 is the remaining-bindings copy): `fluxer_heatmap` keeps the latest PNG per card (`week_start`, and `png`
+  between 8 bytes and 8 MiB; it cascades with its card). `fluxer_heatmap_fallback` holds one fallback message per card
+  and surface (`sub_id` 0 is the home card, else the copy's subscription id). `sub_id` has no foreign key, so the store
+  deletes those rows itself. `message_id` is unique. Tests: `tests/test_migration_fluxer_0005.py`.
 - Session message binding (`lamppost_fluxer` migration 0002, `after-core: 12`, `fluxer_session_message`, keyed by session
   id): core 13 drops `sessions.message_id` after this copy (`-- needs-extra-sets`, `-- foreign-keys: off`, 12-step
   rebuild). A session is stored first and shown second: a stored session with no binding is never shown, and a failed

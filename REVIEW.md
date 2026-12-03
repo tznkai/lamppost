@@ -338,6 +338,17 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 - `src/lamppost/stats/sweep.py:65` `_fold(conn, server_id, start, stats.mean, tz)` — the grid fold, reached only through the guard above. It adds the bucket's mean to one weekday and slot.
 - `src/lamppost/jobs/stats_jobs.py:76` `INSERT OR IGNORE INTO stat_report` — the weekly claim. Only the run whose insert adds the row publishes, so a restart or kick never posts the week twice.
 
+## Heatmap upload
+
+- `src/fluxer_client/rest.py:250` `if not _FILENAME.fullmatch(filename):` — the multipart guard in `edit_message`: the attachment name is checked before the form is built or any request is sent, so a bad name never reaches the upload.
+- `src/fluxer_client/rest.py:243` `if attachments is not UNSET:` — `attachments` enter the JSON body only when the caller passes them, so a JSON edit that leaves them out never sends the key.
+- `src/lamppost_fluxer/chat.py:678` `await self._rest.edit_message(channel_id, message_id, embeds=payload["embeds"],` — the minute edit is JSON with embeds and `allowed_mentions` and no `attachments`, so the weekly image stays on the message.
+- `src/lamppost_fluxer/report_sink.py:103` `if exc.status == 404:` — a 404 on the weekly edit means the message is gone: no fallback, its binding is cleared, and the next tick reposts it with the stored PNG.
+- `src/lamppost_fluxer/report_sink.py:181` `if exc.status == 403:` — every 403 on the weekly edit is a refused upload, since Fluxer answers every missing permission the same way, so each one takes the fallback path.
+- `src/lamppost_fluxer/report_sink.py:185` `return "ATTACH" in upper or "FILE" in upper` — a 400 or 413 is a refused upload only when its code names an attachment or a file; any other error is logged and not retried.
+- `src/lamppost_fluxer/report_sink.py:125` `sent = await self._rest.send_message(channel_id, file=(FILENAME, png, CONTENT_TYPE),` — the fallback image is posted in the surface's own channel, with no mentions, and stored before the previous week's is deleted.
+- `src/lamppost_fluxer/report_sink.py:140` `await _delete_fallback(self._rest, old.channel_id, old.message_id)` — the previous week's fallback is deleted only after the new one is stored; a 404 on that delete counts as done.
+
 ## Private denylist
 
 - `tests/test_repo_hygiene.py:593` `return Path(common).parent / DENYLIST_RELATIVE` — the denylist lives in the main checkout's `docs/private/`, found through the git common directory, so a worktree reads the same file. The path is computed and the file is not opened here.

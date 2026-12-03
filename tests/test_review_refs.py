@@ -68,6 +68,7 @@ TOPICS = [
     "Non-admin DM path",
     "DM backoff",
     "Statistics",
+    "Heatmap upload",
     "What the polls prompt got wrong",
     "What the phase 1 prompt got wrong",
     "What the phase 2 prompt got wrong",
