@@ -15,8 +15,9 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from lamppost.jobs.purge import SAMPLE_RETENTION_SECONDS
 from lamppost.stats.schedule import WeeklyAt, parse_weekly_at
+from lamppost.stats.sweep import SWEEP_GRACE_SECONDS
 from lamppost.stats.template import Block, parse_template
-from lamppost.stats.timeline import DEFAULT_CARRY_SECONDS
+from lamppost.stats.timeline import BUCKET_SECONDS, DEFAULT_CARRY_SECONDS
 from lamppost_sources.registry import SourceSettings
 
 LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
@@ -102,6 +103,17 @@ def _weekly_at(env: Mapping[str, str]) -> WeeklyAt:
         return parse_weekly_at(raw)
     except ValueError:
         raise ConfigError("STATS_WEEKLY_AT must be a three-letter weekday and HH:MM, such as MON 09:00") from None
+
+
+def _sample_retention(env: Mapping[str, str], carry: int) -> int:
+    """A raw sample must outlive the bucket it can affect: the bucket closes SWEEP_GRACE after its end, and its first
+    sample can be `carry` seconds before the bucket starts. The message states the floor, never the value."""
+    name = "STATS_SAMPLE_RETENTION_SECONDS"
+    value = _positive_int(env, name, str(SAMPLE_RETENTION_SECONDS))
+    floor = BUCKET_SECONDS + SWEEP_GRACE_SECONDS + carry
+    if value < floor:
+        raise ConfigError(f"{name} must be at least {floor} seconds: the bucket, the sweep grace and STATS_CARRY_SECONDS")
+    return value
 
 
 def _on_off(env: Mapping[str, str], name: str, default: str) -> bool:
@@ -216,6 +228,7 @@ class Config:
             raise ConfigError("STATS_ANNOUNCE_CHANNEL_ID must be a snowflake id")
         stats_announce = raw_announce if raw_announce is not None else games_channel_id
         data_dir = Path(_opt(env, "DATA_DIR") or "data")
+        stats_carry = _positive_int(env, "STATS_CARRY_SECONDS", str(DEFAULT_CARRY_SECONDS))
         return cls(
             token=token, instance_url=instance_url, api_url=api_url, gateway_url=gateway_url,
             admin_user_ids=frozenset(admins),
@@ -253,9 +266,8 @@ class Config:
             poll_ballot_size=_bounded_int(env, "POLL_BALLOT_SIZE", "6", 1, 20),
             poll_max_recipients=_positive_int(env, "POLL_MAX_RECIPIENTS", "50"),
             poll_reminder=_on_off(env, "POLL_REMINDER", "on"),
-            stats_carry_seconds=_positive_int(env, "STATS_CARRY_SECONDS", str(DEFAULT_CARRY_SECONDS)),
-            stats_sample_retention_seconds=_positive_int(env, "STATS_SAMPLE_RETENTION_SECONDS",
-                                                         str(SAMPLE_RETENTION_SECONDS)),
+            stats_carry_seconds=stats_carry,
+            stats_sample_retention_seconds=_sample_retention(env, stats_carry),
             stats_heatmap_blocks=_heatmap_blocks(env),
             stats_weekly_at=_weekly_at(env),
             stats_announce_channel_id=stats_announce,

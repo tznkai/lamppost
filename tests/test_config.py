@@ -440,6 +440,27 @@ def test_stats_values_can_be_overridden():
     assert config.stats_weekly_at == WeeklyAt(6, dtime(18, 30))
 
 
+def test_a_retention_at_the_floor_is_accepted():
+    config = Config.from_env(env(STATS_SAMPLE_RETENTION_SECONDS="1140"))
+    assert config.stats_sample_retention_seconds == 1140
+
+
+def test_a_retention_one_below_the_floor_is_refused_and_the_value_is_not_echoed():
+    with pytest.raises(ConfigError) as caught:
+        Config.from_env(env(STATS_SAMPLE_RETENTION_SECONDS="1139"))
+    message = str(caught.value)
+    assert message.startswith("STATS_SAMPLE_RETENTION_SECONDS")
+    assert "1139" not in message
+
+
+def test_a_larger_carry_raises_the_retention_floor():
+    config = Config.from_env(env(STATS_CARRY_SECONDS="600", STATS_SAMPLE_RETENTION_SECONDS="1560"))
+    assert config.stats_sample_retention_seconds == 1560
+    with pytest.raises(ConfigError) as caught:
+        Config.from_env(env(STATS_CARRY_SECONDS="600", STATS_SAMPLE_RETENTION_SECONDS="1559"))
+    assert str(caught.value).startswith("STATS_SAMPLE_RETENTION_SECONDS")
+
+
 @pytest.mark.parametrize(("name", "value"), [
     ("STATS_HEATMAP_BLOCKS", "02:10"),
     ("STATS_HEATMAP_BLOCKS", "08:00,02:00"),

@@ -207,8 +207,10 @@ Any change that moves referenced code must update `REVIEW.md` in the same change
 - Poll config: `POLL_LENGTH_SECONDS` and `POLL_MAX_LENGTH_SECONDS` are positive integers, and the maximum must be at least
   the length (exit 2 otherwise). `POLL_BALLOT_SIZE` is 1 to 20, `POLL_MAX_RECIPIENTS` is a positive integer, and
   `POLL_REMINDER` is `on` or `off`. `README.md` lists every variable.
-- Stats config: `STATS_CARRY_SECONDS` (default 180) and `STATS_SAMPLE_RETENTION_SECONDS` (default 172800) are positive
-  integers. `STATS_HEATMAP_BLOCKS` (default `02:00,08:00,15:00-24:00/15m`) and `STATS_WEEKLY_AT` (default `MON 09:00`)
+- Stats config: `STATS_CARRY_SECONDS` (default 180) is a positive integer. `STATS_SAMPLE_RETENTION_SECONDS` (default
+  172800) is a positive integer at least `BUCKET_SECONDS + SWEEP_GRACE_SECONDS + STATS_CARRY_SECONDS` (900 + 60 + carry,
+  so 1140 by default), and a smaller value is refused with exit 2; the message names the variable and the floor, never
+  the value (`_sample_retention` in `config.py`). `STATS_HEATMAP_BLOCKS` (default `02:00,08:00,15:00-24:00/15m`) and `STATS_WEEKLY_AT` (default `MON 09:00`)
   are refused with exit 2 and their variable named when malformed. A range in `STATS_HEATMAP_BLOCKS` may start at
   `00:00` and end at `24:00` (midnight adds no boundary); a plain `00:00` is refused as not increasing. `STATS_ANNOUNCE_CHANNEL_ID` is a snowflake, and when
   unset the announcement goes to `GAMES_CHANNEL_ID`. `README.md` lists the five variables.

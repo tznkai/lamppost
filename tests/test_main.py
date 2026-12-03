@@ -391,6 +391,18 @@ def test_config_errors_exit_2_and_name_the_variable(name, overrides, module, tmp
     assert "Traceback" not in proc.stderr
 
 
+@pytest.mark.parametrize("module", ["lamppost_fluxer", "fluxer_panel"])
+def test_a_sample_retention_below_the_floor_exits_2_and_names_only_the_variable(module, tmp_path):
+    env = child_env(tmp_path, STATS_SAMPLE_RETENTION_SECONDS="1139")
+    proc = subprocess.run([sys.executable, "-m", module], env=env, cwd=str(tmp_path),
+                          capture_output=True, text=True, timeout=BOUND)
+
+    assert proc.returncode == 2
+    assert "Configuration error: STATS_SAMPLE_RETENTION_SECONDS" in proc.stderr
+    assert "1139" not in proc.stderr + proc.stdout
+    assert "Traceback" not in proc.stderr
+
+
 @pytest.mark.parametrize(("name", "overrides"), [
     ("SESSION_TIME_ZONE", {"SESSION_TIME_ZONE": None}),
     ("SESSION_SLOTS_WEEKEND", {"SESSION_SLOTS_WEEKEND": "25:00"}),
