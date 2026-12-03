@@ -44,6 +44,7 @@ from lamppost_fluxer.poll_jobs import PollJobs
 from lamppost_fluxer.poll_post import PollPost
 from lamppost_fluxer.poller import Poller
 from lamppost_fluxer.presses import Presses
+from lamppost_fluxer.report_sink import FluxerReportSink
 from lamppost.jobs.purge import purge_loop, run_purge
 from lamppost.jobs.stats_jobs import StatsSweep, WeeklyReportJob
 from lamppost.ports import PlaceRef
@@ -158,12 +159,12 @@ async def run(config: Config, db: Database) -> None:
             stats_sweep = StatsSweep(db=db, clock=time.time, carry_seconds=config.stats_carry_seconds,
                                      tz=config.session_time_zone)
             poller.set_stats_sweep(stats_sweep)
-            # The weekly report runs right after the sweep. No report sink is wired yet (Phase 7 adds the Fluxer sink), so
-            # with no sink nothing is published and nothing is announced; the announcement is also only sent when a sink
-            # showed a report.
+            # The weekly report runs right after the sweep. Its Fluxer sink draws the heatmap and edits each card and copy; the
+            # announcement goes only when that sink showed a report, so without Pillow nothing is announced.
             announce_place = (PlaceRef(notify.CHAT, config.stats_announce_channel_id)
                               if config.stats_announce_channel_id is not None else None)
-            weekly_report = WeeklyReportJob(db, sinks=(), chats=(poller.chat,), announce_place=announce_place,
+            report_sink = FluxerReportSink(db=db, rest=rest, config=config, locks=card_ctx.locks)
+            weekly_report = WeeklyReportJob(db, sinks=(report_sink,), chats=(poller.chat,), announce_place=announce_place,
                                             spec=config.stats_weekly_at, tz=config.session_time_zone,
                                             blocks=config.stats_heatmap_blocks, clock=time.time)
             poller.set_weekly_report(weekly_report)

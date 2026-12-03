@@ -23,7 +23,7 @@ from lamppost.logs import log_event
 from lamppost.ports import ActorRef, Delivery, Notice, PlaceRef, RoleRef, ShowOutcome, SurfaceRef
 from lamppost.store.db import Database
 from lamppost.views import Board, ServerCard, SessionView
-from lamppost_fluxer import bindings, mirrors, notify, render, text
+from lamppost_fluxer import bindings, mirrors, notify, render, report_sink, text
 from lamppost_fluxer.card_commands import TEXT_CHANNEL_TYPE, VOICE_CHANNEL_TYPE, Delete, channel_name, delete_posted
 from lamppost_fluxer.config import Config
 from lamppost_fluxer.games import GamesGuild
@@ -189,6 +189,11 @@ class FluxerChat:
         return True
 
     async def _retire_copy(self, sub_id: int) -> ShowOutcome:
+        outcome = await self._retire_copy_message(sub_id)
+        await report_sink.retire_copy_fallback(self._db, self._rest, sub_id)
+        return outcome
+
+    async def _retire_copy_message(self, sub_id: int) -> ShowOutcome:
         sub = await self._db.run(lambda c: subscriptions.get_by_id(c, sub_id))
         copy = await self._db.run(lambda c: bindings.copy_message(c, sub_id))
         if sub is None or copy is None:
@@ -196,6 +201,11 @@ class FluxerChat:
         return _posted_outcome(await delete_posted(self._rest, sub.channel_id, copy.message_id))
 
     async def _retire_card(self, card_id: int) -> ShowOutcome:
+        outcome = await self._retire_card_message(card_id)
+        await report_sink.retire_home_fallback(self._db, self._rest, card_id)
+        return outcome
+
+    async def _retire_card_message(self, card_id: int) -> ShowOutcome:
         posted = await self._db.run(lambda c: bindings.card_message(c, card_id))
         if posted is None:
             return ShowOutcome.GONE
@@ -629,8 +639,11 @@ class FluxerChat:
 
     async def _post(self, card_id: int, channel_id: str, rendered: str, payload: dict[str, Any], *,
                     sub_id: int | None = None, guild_id: str | None = None) -> None:
+        # A repost carries the card's stored heatmap, so a card posted after a weekly edit keeps its image (AC5.7).
+        heatmap = await self._db.run(lambda c: bindings.heatmap(c, card_id))
+        upload = None if heatmap is None else (report_sink.FILENAME, heatmap, report_sink.CONTENT_TYPE)
         sent = await self._rest.send_message(channel_id, embeds=payload["embeds"],
-                                             allowed_mentions=payload["allowed_mentions"])
+                                             allowed_mentions=payload["allowed_mentions"], file=upload)
         message_id = sent["id"]
         self._arm_board_for_channel(channel_id)
         if sub_id is not None:

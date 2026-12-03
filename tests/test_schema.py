@@ -61,6 +61,8 @@ ALLOWED_COLUMNS: dict[str, set[str]] = {
     "fluxer_rsvp_origin": {"session_id", "user_id", "choice", "via_message_id"},
     "fluxer_wake_dm": {"card_id", "admin_id", "kind", "channel_id", "message_id", "opened_at"},
     "fluxer_reaction_degraded": {"channel_id", "alerted_at", "last_retry_at"},
+    "fluxer_heatmap": {"card_id", "week_start", "png"},
+    "fluxer_heatmap_fallback": {"card_id", "sub_id", "channel_id", "message_id"},
     "stat_sample": {"server_id", "ts", "state", "online", "max"},
     "stat_bucket": {"server_id", "start_ts", "min", "max", "mean", "median", "observed_s", "capacity"},
     "stat_sweep": {"id", "watermark_ts"},
@@ -77,6 +79,7 @@ STRICT_TABLES = {"card_location", "card_voice", "card_text_channel", "card_addre
                  "fluxer_card_message", "fluxer_copy_message", "fluxer_board_message", "fluxer_session_message",
                  "fluxer_poll_message", "fluxer_ballot_message", "fluxer_play_now_message", "fluxer_mirror_message",
                  "fluxer_rsvp_origin", "fluxer_wake_dm", "fluxer_reaction_degraded",
+                 "fluxer_heatmap", "fluxer_heatmap_fallback",
                  "stat_sample", "stat_bucket", "stat_sweep", "stat_grid", "stat_report", "stat_adoption"}
 
 FORBIDDEN_TOKENS = {"nick", "nickname", "age", "birth", "birthday", "dob", "gender",

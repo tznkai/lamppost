@@ -365,3 +365,60 @@ def subscription_for_message(conn: sqlite3.Connection, message_id: str) -> subsc
     copy is posted."""
     row = conn.execute("SELECT sub_id FROM fluxer_copy_message WHERE message_id = ?", (message_id,)).fetchone()
     return None if row is None else subscriptions.get_by_id(conn, row[0])
+
+
+# The weekly heatmap --------------------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class FallbackMessage:
+    channel_id: str
+    message_id: str
+
+
+def heatmap(conn: sqlite3.Connection, card_id: int) -> bytes | None:
+    """The latest weekly PNG of the card, or None before the first weekly run that drew one."""
+    row = conn.execute("SELECT png FROM fluxer_heatmap WHERE card_id = ?", (card_id,)).fetchone()
+    return None if row is None else bytes(row[0])
+
+
+def set_heatmap(conn: sqlite3.Connection, card_id: int, week_start: str, png: bytes) -> None:
+    """Keeps only the latest image of the card: a later week replaces the earlier one."""
+    conn.execute(
+        "INSERT INTO fluxer_heatmap (card_id, week_start, png) VALUES (?, ?, ?) "
+        "ON CONFLICT (card_id) DO UPDATE SET week_start = excluded.week_start, png = excluded.png",
+        (card_id, week_start, png))
+
+
+def fallback(conn: sqlite3.Connection, card_id: int, sub_id: int) -> FallbackMessage | None:
+    """The fallback image message of one surface: sub_id 0 for the card's home message, else a copy's subscription id."""
+    row = conn.execute("SELECT channel_id, message_id FROM fluxer_heatmap_fallback WHERE card_id = ? AND sub_id = ?",
+                       (card_id, sub_id)).fetchone()
+    return None if row is None else FallbackMessage(row[0], row[1])
+
+
+def fallbacks_for_sub(conn: sqlite3.Connection, sub_id: int) -> list[FallbackMessage]:
+    """The fallback image messages of one copy (at most one: a copy belongs to one card)."""
+    rows = conn.execute("SELECT channel_id, message_id FROM fluxer_heatmap_fallback WHERE sub_id = ?",
+                        (sub_id,)).fetchall()
+    return [FallbackMessage(row[0], row[1]) for row in rows]
+
+
+def set_fallback(conn: sqlite3.Connection, card_id: int, sub_id: int, channel_id: str, message_id: str) -> None:
+    """Stores a surface's fallback message, which replaces the one it held."""
+    conn.execute(
+        "INSERT INTO fluxer_heatmap_fallback (card_id, sub_id, channel_id, message_id) VALUES (?, ?, ?, ?) "
+        "ON CONFLICT (card_id, sub_id) DO UPDATE SET channel_id = excluded.channel_id, "
+        "message_id = excluded.message_id",
+        (card_id, sub_id, channel_id, message_id))
+
+
+def clear_fallback_if(conn: sqlite3.Connection, card_id: int, sub_id: int, message_id: str) -> bool:
+    """Forgets a surface's fallback only while it is still this message. Returns whether a row was removed."""
+    cur = conn.execute("DELETE FROM fluxer_heatmap_fallback WHERE card_id = ? AND sub_id = ? AND message_id = ?",
+                       (card_id, sub_id, message_id))
+    return cur.rowcount == 1
+
+
+def clear_fallbacks_for_sub(conn: sqlite3.Connection, sub_id: int) -> None:
+    """Forgets every fallback row of one copy, for an unsubscribe or an archive."""
+    conn.execute("DELETE FROM fluxer_heatmap_fallback WHERE sub_id = ?", (sub_id,))

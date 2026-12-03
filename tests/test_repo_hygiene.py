@@ -994,9 +994,10 @@ def test_released_migrations_are_not_scanned(tmp_path):
 
 
 # The adapter's imports and the core's log keys (Task 12). The adapter may import the core's public modules, but never
-# a private (`_`-prefixed) module or name of the core or of lamppost_sources, and never lamppost_web or lamppost_draw.
-ADAPTER_FORBIDDEN = ("lamppost_web", "lamppost_draw")
-ADAPTER_PRIVATE_TOPS = ("lamppost", "lamppost_sources")
+# a private (`_`-prefixed) module or name of the core, of lamppost_sources or of lamppost_draw, and never lamppost_web.
+# lamppost_draw is the heatmap renderer, which the adapter may import through its public API (Phase 7).
+ADAPTER_FORBIDDEN = ("lamppost_web",)
+ADAPTER_PRIVATE_TOPS = ("lamppost", "lamppost_sources", "lamppost_draw")
 # The Fluxer id keys. Only the adapter registers them (lamppost_fluxer/__init__.py); the core may never log them.
 FLUXER_LOG_KEYS = frozenset({"guild_id", "channel_id", "message_id", "user_id", "role_id"})
 
@@ -1046,11 +1047,39 @@ def test_adapter_boundary_flags_planted_violations(tmp_path):
     ])
 
 
-def test_the_adapter_imports_no_web_draw_or_private_name():
+def test_the_adapter_imports_no_web_or_private_name():
     # Guard against a vacuous pass: the adapter package must exist before its imports can be checked.
     adapter = PROJECT / "src" / "lamppost_fluxer"
     assert (adapter / "__init__.py").is_file(), "lamppost_fluxer package is missing"
     assert adapter_boundary_offenders(adapter) == []
+
+
+def test_adapter_boundary_allows_the_draw_public_api_and_refuses_its_private_names(tmp_path):
+    # The user's rule: the adapter may import lamppost_draw's public API (the heatmap renderer), never its private names.
+    pkg = tmp_path / "adapter"
+    pkg.mkdir()
+    (pkg / "a.py").write_text(
+        "from lamppost_draw.heatmap import render_heatmap, HeatmapLabels\n"
+        "from lamppost_draw import heatmap\n",
+        "utf-8",
+    )
+    assert adapter_boundary_offenders(tmp_path) == []
+    (pkg / "b.py").write_text(
+        "from lamppost_draw.heatmap import _pillow\n"
+        "from lamppost_draw._internal import Q\n",
+        "utf-8",
+    )
+    assert adapter_boundary_offenders(tmp_path) == sorted([
+        "adapter/b.py: lamppost_draw.heatmap._pillow",
+        "adapter/b.py: lamppost_draw._internal",
+    ])
+
+
+def test_adapter_boundary_still_refuses_lamppost_web(tmp_path):
+    pkg = tmp_path / "adapter"
+    pkg.mkdir()
+    (pkg / "a.py").write_text("from lamppost_web.app import X\nimport lamppost_web\n", "utf-8")
+    assert adapter_boundary_offenders(tmp_path) == ["adapter/a.py: lamppost_web", "adapter/a.py: lamppost_web.app"]
 
 
 def test_sources_boundary_flags_a_planted_core_import(tmp_path):

@@ -58,6 +58,9 @@ class FakeFluxerState:
     rate_limit_next: int = 0
     # When True, multipart message POSTs (attachments) get 403, as without Attach Files.
     forbid_attachments: bool = False
+    # When True, multipart PATCHes (an edit that uploads a file) get 403, while a new message with a file is accepted.
+    # The fallback image is a new message, so it is the case where the fallback can still show an image.
+    forbid_attachment_edits: bool = False
     # Keyed by "METHOD /path"; checked before any default behaviour.
     overrides: dict[str, Override] = field(default_factory=dict)
     # Keyed by "METHOD /path" (decoded path): how many more 429s the route returns before succeeding.
@@ -354,7 +357,7 @@ def make_rest_app(state: FakeFluxerState) -> web.Application:
         if key in state.deleted:
             return _send(state, request, 404, {"code": "UNKNOWN_MESSAGE", "message": "Unknown Message"},
                          payload=payload, files=files)
-        if files and state.forbid_attachments:
+        if files and (state.forbid_attachments or state.forbid_attachment_edits):
             return _send(state, request, 403, {"code": "MISSING_PERMISSIONS", "message": "Missing Permissions"},
                          payload=payload, files=files)
         fields = {name: value for name, value in payload.items() if name != "attachments"}

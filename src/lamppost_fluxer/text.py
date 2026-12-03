@@ -514,3 +514,12 @@ HELP_ADMIN = (
     "!request: list or clear wake requests. Send `!request` for the details.\n"
     "!admin ping: check that I am running."
 )
+
+# The weekly heatmap. The labels are passed into lamppost_draw, which holds no user-facing strings of its own.
+HEATMAP_WEEKDAYS = {"mon": "Mon", "tue": "Tue", "wed": "Wed", "thu": "Thu", "fri": "Fri", "sat": "Sat", "sun": "Sun"}
+HEATMAP_NO_DATA = "Not enough data yet. The heatmap fills in over the first week."
+HEATMAP_LEGEND = "average players"
+HEATMAP_FALLBACK_ALERT = (
+    "Heads up: the weekly heatmap could not be attached in {count} channel(s). A fallback image was posted there in "
+    "its place. If this keeps happening, check that the bot can attach files in those channels.")
+WEEKLY_STATS_UPDATED = "Weekly stats are updated for {servers} server(s)."
