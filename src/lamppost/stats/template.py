@@ -58,7 +58,8 @@ def _entry_minutes(entry: str) -> list[int]:
             raise TemplateError("not_increasing")
         if (end - start) % step:
             raise TemplateError("bad_step")
-        return [minute for minute in range(start, end + 1, step) if minute < _DAY_MINUTES]
+        # Midnight is implicit: a range may start at 00:00, and that instant adds no boundary.
+        return [minute for minute in range(start, end + 1, step) if 0 < minute < _DAY_MINUTES]
     if _BOUNDARY.fullmatch(entry) is None:
         raise TemplateError("malformed")
     single = _minutes(entry)
@@ -93,14 +94,12 @@ def _hhmm(slot: int) -> str:
 
 def format_template(blocks: Sequence[Block]) -> str:
     """The canonical form. A run of three or more equal-width blocks becomes one range, so the result parses back to
-    the same blocks."""
+    the same blocks. A run that reaches the end of the day is written up to 24:00. A range may start at 00:00, so a run
+    from midnight is written from 00:00; a plain midnight boundary is never written, since midnight is implicit."""
     entries: list[str] = []
     index = 0
     while index < len(blocks):
         block = blocks[index]
-        if block.start_slot == 0:
-            index += 1
-            continue
         width = block.end_slot - block.start_slot
         run = 1
         while index + run < len(blocks) and blocks[index + run].end_slot - blocks[index + run].start_slot == width:
@@ -108,9 +107,9 @@ def format_template(blocks: Sequence[Block]) -> str:
         if run >= 3:
             last = block.start_slot + (run - 1) * width
             if blocks[index + run - 1].end_slot == SLOTS:
-                last = SLOTS   # a run that reaches the end of the day is written up to 24:00, as the operator writes it
+                last = SLOTS   # a run that reaches the end of the day is written up to 24:00
             entries.append(f"{_hhmm(block.start_slot)}-{_hhmm(last)}/{width * 15}m")
         else:
-            entries.extend(_hhmm(block.start_slot + k * width) for k in range(run))
+            entries.extend(_hhmm(block.start_slot + k * width) for k in range(run) if block.start_slot + k * width > 0)
         index += run
     return ",".join(entries)

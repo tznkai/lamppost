@@ -30,6 +30,17 @@ def test_a_range_ending_at_0900_adds_its_boundaries_up_to_the_end():
     )
 
 
+def test_a_range_may_start_at_midnight_and_gives_hourly_blocks():
+    assert parse_template("00:00-24:00/60m") == tuple(Block(4 * hour, 4 * hour + 4) for hour in range(24))
+
+
+def test_a_range_starting_at_midnight_adds_only_its_boundaries_after_midnight():
+    assert parse_template("00:00-06:00/60m,12:00") == (
+        Block(0, 4), Block(4, 8), Block(8, 12), Block(12, 16), Block(16, 20), Block(20, 24),
+        Block(24, 48), Block(48, 96),
+    )
+
+
 @pytest.mark.parametrize(("text", "rule"), [
     ("2:00", "malformed"),
     ("abc", "malformed"),
@@ -56,6 +67,9 @@ def test_bad_templates_raise_the_named_rule(text, rule):
     "08:00",
     "00:15,12:00",
     "06:00-10:00/60m",
+    "00:00-24:00/60m",
+    "00:00-06:00/60m,12:00",
+    "00:00-02:00/15m",
     "",
 ])
 def test_format_round_trips_to_the_same_blocks(text):
@@ -70,6 +84,16 @@ def test_format_collapses_three_or_more_equal_blocks_into_a_range():
 def test_the_default_template_text_round_trips_identically():
     text = "02:00,08:00,15:00-24:00/15m"
     assert format_template(parse_template(text)) == text
+
+
+def test_format_writes_a_run_from_midnight_as_a_range_from_0000():
+    assert format_template(parse_template("00:00-24:00/60m")) == "00:00-24:00/60m"
+    assert format_template(parse_template("00:00-06:00/60m,12:00")) == "00:00-05:00/60m,06:00,12:00"
+
+
+def test_format_never_writes_a_plain_midnight_entry():
+    assert format_template(parse_template("00:15,12:00")) == "00:15,12:00"
+    assert format_template(parse_template("00:00-01:00/60m")) == "01:00"
 
 
 def test_format_writes_a_run_shorter_than_three_as_plain_boundaries():

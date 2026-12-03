@@ -130,9 +130,12 @@ for good. The weekly report reads that grid. These variables tune it:
 
 - `STATS_CARRY_SECONDS` (default `180`): how long a player count holds after its sample. A failed sample never extends
   it, and time past the hold is a gap, not zero players.
-- `STATS_SAMPLE_RETENTION_SECONDS` (default `172800`, 48 hours): how long raw samples are kept.
+- `STATS_SAMPLE_RETENTION_SECONDS` (default `172800`, 48 hours): how long raw samples are kept. It must be at least
+  900 + 60 + `STATS_CARRY_SECONDS` (the bucket, the sweep grace and the carry), so `1140` with the default carry. A smaller
+  value, or one that is not a positive integer, is refused at start-up with exit 2.
 - `STATS_HEATMAP_BLOCKS` (default `02:00,08:00,15:00-24:00/15m`): the blocks of the weekly heatmap, as comma-separated
-  quarter-hour boundaries or `HH:MM-HH:MM/<N>m` ranges, strictly increasing.
+  quarter-hour boundaries or `HH:MM-HH:MM/<N>m` ranges, strictly increasing. A range may start at `00:00` and end at
+  `24:00`; midnight adds no boundary, and a plain `00:00` is refused.
 - `STATS_WEEKLY_AT` (default `MON 09:00`): the local weekday and time of the weekly report, as a three-letter day and
   `HH:MM`. Each week's report is claimed once, so a restart never posts it twice.
 - `STATS_ANNOUNCE_CHANNEL_ID` (default: `GAMES_CHANNEL_ID`): where the weekly announcement goes. The announcement is sent

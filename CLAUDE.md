@@ -209,7 +209,8 @@ Any change that moves referenced code must update `REVIEW.md` in the same change
   `POLL_REMINDER` is `on` or `off`. `README.md` lists every variable.
 - Stats config: `STATS_CARRY_SECONDS` (default 180) and `STATS_SAMPLE_RETENTION_SECONDS` (default 172800) are positive
   integers. `STATS_HEATMAP_BLOCKS` (default `02:00,08:00,15:00-24:00/15m`) and `STATS_WEEKLY_AT` (default `MON 09:00`)
-  are refused with exit 2 and their variable named when malformed. `STATS_ANNOUNCE_CHANNEL_ID` is a snowflake, and when
+  are refused with exit 2 and their variable named when malformed. A range in `STATS_HEATMAP_BLOCKS` may start at
+  `00:00` and end at `24:00` (midnight adds no boundary); a plain `00:00` is refused as not increasing. `STATS_ANNOUNCE_CHANNEL_ID` is a snowflake, and when
   unset the announcement goes to `GAMES_CHANNEL_ID`. `README.md` lists the five variables.
 
 ## Cards and sources rules
