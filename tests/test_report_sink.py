@@ -25,7 +25,7 @@ from lamppost.store.db import Database
 from lamppost.views import WeeklyReport
 from lamppost_fluxer import bindings, text
 from lamppost_fluxer.poller import Poller
-from lamppost_fluxer.report_sink import FluxerReportSink
+from lamppost_fluxer.report_sink import HOME, FluxerReportSink
 from tests.dbutil import open_test_db
 from tests.fakes import Override
 from tests.report_world import build_world
@@ -454,16 +454,22 @@ def posts_of(world: World, path: str) -> list[Any]:
 
 
 async def test_a_home_repost_refused_its_image_is_posted_again_as_json_so_the_card_comes_back(
-        world: World, poller: Any, db: Any) -> None:
+        world: World, poller: Any, db: Any, caplog: pytest.LogCaptureFixture) -> None:
     card_id = await seed(db, "alpha", title="Alpha")
     await posted_card(world, poller, card_id)
     await sink_for(world).publish_weekly([report(card_id)])
     world.fluxer.requests.clear()
     world.fluxer.forbid_attachments = True
     world.fluxer.deleted.add((GAMES, CARD_MESSAGE))
+    caplog.set_level(logging.INFO)
 
     await set_title(db, card_id, "Beta")
     await poller.tick()
+
+    [refused] = records(caplog, "card_repost_without_image")
+    assert refused.levelno == logging.WARNING
+    assert getattr(refused, FIELDS_ATTR) == {"card_id": card_id, "channel_id": GAMES, "sub_id": HOME,
+                                             "code": "MISSING_PERMISSIONS"}
 
     posts = [r for r in world.fluxer.requests if r.method == "POST" and r.path.endswith("/messages")]
     assert [(r.content_type, bool(r.files), r.status) for r in posts] == [
