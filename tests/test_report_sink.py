@@ -241,7 +241,7 @@ async def test_a_refused_upload_on_every_surface_posts_one_fallback_each_and_one
     rows = await fallback_rows(world, card_id)
     assert sorted(channel for channel, _ in rows.values()) == sorted([GAMES, TEXT_A, TEXT_B])
     assert all(alive(world, channel, message) for channel, message in rows.values())
-    alert = text.HEATMAP_FALLBACK_ALERT.format(count=3)
+    alert = text.HEATMAP_FALLBACK_ALERT.format(posted=3, failed=0)
     alerts = [r for r in world.fluxer.requests if r.method == "POST" and r.payload
               and r.payload.get("content") == alert]
     assert len(alerts) == 2                    # one DM to each admin, carrying the count of fallback surfaces
@@ -316,6 +316,51 @@ async def test_an_ordinary_failure_on_an_edit_is_not_a_fallback(
     assert await fallback_rows(world, card_id) == {}
     [failed] = records(caplog, "heatmap_edit_failed")
     assert getattr(failed, FIELDS_ATTR)["code"] == "INTERNAL"
+
+
+# A channel that refuses every upload, the fallback included: no image shows, and the DM says so ------------
+
+async def test_a_channel_refusing_every_upload_stores_no_fallback_shows_nothing_and_dms_each_admin_once(
+        world: World, poller: Any, db: Any, caplog: pytest.LogCaptureFixture) -> None:
+    card_id = await seed(db, "alpha", title="Alpha")
+    await posted_card(world, poller, card_id)
+    await add_copy(world, card_id, TEXT_A, "5201")
+    world.fluxer.forbid_attachments = True
+    caplog.set_level(logging.INFO)
+
+    shown = await sink_for(world).publish_weekly([report(card_id)])
+
+    assert shown == 0                          # nothing showed, so the job announces nothing
+    assert await fallback_rows(world, card_id) == {}
+    alert = text.HEATMAP_FALLBACK_ALERT.format(posted=0, failed=2)
+    alerts = [r for r in world.fluxer.requests if r.method == "POST" and r.payload
+              and r.payload.get("content") == alert]
+    assert len(alerts) == 2                    # one DM to each admin, with no fallback posted and two that failed
+    failed = records(caplog, "heatmap_fallback_failed")
+    assert len(failed) == 2
+    for record in failed:
+        fields = getattr(record, FIELDS_ATTR)
+        assert set(fields) == {"card_id", "sub_id", "code"}
+        assert fields["code"] == "MISSING_PERMISSIONS"
+
+
+async def test_the_alert_counts_the_fallbacks_posted_apart_from_the_ones_that_failed(
+        world: World, poller: Any, db: Any) -> None:
+    card_id = await seed(db, "alpha", title="Alpha")
+    await posted_card(world, poller, card_id)
+    await add_copy(world, card_id, TEXT_A, "5201")
+    await add_copy(world, card_id, TEXT_B, "5202")
+    world.fluxer.overrides[f"POST /api/v1/channels/{TEXT_B}/messages"] = Override(
+        status=403, body=b'{"code":"MISSING_PERMISSIONS","message":"Missing Permissions"}')
+    world.fluxer.forbid_attachment_edits = True
+
+    await sink_for(world).publish_weekly([report(card_id)])
+
+    alert = text.HEATMAP_FALLBACK_ALERT.format(posted=2, failed=1)
+    alerts = [r for r in world.fluxer.requests if r.method == "POST" and r.payload
+              and r.payload.get("content") == alert]
+    assert len(alerts) == 2
+    assert sorted(channel for channel, _ in (await fallback_rows(world, card_id)).values()) == sorted([GAMES, TEXT_A])
 
 
 # AC5.10: without Pillow the report is skipped and logged once --------------------------------------

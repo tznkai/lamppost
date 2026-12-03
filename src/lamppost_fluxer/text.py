@@ -521,8 +521,8 @@ HEATMAP_WEEKDAYS = {"mon": "Mon", "tue": "Tue", "wed": "Wed", "thu": "Thu", "fri
 HEATMAP_NO_DATA = "Not enough data yet. The heatmap fills in over the first week."
 HEATMAP_LEGEND = "average players"
 HEATMAP_FALLBACK_ALERT = (
-    "Heads up: the weekly heatmap could not be attached in {count} channel(s). A fallback image was posted there in "
-    "its place. If this keeps happening, check that the bot can attach files in those channels.")
+    "Heads up: the weekly heatmap was refused an upload in some channels. {posted} posted as a fallback image, and "
+    "{failed} could not show the image at all. Check that the bot has Attach Files in those channels.")
 WEEKLY_STATS_UPDATED = "Weekly stats are updated for {servers} server(s)."
 
 # `!card stats adopt <new> <old>`. The replies are fixed: the slugs the admin typed are never echoed back.

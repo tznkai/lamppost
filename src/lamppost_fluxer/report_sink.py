@@ -13,6 +13,7 @@ Minute edits are not here: they stay JSON in `chat.py` and never send `attachmen
 from __future__ import annotations
 
 import asyncio
+import enum
 import logging
 from collections.abc import Sequence
 from typing import Any
@@ -36,6 +37,14 @@ ATTACHMENTS: list[dict[str, object]] = [{"id": 0, "filename": FILENAME}]
 HOME = 0
 
 
+class _Surface(enum.Enum):
+    """What one weekly edit left on its surface."""
+    EDITED = "edited"        # the edit carried the image
+    FALLBACK = "fallback"    # the upload was refused and the fallback image was posted
+    REFUSED = "refused"      # the upload was refused and the fallback was refused too: no image at all
+    NOT_SHOWN = "not_shown"  # the message is gone, or the edit failed for another reason
+
+
 class FluxerReportSink:
     """The Fluxer output for the weekly report. `publish_weekly` returns how many reports showed the image on at least one
     surface, which the job uses to decide whether to announce."""
@@ -53,19 +62,22 @@ class FluxerReportSink:
             self._log_unavailable()
             return 0
         shown = 0
-        refused = 0
+        posted = 0
+        failed = 0
         for report in reports:
             try:
                 png = lamppost_draw.render_heatmap(report, _labels())
             except lamppost_draw.DrawUnavailable:
                 self._log_unavailable()
                 return shown
-            card_shown, card_refused = await self._publish_card(report, png)
+            card_shown, card_posted, card_failed = await self._publish_card(report, png)
             if card_shown:
                 shown += 1
-            refused += card_refused
-        if refused:
-            await notify.dm_admins(self._rest, self._config, text.HEATMAP_FALLBACK_ALERT.format(count=refused),
+            posted += card_posted
+            failed += card_failed
+        if posted or failed:
+            await notify.dm_admins(self._rest, self._config,
+                                   text.HEATMAP_FALLBACK_ALERT.format(posted=posted, failed=failed),
                                    failed_event="heatmap_alert_failed")
         log_event(log, "heatmap_published", count=shown)
         return shown
@@ -75,25 +87,20 @@ class FluxerReportSink:
             self._unavailable_logged = True
             log_event(log, "heatmap_unavailable", level=logging.WARNING)
 
-    async def _publish_card(self, report: WeeklyReport, png: bytes) -> tuple[bool, int]:
+    async def _publish_card(self, report: WeeklyReport, png: bytes) -> tuple[bool, int, int]:
         """Stores the card's PNG and edits each of its surfaces, under the card's lock. Returns whether any surface shows
-        the image, and how many surfaces were refused an upload."""
+        the image, how many surfaces got a fallback image, and how many could not get one."""
         card_id = report.server_id
         async with self._locks.get(card_id):
             await self._db.run(lambda c: bindings.set_heatmap(c, card_id, report.week_start, png))
             surfaces = await self._db.run(lambda c: _surfaces(c, card_id))
-            shown = False
-            refused = 0
-            for sub_id, channel_id, message_id in surfaces:
-                surface_shown, surface_refused = await self._surface(card_id, sub_id, channel_id, message_id, png)
-                shown = shown or surface_shown
-                refused += 1 if surface_refused else 0
-        return shown, refused
+            outcomes = [await self._surface(card_id, sub_id, channel_id, message_id, png)
+                        for sub_id, channel_id, message_id in surfaces]
+        shown = any(outcome in (_Surface.EDITED, _Surface.FALLBACK) for outcome in outcomes)
+        return shown, outcomes.count(_Surface.FALLBACK), outcomes.count(_Surface.REFUSED)
 
-    async def _surface(self, card_id: int, sub_id: int, channel_id: str, message_id: str,
-                       png: bytes) -> tuple[bool, bool]:
-        """One weekly edit. Returns (shown, refused): shown when the image is on the surface now, refused when the upload
-        was refused and a fallback was tried."""
+    async def _surface(self, card_id: int, sub_id: int, channel_id: str, message_id: str, png: bytes) -> _Surface:
+        """One weekly edit, and what it left on the surface."""
         try:
             await self._rest.edit_message(channel_id, message_id, file=(FILENAME, png, CONTENT_TYPE),
                                           attachments=ATTACHMENTS, allowed_mentions={"parse": []})
@@ -102,24 +109,25 @@ class FluxerReportSink:
         except FluxerHTTPError as exc:
             if exc.status == 404:
                 await self._db.run(lambda c: _forget_message(c, sub_id, channel_id, message_id))
-                return False, False
+                return _Surface.NOT_SHOWN
             if refused_upload(exc):
                 log_event(log, "heatmap_fallback", level=logging.WARNING, card_id=card_id, sub_id=sub_id,
                           code=exc.code)
                 return await self._fall_back(card_id, sub_id, channel_id, png)
             log_event(log, "heatmap_edit_failed", level=logging.WARNING, card_id=card_id, sub_id=sub_id,
                       code=exc.code)
-            return False, False
+            return _Surface.NOT_SHOWN
         except Exception as exc:  # noqa: BLE001 - one surface's failed edit must not stop the others
             log_event(log, "heatmap_edit_failed", level=logging.WARNING, card_id=card_id, sub_id=sub_id,
                       reason=type(exc).__name__)
-            return False, False
+            return _Surface.NOT_SHOWN
         # The upload worked, so a fallback left from an earlier week is no longer needed.
         await self._retire_fallback(card_id, sub_id)
-        return True, False
+        return _Surface.EDITED
 
-    async def _fall_back(self, card_id: int, sub_id: int, channel_id: str, png: bytes) -> tuple[bool, bool]:
-        """Posts this week's fallback image in the surface's channel, stores it, then deletes the previous week's."""
+    async def _fall_back(self, card_id: int, sub_id: int, channel_id: str, png: bytes) -> _Surface:
+        """Posts this week's fallback image in the surface's channel, stores it, then deletes the previous week's. A channel
+        that refuses the fallback too gets no image at all: the surface is counted as refused."""
         old = await self._db.run(lambda c: bindings.fallback(c, card_id, sub_id))
         try:
             sent = await self._rest.send_message(channel_id, file=(FILENAME, png, CONTENT_TYPE),
@@ -129,16 +137,16 @@ class FluxerReportSink:
         except FluxerHTTPError as exc:
             log_event(log, "heatmap_fallback_failed", level=logging.WARNING, card_id=card_id, sub_id=sub_id,
                       code=exc.code)
-            return False, True
+            return _Surface.REFUSED
         except Exception as exc:  # noqa: BLE001 - the fallback is best effort; the surface is simply not shown
             log_event(log, "heatmap_fallback_failed", level=logging.WARNING, card_id=card_id, sub_id=sub_id,
                       reason=type(exc).__name__)
-            return False, True
+            return _Surface.REFUSED
         message_id = str(sent["id"])
         await self._db.run(lambda c: bindings.set_fallback(c, card_id, sub_id, channel_id, message_id))
         if old is not None:
             await _delete_fallback(self._rest, old.channel_id, old.message_id)
-        return True, True
+        return _Surface.FALLBACK
 
     async def _retire_fallback(self, card_id: int, sub_id: int) -> None:
         old = await self._db.run(lambda c: bindings.fallback(c, card_id, sub_id))
