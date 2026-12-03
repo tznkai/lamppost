@@ -103,7 +103,7 @@ class FluxerReportSink:
             if exc.status == 404:
                 await self._db.run(lambda c: _forget_message(c, sub_id, channel_id, message_id))
                 return False, False
-            if _refused_upload(exc):
+            if refused_upload(exc):
                 log_event(log, "heatmap_fallback", level=logging.WARNING, card_id=card_id, sub_id=sub_id,
                           code=exc.code)
                 return await self._fall_back(card_id, sub_id, channel_id, png)
@@ -175,9 +175,9 @@ def _labels() -> lamppost_draw.HeatmapLabels:
     return lamppost_draw.HeatmapLabels(weekdays=weekdays, no_data=text.HEATMAP_NO_DATA, legend=text.HEATMAP_LEGEND)
 
 
-def _refused_upload(exc: FluxerHTTPError) -> bool:
-    """A 403 is refused for every missing permission, so any 403 is a refused upload. A 400 or 413 is one only when its
-    code names the attachment or the file."""
+def refused_upload(exc: FluxerHTTPError) -> bool:
+    """The one rule for a refused upload, shared by the weekly edit and the card's repost. A 403 is refused for every missing
+    permission, so any 403 is a refused upload. A 400 or 413 is one only when its code names the attachment or the file."""
     if exc.status == 403:
         return True
     if exc.status in (400, 413) and exc.code:

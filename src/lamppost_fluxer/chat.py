@@ -657,9 +657,7 @@ class FluxerChat:
                     sub_id: int | None = None, guild_id: str | None = None) -> None:
         # A repost carries the card's stored heatmap, so a card posted after a weekly edit keeps its image (AC5.7).
         heatmap = await self._db.run(lambda c: bindings.heatmap(c, card_id))
-        upload = None if heatmap is None else (report_sink.FILENAME, heatmap, report_sink.CONTENT_TYPE)
-        sent = await self._rest.send_message(channel_id, embeds=payload["embeds"],
-                                             allowed_mentions=payload["allowed_mentions"], file=upload)
+        sent = await self._send_with_heatmap(card_id, channel_id, payload, heatmap, sub_id=sub_id)
         message_id = sent["id"]
         self._arm_board_for_channel(channel_id)
         if sub_id is not None:
@@ -671,6 +669,25 @@ class FluxerChat:
         # Seeded by `after_publish` once the card's lock is released. Posting makes no REST call for this.
         kind = "copy" if sub_id is not None else "card"
         self._to_seed.setdefault(card_id, []).append((channel_id, message_id, kind, guild_id))
+
+    async def _send_with_heatmap(self, card_id: int, channel_id: str, payload: dict[str, Any], heatmap: bytes | None, *,
+                                 sub_id: int | None) -> Any:
+        """Posts the card's message, with its stored heatmap when there is one. A post the channel refuses as an upload (the
+        rule the weekly edit uses) is posted once more as JSON, so the card or copy still comes back without the image. Only
+        the upload is dropped: any other refusal raises as before, so a copy is paused for a refusal of the message itself,
+        never for an attachment refusal."""
+        embeds, allowed = payload["embeds"], payload["allowed_mentions"]
+        if heatmap is None:
+            return await self._rest.send_message(channel_id, embeds=embeds, allowed_mentions=allowed)
+        try:
+            return await self._rest.send_message(channel_id, embeds=embeds, allowed_mentions=allowed,
+                                                 file=(report_sink.FILENAME, heatmap, report_sink.CONTENT_TYPE))
+        except FluxerHTTPError as exc:
+            if not report_sink.refused_upload(exc):
+                raise
+            log_event(log, "card_repost_without_image", level=logging.WARNING, card_id=card_id, channel_id=channel_id,
+                      sub_id=report_sink.HOME if sub_id is None else sub_id, code=exc.code)
+        return await self._rest.send_message(channel_id, embeds=embeds, allowed_mentions=allowed)
 
     async def _edit(self, card_id: int, channel_id: str, message_id: str, rendered: str,
                     payload: dict[str, Any], *, sub_id: int | None = None, guild_id: str | None = None) -> None:

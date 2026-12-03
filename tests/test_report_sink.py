@@ -400,3 +400,87 @@ async def test_retiring_the_home_card_deletes_its_fallback_even_when_the_fallbac
     await poller.chat.retire(SurfaceRef(kind="server", object_id=card_id))
 
     assert await fallback_rows(world, card_id) == {}
+
+
+# A card or copy posted with the stored image, into a channel that refuses uploads -------------------------
+
+def posts_of(world: World, path: str) -> list[Any]:
+    return [r for r in world.fluxer.requests if r.method == "POST" and r.path == path]
+
+
+async def test_a_home_repost_refused_its_image_is_posted_again_as_json_so_the_card_comes_back(
+        world: World, poller: Any, db: Any) -> None:
+    card_id = await seed(db, "alpha", title="Alpha")
+    await posted_card(world, poller, card_id)
+    await sink_for(world).publish_weekly([report(card_id)])
+    world.fluxer.requests.clear()
+    world.fluxer.forbid_attachments = True
+    world.fluxer.deleted.add((GAMES, CARD_MESSAGE))
+
+    await set_title(db, card_id, "Beta")
+    await poller.tick()
+
+    posts = [r for r in world.fluxer.requests if r.method == "POST" and r.path.endswith("/messages")]
+    assert [(r.content_type, bool(r.files), r.status) for r in posts] == [
+        ("multipart/form-data", True, 403),
+        ("application/json", False, 200),
+    ]
+    new = await card_binding(world, card_id)
+    assert new is not None and new.message_id != CARD_MESSAGE
+    assert world.fluxer.attachments_of(new.message_id) == []
+
+
+async def test_a_copy_repost_refused_its_image_is_posted_again_as_json_and_is_not_paused(
+        world: World, poller: Any, db: Any) -> None:
+    card_id = await seed(db, "alpha", title="Alpha")
+    await posted_card(world, poller, card_id)
+    await add_copy(world, card_id, TEXT_A, "5201")
+    await sink_for(world).publish_weekly([report(card_id)])
+    world.fluxer.requests.clear()
+    world.fluxer.forbid_attachments = True
+    world.fluxer.deleted.add((TEXT_A, "5201"))
+
+    await poller.tick()
+
+    posts = posts_of(world, f"/api/v1/channels/{TEXT_A}/messages")
+    assert [(r.content_type, r.status) for r in posts] == [("multipart/form-data", 403), ("application/json", 200)]
+    sub = await world.db.run(lambda c: subscriptions.get(c, card_id, TEXT_A))
+    assert sub is not None and sub.paused is False
+    assert await world.db.run(lambda c: bindings.copy_message(c, sub.id)) is not None
+
+
+async def test_a_new_subscription_posted_once_a_png_is_stored_is_posted_as_json_and_is_not_paused(
+        world: World, poller: Any, db: Any) -> None:
+    card_id = await seed(db, "alpha", title="Alpha")
+    await posted_card(world, poller, card_id)
+    await sink_for(world).publish_weekly([report(card_id)])
+    world.fluxer.requests.clear()
+    world.fluxer.forbid_attachments = True
+    await world.db.run(lambda c: subscriptions.add(c, card_id, GUILD, TEXT_B))
+
+    await poller.tick()
+
+    posts = posts_of(world, f"/api/v1/channels/{TEXT_B}/messages")
+    assert [(r.content_type, r.status) for r in posts] == [("multipart/form-data", 403), ("application/json", 200)]
+    sub = await world.db.run(lambda c: subscriptions.get(c, card_id, TEXT_B))
+    assert sub is not None and sub.paused is False
+    assert await world.db.run(lambda c: bindings.copy_message(c, sub.id)) is not None
+
+
+async def test_a_genuine_403_on_a_copy_post_with_a_stored_png_still_pauses_the_copy(
+        world: World, poller: Any, db: Any) -> None:
+    card_id = await seed(db, "alpha", title="Alpha")
+    await posted_card(world, poller, card_id)
+    await sink_for(world).publish_weekly([report(card_id)])
+    world.fluxer.requests.clear()
+    # Refused with and without the image: the retry is refused too, so this is no attachment refusal.
+    world.fluxer.overrides[f"POST /api/v1/channels/{TEXT_B}/messages"] = Override(
+        status=403, body=b'{"code":"MISSING_PERMISSIONS","message":"Missing Permissions"}')
+    await world.db.run(lambda c: subscriptions.add(c, card_id, GUILD, TEXT_B))
+
+    await poller.tick()
+
+    posts = posts_of(world, f"/api/v1/channels/{TEXT_B}/messages")
+    assert [(r.content_type, r.status) for r in posts] == [("multipart/form-data", 403), ("application/json", 403)]
+    sub = await world.db.run(lambda c: subscriptions.get(c, card_id, TEXT_B))
+    assert sub is not None and sub.paused is True
