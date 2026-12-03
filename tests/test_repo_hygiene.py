@@ -432,16 +432,39 @@ def test_no_source_bot_imports():
     assert offenders == [], f"source bot imports found: {offenders}"
 
 
+# What fluxer_client may never import: the bot packages, and Pillow with the heatmap packages (CLAUDE.md: "fluxer_client
+# never imports Pillow or card rendering").
+FLUXER_CLIENT_FORBIDDEN = ("lamppost_fluxer", "fluxer_panel", "lamppost", "lamppost_draw", "lamppost_web", "PIL")
+
+
+def fluxer_client_offenders(root: Path) -> list[str]:
+    """The imports of `root/src/fluxer_client` that name a forbidden package, as `path: module`."""
+    offenders = []
+    for path in sorted((root / "src" / "fluxer_client").rglob("*.py")):
+        tree = ast.parse(path.read_text("utf-8"), filename=str(path))
+        for module in _imported_modules(tree):
+            if module.split(".")[0] in FLUXER_CLIENT_FORBIDDEN:
+                offenders.append(f"{path.relative_to(root)}: {module}")
+    return offenders
+
+
 def test_fluxer_client_never_imports_lamppost_fluxer():
     # Guard against a vacuous pass: the boundary is only meaningful once the bot package exists.
     assert (PROJECT / "src" / "lamppost_fluxer" / "__init__.py").is_file(), "lamppost_fluxer package is missing"
-    offenders = []
-    for path in sorted((PROJECT / "src" / "fluxer_client").rglob("*.py")):
-        tree = ast.parse(path.read_text("utf-8"), filename=str(path))
-        for module in _imported_modules(tree):
-            if module.split(".")[0] in ("lamppost_fluxer", "fluxer_panel", "lamppost"):
-                offenders.append(f"{path.relative_to(PROJECT)}: {module}")
+    offenders = fluxer_client_offenders(PROJECT)
     assert offenders == [], f"fluxer_client imports a bot package: {offenders}"
+
+
+def test_fluxer_client_refuses_pillow_and_the_heatmap_packages_when_planted(tmp_path):
+    client = tmp_path / "src" / "fluxer_client"
+    client.mkdir(parents=True)
+    (client / "a.py").write_text("import PIL.Image\nfrom lamppost_draw import render_heatmap\n"
+                                 "from lamppost_web.app import X\nimport json\n", "utf-8")
+    assert sorted(fluxer_client_offenders(tmp_path)) == sorted([
+        "src/fluxer_client/a.py: PIL.Image",
+        "src/fluxer_client/a.py: lamppost_draw",
+        "src/fluxer_client/a.py: lamppost_web.app",
+    ])
 
 
 def test_fluxer_panel_is_only_the_shim():
