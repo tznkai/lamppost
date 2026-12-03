@@ -24,7 +24,7 @@ def test_whitespace_around_entries_is_ignored():
     assert parse_template(" 02:00 ,  08:00 ") == parse_template("02:00,08:00")
 
 
-def test_a_range_ending_at_1200_adds_its_boundaries_up_to_the_end():
+def test_a_range_ending_at_0900_adds_its_boundaries_up_to_the_end():
     assert parse_template("06:00-09:00/60m") == (
         Block(0, 24), Block(24, 28), Block(28, 32), Block(32, 36), Block(36, 96),
     )
