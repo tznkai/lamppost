@@ -350,6 +350,21 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 - `src/lamppost_fluxer/report_sink.py:154` `await _delete_fallback(self._rest, old.channel_id, old.message_id)` — the previous week's fallback is deleted only after the new one is stored; a 404 on that delete counts as done.
 - `src/lamppost_fluxer/chat.py:686` `if not report_sink.refused_upload(exc):` — a card or copy repost refused as an upload is posted once more as JSON, and only that refusal is retried. Any other refusal raises, so a copy is paused only for a genuine refusal of its message.
 
+## Web applet
+
+- `src/lamppost_web/app.py:112` `async def _security_headers(` — the one place the policy is set. It runs for every response through `on_response_prepare`, so the API, the index and the static files all carry the CSP and the two extra headers.
+- `src/lamppost_web/app.py:113` `response.headers["Content-Security-Policy"] = CSP` — the CSP value is `default-src 'self'` with no inline script or style allowed, so a script or style that the page writes into markup is refused by the browser.
+- `src/lamppost_web/app.py:121` `app.on_response_prepare.append(_security_headers)` — the header hook is registered on the application. A route added later gets the headers without an extra step.
+- `src/lamppost_web/store.py:21` `uri = f"{path.resolve().as_uri()}?mode=ro"` — the applet's database connection is read-only at the SQLite level, so a write fails and leaves the file as it is.
+- `src/lamppost_web/store.py:23` `PRAGMA query_only = ON` — a second guard on the same connection, so a write is refused even if the URI flag were dropped.
+- `src/lamppost_web/store.py:39` `if found != LATEST_VERSION:` — `check_schema` refuses any core version that is not the one this build was made for, so the applet never reads a schema it does not know.
+- `src/lamppost_web/__main__.py:36` `if not config.db_path.is_file():` — a missing database is refused before any connection is opened, so the read-only open cannot create the file.
+- `src/lamppost_web/app.py:66` `raise _BadParameter(name)` — a query name outside the route's allowlist returns 400 with the name, before any database read.
+- `src/lamppost_web/app.py:80` `if DIGITS.fullmatch(raw) is None:` — `server`, `from` and `to` take only ASCII digits, so a signed, fractional or padded value is refused and never reaches SQL.
+- `src/lamppost_web/app.py:154` `if since >= until:` — an empty or reversed window is refused with 400, so the bucket query always has a positive range.
+- `src/lamppost_web/app.py:156` `since = max(since, until - WINDOW_SECONDS)` — the bucket window is capped at 14 days, whatever `from` asks for.
+- `src/lamppost_web/__main__.py:52` `web.run_app(app, host=config.bind, port=config.port, print=None, access_log=None)` — the aiohttp access log is off, so request paths and queries are not written to the log.
+
 ## Private denylist
 
 - `tests/test_repo_hygiene.py:657` `return Path(common).parent / DENYLIST_RELATIVE` — the denylist lives in the main checkout's `docs/private/`, found through the git common directory, so a worktree reads the same file. The path is computed and the file is not opened here.

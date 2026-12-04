@@ -165,16 +165,79 @@ bot never reads them. `.env.example` lists them all.
 
 ### Web applet
 
-`python -m lamppost_web` serves a read-only statistics view of the same database. It never writes to it. It reads these
-variables, and the bot's `DATA_DIR`, `DB_PATH`, `SESSION_TIME_ZONE`, `STATS_HEATMAP_BLOCKS`, `POLL_INTERVAL_SECONDS` and
-`LOG_LEVEL` with the same defaults. It never needs `FLUXER_TOKEN`.
+`python -m lamppost_web` serves a read-only statistics view of the bot's database, as a single page in the browser.
 
-- `SESSION_TIME_ZONE` (required, as for the bot): the zone the grid is shown in.
+What it shows:
+
+- A server picker, listing each server by its title and kind.
+- "Players over time": the last 14 days of 15-minute buckets for the chosen servers, shown as the mean, median, minimum
+  or maximum.
+- "Typical week": a weekday-by-time heatmap of the player counts, from the long-term grid or from the last 14 days.
+  The page can filter the servers by kind and the weekdays by hour window. The block editor re-blocks the day, and the
+  "copy template" button gives a `STATS_HEATMAP_BLOCKS` value for the blocks it shows.
+- The page's controls cross-filter the chart and the heatmap, and a brush or a slider zooms the time axis. The view is
+  kept in the URL hash, so a link restores it.
+
+It shows titles only. The API returns each server's id, title and kind, and never a host, an address, a port or a
+player name.
+
+Install and run it:
+
+```
+pip install 'lamppost[web]'
+DATA_DIR=/var/lib/lamppost SESSION_TIME_ZONE=Europe/London python -m lamppost_web
+```
+
+Running it is what "on" means. There is no setting in the bot for it, and the page is served only while the process runs.
+Stop the process to turn it off.
+
+Variables. The applet reads the bot's own variables, with the same defaults, and never needs `FLUXER_TOKEN`:
+
+- `DATA_DIR` (default `data`) and `DB_PATH` (default `DATA_DIR/panel.db`): the database to read.
+- `SESSION_TIME_ZONE` (required, as for the bot): an IANA zone name. The grid is folded and shown in this zone.
+- `STATS_HEATMAP_BLOCKS` (default `02:00,08:00,15:00-24:00/15m`): the default blocks, and the value "copy template"
+  is written against.
+- `POLL_INTERVAL_SECONDS` (default `60`): the bot's poll interval. The applet only reports it through the API.
+- `LOG_LEVEL` (default `INFO`).
 - `WEB_BIND` (default `127.0.0.1`): the address to listen on, an IP address or `localhost`.
 - `WEB_PORT` (default `8086`): the port, from 1 to 65535.
 
-It exits 2 for a configuration error, and 3 when the database is missing, is not a database, or was written by another
-core version (the file is left as it is).
+A bad value exits 2 and the message names the variable, never its value. `.env.example` lists the same variables.
+
+Access control. The applet has no login of its own. Put forward authentication in front of it, such as a reverse proxy
+that checks the user before it passes the request on. It binds to `127.0.0.1` by default. A `WEB_BIND` on any other
+address makes the page reachable without that check, so only do that behind the proxy.
+
+Read-only. The database is opened with `mode=ro` and `PRAGMA query_only`, and the applet never writes to it. It creates
+no file: a missing database is refused. Because the bot's database is in WAL mode, a read-only open can create the
+`-wal` and `-shm` side files in `DATA_DIR`. Run the applet as the bot's OS user, or as a user that can write to
+`DATA_DIR`. Side files owned by another user can block the bot from writing.
+
+Exit codes and log events. The process writes JSON logs to stdout.
+
+- `2`: a configuration error, or any command-line argument. The message goes to stderr and names the variable. No log
+  event is written.
+- `3`: the database refused the applet, and the file is left as it is. The log has one of these events:
+  `web_database_missing` (no file at the path), `web_database_unavailable` (the file is not a readable SQLite
+  database), or `web_schema_mismatch` (the core schema version in the database is not the one this build was made for;
+  the record's `code` is the version found). For a mismatch, run the applet from the same LampPost version as the bot.
+- Each request writes one `web_request` log record with its status and duration only. The request paths and queries are
+  not logged, and the aiohttp access log is off.
+
+Smoke check. `tools/live/web_smoke.py` is a hand-run browser check of the page under its strict policy. It seeds a
+temporary data directory with synthetic servers and 15 days of samples, starts the applet on localhost, and drives
+headless Chromium through the explorer: the load, the filters, the slider zoom, the brush, a heatmap cell, the hash
+restore and the copy-template button. It prints one PASS or FAIL line per check, and it fails on any console error, page
+error or policy violation. It does not read a `.env` file, and CI never runs it. To run it:
+
+```
+uv pip install --python .venv/bin/python -e '.[smoke]'
+.venv/bin/playwright install chromium
+.venv/bin/python tools/live/web_smoke.py
+```
+
+The exit codes are 0 when every check passes, 1 when a check fails or the run errors, and 2 when Playwright or Chromium is
+missing.
 
 ## Commands
 

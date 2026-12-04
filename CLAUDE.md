@@ -7,7 +7,7 @@ Last verified: 2026-12-03
 
 Standalone project. Its packages under `src/` are `lamppost` (the chat-neutral core), `lamppost_sources` (the game
 inputs), `fluxer_client` (a panel-agnostic Fluxer REST and gateway client) and `lamppost_fluxer` (the LampPost bot
-built on them). `fluxer_panel` is a two-file shim that keeps
+built on them), and `lamppost_web` (the read-only web applet, its own process). `fluxer_panel` is a two-file shim that keeps
 `python -m fluxer_panel` working for existing deployments. `README.md` has the
 user-facing description, the purge status file format and the "Exit 3" recovery steps.
 
@@ -15,6 +15,7 @@ user-facing description, the purge status file format and the "Exit 3" recovery 
 
 - `lamppost` (the core, `src/lamppost/`) is chat-neutral. It holds the domain ports and their views, the card domain, logging, the store, the job loop, the server tick, and the poll, wake, play-now, follow, admin, press, scope and limiter decisions (`usecases/`). It imports no adapter: not `lamppost_fluxer`, `lamppost_sources`, `lamppost_web`, `lamppost_draw`, `fluxer_panel`, `fluxer_client`, PIL, aiohttp, yarl, mcstatus or a2s.
 - `lamppost_sources` (`src/lamppost_sources/`) holds the game inputs: host managers and probes. It imports from the project only `lamppost.ports` and `lamppost.logs`, and its own package. It never imports `lamppost_fluxer` or `fluxer_client`.
+- `lamppost_web` (`src/lamppost_web/`, the read-only web applet) imports only the core's public modules and its own package. It never imports `lamppost_fluxer`, `lamppost_draw`, `lamppost_sources`, `fluxer_client` or `fluxer_panel`, and no `_`-prefixed core name or module (`WEB_FORBIDDEN`, `web_boundary_offenders`). The core never imports it.
 - `fluxer_client` never imports `lamppost_fluxer`. `lamppost_fluxer` (the Fluxer adapter) may import the core's public modules and `fluxer_client`'s public modules. It never imports a `_`-prefixed core name or module, and never `lamppost_web`; it may import `lamppost_draw`'s public API (the heatmap renderer), never a `_`-prefixed name in it.
 - No code here imports the source bot package. `tests/test_repo_hygiene.py` enforces all of these with `boundary_offenders` (which also scans imports under `if TYPE_CHECKING:`) and `adapter_boundary_offenders`.
 - Core vocabulary: the core's Python code (strings and comments included) and its migrations numbered 0011 and up name no chat vocabulary. That means no `snowflake`, `emoji`, `embed`, `reaction`, `allowed_mentions` or `webhook` in any case, and no emoji or symbol character (U+1F000-U+1FAFF, U+2600-U+27BF, U+FE0F). `guild` is allowed, because guild ids are opaque place ids. The one exemption is the legacy SQL names `rsvp_reaction` and `reaction_degraded` in migration files (`LEGACY_SQL_NAMES`). `core_vocabulary_offenders` in `tests/test_repo_hygiene.py` enforces it, with planted-violation tests.
@@ -103,7 +104,10 @@ Migrations: core migrations live in `src/lamppost/store/migrations/`. From core 
   `interactions.send_play_now`.
 - `src/lamppost_draw/`: the optional heatmap renderer (`heatmap.py`, Pillow imported lazily). Its public API is
   `available`, `render_heatmap`, `HeatmapLabels` and `DrawUnavailable`. It holds no user-facing strings.
-- `tests/`: pytest suite. `tests/fakes.py` holds the fake REST and gateway servers. `tests/fake_ptero.py` and `tests/fake_probes.py` hold the Panel and probe fakes. `tests/test_review_refs.py`
+- `src/lamppost_web/`: the read-only web applet, run as `python -m lamppost_web`. `config.py` (its variables, read through `lamppost.config_parse`), `store.py` (`open_read_only`, `check_schema`, `SchemaMismatch`), `app.py` (`make_app`: the four JSON routes over the core's `SqliteStatsReader`, the static index, `_security_headers` and the parameter validation), `__main__.py` (exit codes and log events). `static/` is the client, with no bundler: `index.html`, `app.css`, the ES modules `app.mjs`, `api.mjs`, `state.mjs`, `explore.mjs`, `filters.mjs`, `editor.mjs`, `template.mjs` (the client's block template parser), `heatmap_data.mjs`, `heatmap.mjs`, `series.mjs` and `timeseries.mjs`. `static/test/` holds the Node tests. `static/vendor/` holds the vendored Apache ECharts 6.1.0 ES-module build and its notice. See Web applet rules.
+- `src/lamppost/config_parse.py`: the environment parsers that the Fluxer adapter and the web applet share (`opt`, `positive_int`, `zone`, `log_level`). Each error names its variable and never its value.
+- `tools/gen_reblock_cases.py` writes `tests/fixtures/reblock_cases.json`, the seeded grids with the core's block means (`cell_values`) that the client re-blocking is checked against. `tests/test_web_client.py` recomputes them and fails on drift, so regenerate the fixture only when the core's block maths changes on purpose.
+- `tests/`: pytest suite. `tests/test_web_*.py` cover the web applet. `tests/fakes.py` holds the fake REST and gateway servers. `tests/fake_ptero.py` and `tests/fake_probes.py` hold the Panel and probe fakes. `tests/test_review_refs.py`
   and `tests/test_repo_hygiene.py` are the structural checks.
 - `tools/live/`: hand-run live scripts and the shared harness `_live.py` (see Live tools).
 - `docs/`: `fluxer-notes.md` (live-run observations, recorded against a server build). The panel brief is a
@@ -908,6 +912,21 @@ to the `run` purge and nothing to the `purge` subcommand.
 - `purge` subcommand exit codes (`lamppost_fluxer/__main__.py`): 0 success, 1 purge failed, 2 config error, 3 database
   refused.
 
+## Web applet rules
+
+- Read-only: `store.open_read_only` opens `file:<path>?mode=ro` and sets `PRAGMA query_only = ON`. Each request opens and closes its own connection (`app.make_app`, `read`). The applet never creates a file, and a missing database is refused before any connection (`__main__.main`). The web process must run as the bot's OS user, or as a user with write access to `DATA_DIR`, because a read-only open of a WAL database can create `-wal` and `-shm` side files. That is a deployment rule, documented in README, and the code does not work around it.
+- Schema check: `store.check_schema` compares the core version (`schema_versions`, or `PRAGMA user_version` when that table is absent) with `LATEST_VERSION`, and any difference raises `SchemaMismatch`. `__main__.main` exits 3 with `web_schema_mismatch`. A missing file exits 3 with `web_database_missing`, and a SQLite error exits 3 with `web_database_unavailable`. Exit 2 is for configuration and command-line errors only, and writes stderr with no log event.
+- CSP: `app._security_headers` is registered with `on_response_prepare`, so every response (API, index and static) gets `CSP` (`default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; object-src 'none'`), `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`. Test: `test_every_response_carries_the_csp_and_the_two_extra_headers`.
+- No inline script or style: `index.html` has no inline `<script>` or `<style>` and no `style=` attribute. It loads only `/static/app.css` and `/static/app.mjs` (`test_index_has_no_inline_script_or_style_and_links_only_its_own_assets`).
+- Client DOM: the page's sources (not `vendor/` or `test/`) never use `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write`, `eval(`, `new Function`, `setAttribute('style'` or a `style=` attribute in markup (`DOM_ESCAPES`). A style is set through the CSSOM, for example `handle.style.left = ...`, which the CSP allows.
+- ECharts: the charts use `renderer: 'canvas'` and `tooltip.renderMode: 'richText'` (`timeseries.mjs` and `heatmap.mjs`, checked by `test_echarts_uses_the_canvas_renderer_and_rich_text_tooltips`), so no HTML tooltip writes inline styles. The heatmap is a `custom` series drawn per cell.
+- Vendored file: `static/vendor/echarts.esm.min.mjs` (Apache ECharts 6.1.0, with `ECHARTS-NOTICE.txt`) is pinned by SHA-256 in `VENDORED` (`tests/test_repo_hygiene.py`). The tree scans for digit runs, network names and bidi characters skip pinned vendored files, and `tools/history_scan.py` checks their hunks for the denylist only, while their path headers are checked in full. The denylist still applies everywhere. Updating the file means a new pin in the same change, and a new vendored file needs its own `VENDORED` entry.
+- Node tests: `static/test/*.test.mjs` run through `node --test` from `tests/test_web_client.py` when `node` is on `PATH`, and are skipped otherwise. CI runs only its three checks (`test_ci_runs_the_three_checks`), so the Node tests run locally.
+- Template parser: `static/template.mjs` mirrors `lamppost/stats/template.py`: the same grammar, rule names and canonical form. A range may start at `00:00` (midnight adds no boundary), a run that reaches the end of the day is written `24:00`, and a plain `00:00` is refused. One difference: the client accepts only ASCII `0-9`, while the core's `\d` also accepts other decimal digits, so a template in those digits is refused in the browser and accepted by the server.
+- Logs: `app._log_request` logs `web_request` with `status` and `duration_ms` only. The aiohttp access log is off (`access_log=None` in `__main__`). Paths and queries are never logged (`test_the_request_paths_and_queries_are_never_logged`).
+- Parameters: `app._check_names` returns 400 for a name outside the route's allowlist, `_single` for a repeated name, and `_number` for any value that is not 1 to 12 ASCII digits. `buckets` returns 400 when `from >= to`, and clamps `from` up to `to - 14 days`. An unknown server is 404 (`_UnknownServer`).
+- Responses carry only ids, titles, kinds, buckets and grid cells. No host, address, port or player name is in a response, and no log line carries one.
+
 ## Live tools (`tools/live/`)
 
 - Hand-run only. CI never runs them, and they need a local `.env`.
@@ -943,3 +962,12 @@ to the `run` purge and nothing to the `purge` subcommand.
     whatever the case of the match. The operator judges the rendering on the web and mobile clients.
 - The `LIVE_*` variables are listed in `.env.example`, with `LIVE_PTERO_SERVERS` (comma-separated 8-hex server ids),
   `LIVE_PROBES`, `LIVE_VOICE_CHANNEL_ID` and `LIVE_OTHER_GUILD_ID` commented out.
+
+### Web applet (`web_smoke.py`)
+
+- `tools/live/web_smoke.py` is the hand-run browser check of the web applet under its strict CSP (README, Web applet). It
+  is the exception to this section: it reads no `.env`, does not use `_live.live()`, and needs no Fluxer setup. It seeds
+  a temporary data directory with synthetic servers, runs `python -m lamppost_web` on `127.0.0.1`, and drives headless
+  Chromium. It needs the `smoke` extra and `playwright install chromium`.
+- It exits 0 when every check passes, 1 on a failed check or a run error, and 2 when Playwright or Chromium is missing.
+  Its output carries no host beyond `127.0.0.1` and no id beyond the seeded synthetic ones. CI never runs it.
