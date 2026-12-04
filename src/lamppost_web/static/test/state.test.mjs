@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { decodeState, defaultState, encodeState } from '../state.mjs';
+import { decodeState, defaultState, encodeState, wholeSpan } from '../state.mjs';
 
 const FULL = {
   servers: [3, 17],
@@ -89,4 +89,16 @@ test('metric and source accept only their listed values', () => {
 test('an unparseable template falls back to the empty default', () => {
   assert.equal(decodeState('#tpl=00%3A00').template, '');
   assert.equal(decodeState('#tpl=02%3A00%2C08%3A00').template, '02:00,08:00');
+});
+
+test('a chart span is rounded to whole seconds, so the hash keeps it on reload', () => {
+  const span = wholeSpan([1795452023.4320712, 1796345529.6]);
+  assert.deepEqual(span, [1795452023, 1796345530]);
+  const state = { ...defaultState(), range: span };
+  assert.deepEqual(decodeState(encodeState(state)).range, span);
+});
+
+test('a span that rounds to nothing is dropped, and the hash keeps no range', () => {
+  assert.equal(wholeSpan([100.2, 100.4]), null);
+  assert.equal(wholeSpan([200.9, 100.1]), null);
 });

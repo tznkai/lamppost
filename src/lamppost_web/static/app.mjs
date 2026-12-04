@@ -10,7 +10,7 @@ import { bucketsInRange, combineGrids, filterBuckets, matchingStarts, maskGrid }
 import { FilterPanel } from './filters.mjs';
 import { gridFromBuckets } from './heatmap_data.mjs';
 import { HeatmapChart } from './heatmap.mjs';
-import { decodeState, encodeState } from './state.mjs';
+import { decodeState, encodeState, wholeSpan } from './state.mjs';
 import { parseTemplate, reblock } from './template.mjs';
 import { TimeSeriesChart } from './timeseries.mjs';
 
@@ -130,7 +130,7 @@ async function start() {
   filters.setDateLimits(nowSeconds());
   timeseries = new TimeSeriesChart(document.getElementById('timeseries'), {
     zone: config.zone,
-    onRange: (range) => update({ range }),
+    onRange: (range) => update({ range: wholeSpan(range) }),
   });
   heatmap = new HeatmapChart(document.getElementById('heatmap'), {
     onCell: (cell) => update({ cell }),

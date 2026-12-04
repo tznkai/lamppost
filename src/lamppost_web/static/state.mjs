@@ -98,6 +98,13 @@ function readTemplate(text) {
   }
 }
 
+// A span in whole epoch seconds, as the hash holds it, or null when the rounded span is empty. The chart reports
+// fractional seconds; the hash holds only whole ones, so a reloaded page keeps the range.
+export function wholeSpan(span) {
+  const [from, to] = span.map((value) => Math.round(value));
+  return from < to ? [from, to] : null;
+}
+
 export function decodeState(hash) {
   const state = defaultState();
   const params = new URLSearchParams(hash.replace(/^#/, ''));
