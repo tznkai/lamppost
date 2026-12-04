@@ -88,7 +88,7 @@ Paths are relative to this directory.
 ## Reaction removal
 
 - `src/fluxer_client/rest.py:261` `def _reaction_path(` — builds the path from snowflake-checked ids and an encoded emoji.
-- `src/fluxer_client/rest.py:268` `async def remove_reaction(` — a DELETE of one user's reaction. Fluxer requires Manage Messages for it. Removal has been exercised only in a guild channel. The DM case is not covered (see the phase 1 section).
+- `src/fluxer_client/rest.py:268` `async def remove_reaction(` — a DELETE of one user's reaction. Fluxer requires Manage Messages for it. Removal has been exercised only in a guild channel. The DM case is not covered (see the client brief section).
 - `tools/live/reaction_remove.py:80` `await rest.remove_reaction(channel, message_id, emoji, user)` — the only live exercise of removal.
 - `tools/live/_live.py:224` `LIVE_CHANNEL_ID is not in LIVE_GUILD_ID` — the safety check that makes that live removal guild-only.
 
@@ -143,7 +143,7 @@ Paths are relative to this directory.
 - `src/fluxer_client/rest.py:50` `_EMOJI_FORBIDDEN = (` — characters that could change the path are refused: slash, question mark, hash, dot-dot, percent and backslash.
 - `src/fluxer_client/rest.py:53` `def encode_emoji(` — the only reaction path encoder. Unicode is percent-encoded. Custom emoji pass through after their check.
 - `src/fluxer_client/rest.py:63` `return quote(emoji, safe="")` — `safe=""` encodes every reserved character, so a unicode emoji cannot add a path segment.
-- `src/fluxer_client/ids.py:10` `_SNOWFLAKE = re.compile(` — snowflakes are 1 to 25 digits. The documented maximum is 19 (see the phase 1 section).
+- `src/fluxer_client/ids.py:10` `_SNOWFLAKE = re.compile(` — snowflakes are 1 to 25 digits. The documented maximum is 19 (see the client brief section).
 - `src/fluxer_client/ids.py:20` `raise ValueError("not a snowflake id")` — the rejected value never reaches the exception text, because it may be user-controlled.
 
 ## DB quarantine and backups
@@ -334,7 +334,7 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 
 ## Statistics
 
-- `src/lamppost/stats/samples.py:45` `WHERE EXISTS (SELECT 1 FROM cards WHERE id = ? AND state = 'live')` — the sample write is a no-op unless the card is still live, so a card archived after its evaluation gets no new sample.
+- `src/lamppost/stats/samples.py:47` `WHERE EXISTS (SELECT 1 FROM cards WHERE id = ? AND state = 'live')` — the sample write is a no-op unless the card is still live, so a card archived after its evaluation gets no new sample.
 - `src/lamppost/stats/sweep.py:62` `if inserted == 1:` — the fold runs only for a bucket row this run inserted, so a second run or a moved-back watermark never folds a bucket twice.
 - `src/lamppost/stats/sweep.py:65` `_fold(conn, server_id, start, stats.mean, tz)` — the grid fold, reached only through the guard above. It adds the bucket's mean to one weekday and slot.
 - `src/lamppost/jobs/stats_jobs.py:76` `INSERT OR IGNORE INTO stat_report` — the weekly claim. Only the run whose insert adds the row publishes, so a restart or kick never posts the week twice.
@@ -557,12 +557,12 @@ This section compares the polls brief and plan with what was built. Each item wa
 - **Member list:** reading the community's member list to find the follow role's holders is new to this bot. Its response
   shape is checked only on a live server, in the member list check of the live poll checks.
 
-## What the phase 4 prompt got wrong
+## What the sessions brief got wrong
 
-This section compares the phase 4 brief and plan with the design and with what planning and execution found. The design's "Out of date in the prompt" list is the source for the first six items. The others come from planning and from the checks, and each one was checked against the code.
+This section compares the sessions brief and its plan with the design and with what planning and execution found. The design's "Out of date in the prompt" list is the source for the first six items. The others come from planning and from the checks, and each one was checked against the code.
 
-- **DM backoff and footer hint:** the prompt assumed an existing DM-failure backoff and footer hint. Neither existed. Both are new in this phase.
-- **Sessions and RSVP tables:** phase 1's `sessions` and `rsvps` tables had `group_role_id` and no message or state columns. They were rebuilt, not extended.
+- **DM backoff and footer hint:** the prompt assumed an existing DM-failure backoff and footer hint. Neither existed. Both are new in this build.
+- **Sessions and RSVP tables:** the first `sessions` and `rsvps` tables had `group_role_id` and no message or state columns. They were rebuilt, not extended.
 - **The `purge` subcommand:** it has no REST, so it cannot scrub. It defers due sessions and reports them as `sessions_deferred`. Only the running bot scrubs and deletes them.
 - **Failed scrubs:** a failed scrub edit is mostly a 404 (`UNKNOWN_CHANNEL` or `UNKNOWN_MESSAGE`), not a 403. A failure is logged, and the delete still runs.
 - **Open-ended series:** the brief's rule that an open-ended series is never purged is replaced by a per-occurrence purge. A weekly occurrence whose successor is not posted yet is kept, so its purge cannot end the series.
@@ -571,12 +571,12 @@ This section compares the phase 4 brief and plan with the design and with what p
 - **Card status:** status is computed in memory from the stored fields and the probe results. It is never stored, so there is no status column to migrate.
 - **Location limit:** the limit is 200 characters, from `card_fields.TEXT_LIMITS["location"]`.
 - **The `moved` column:** migration 0008 adds `moved`, which records a time change, so the "Time changed" line survives later edits to the same session.
-- **The purge keep rule:** the rule was first written as `recurrence = 'weekly'`. For a session with no recurrence that test is NULL, so `NOT (...)` was NULL and a non-recurring session could be kept past retention. The bug was found in Phase 7. The test uses the NULL-safe `IS`.
+- **The purge keep rule:** the rule was first written as `recurrence = 'weekly'`. For a session with no recurrence that test is NULL, so `NOT (...)` was NULL and a non-recurring session could be kept past retention. The bug was found in a later check. The test uses the NULL-safe `IS`.
 - **Elapsed time across a clock change:** two aware datetimes with the same zone subtract by wall clock, so an elapsed time across a DST change was an hour off. The time parser converts both values to UTC first.
 
-## What the phase 2 prompt got wrong
+## What the sources brief got wrong
 
-This section compares the phase 2 brief and plan with what the design and the implementation decided. The design's "Deviations from the phase 2 prompt" section is the source for the first items. The others come from the implementation and its checks, and each one was checked against the code.
+This section compares the sources brief and its plan with what the design and the implementation decided. The design's deviations section for sources is the source for the first items. The others come from the implementation and its checks, and each one was checked against the code.
 
 - **Source slots:** the prompt had one status source with an optional query. The design uses two independent slots, a host manager and a probe. `none` is no longer a query type. It means the probe slot is empty, and a probe-only card is allowed and shows "Not responding" on failure.
 - **Query types:** the test servers are Bedrock, so a Java-only `minecraft` query was wrong for them. The query types are `minecraft_bedrock`, `minecraft_java` and `a2s`.
@@ -597,70 +597,70 @@ This section compares the phase 2 brief and plan with what the design and the im
 - **Message deletes:** a MESSAGE_DELETE can race a post or an edit. The poller keeps a bounded set of remembered deletes, and it stores the rendered hash only if the message is still the same one.
 - **Voice name refresh:** the refresh writes with a compare-and-set, so a concurrent admin change to the voice wins.
 
-## What the phase 3 prompt got wrong
+## What the roles and mentions brief got wrong
 
-This section compares the phase 3 brief and prompt with the design and with the phase 1 live run recorded in `docs/fluxer-notes.md` under "Live reaction checks". The design's "Out of date in the brief and the prompt" list is the source for the first four items. The others come from the live run.
+This section compares the roles and mentions brief and prompt with the design and with the first live run recorded in `docs/fluxer-notes.md` under "Live reaction checks". The design's "Out of date in the brief and the prompt" list is the source for the first four items. The others come from the live run.
 
 - **Mention Roles:** the brief names a "Mention Roles" permission. Fluxer has no such permission. A role ping needs the role to be mentionable, or the bot to hold Mention Everyone.
 - **Managed roles:** Fluxer has no managed roles, so the brief's checks for them have nothing to test.
 - **Status unknown and Unavailable:** the brief's states remain in the resolver, and both refuse open requests.
-- **Scheduling emoji:** the brief's calendar emoji (U+1F4C5) belongs to a later phase. No code in phase 3 reacts with it.
+- **Scheduling emoji:** the brief's calendar emoji (U+1F4C5) belongs to a later area. No code in the roles work reacts with it.
 - **Role creation:** the create call ignores `mentionable`, so a role is created as not mentionable. The bot changes it with a second call, and reads the change back.
 - **allowed_mentions shape:** the docs implied that `parse` together with `roles` is refused. Live, `{"parse": [], "roles": [...]}` was accepted, and the role was mentioned.
 - **Reactor list:** the `/users` reply is a paged object with `items`, `has_more` and `next_after`, not a plain list.
 - **last_message_id:** it does not go back down after the newest message is deleted. The board check therefore reads the newest surviving message with `messages?limit=1` and does not trust `last_message_id`.
 
-## What the phase 1 prompt got wrong
+## What the client brief got wrong
 
-This section compares the phase 1 brief and plan with what the investigation and the live run showed. The sources are the panel brief (a private design document kept outside this repository; its "Before any code" checks and build order step 1) and the phase 1 plan. The live results are in `docs/fluxer-notes.md`, recorded against server build 2026.1031.154542 and client build 2026.1017.133957. Where the brief is silent, the entry says so, and the assumption is attributed to the phase 1 plan's reading of Fluxer's documentation. That reading was not re-checked in this run.
+This section compares the client brief and its plan with what the investigation and the live run showed. The sources are the panel brief (a private design document kept outside this repository; its "Before any code" checks and build order step 1) and the client plan. The live results are in `docs/fluxer-notes.md`, recorded against server build 2026.1031.154542 and client build 2026.1017.133957. Where the brief is silent, the entry says so, and the assumption is attributed to the client plan's reading of Fluxer's documentation. That reading was not re-checked in this run.
 
 ### The green-oaks-bot client is not a clean base
 
-- **Brief assumed:** the brief calls the client "working code" and says to extract its `fluxer/` layer into a shared package. The phase 1 plan treated it as a copy with small edits.
+- **Brief assumed:** the brief calls the client "working code" and says to extract its `fluxer/` layer into a shared package. The client plan treated it as a copy with small edits.
 - **True:** green-oaks-bot's REST module imports its card-rendering helpers (`embed_colour` and `Reply`), and its render module imports Pillow. The layer was not self-contained.
-- **Consequence:** phase 1 cut that seam. `reply_to_embed` went, `send_message` takes plain values, and `resolve_endpoints` takes plain values. Later phases must not re-add the source bot's imports. `tests/test_repo_hygiene.py` enforces this.
+- **Consequence:** the client build cut that seam. `reply_to_embed` went, `send_message` takes plain values, and `resolve_endpoints` takes plain values. Later work must not re-add the source bot's imports. `tests/test_repo_hygiene.py` enforces this.
 
 ### Snowflake length
 
-- **Brief assumed:** the brief lists snowflake validation as something to carry over, without a length. The phase 1 plan says Fluxer documents snowflakes as at most 19 digits.
+- **Brief assumed:** the brief lists snowflake validation as something to carry over, without a length. The client plan says Fluxer documents snowflakes as at most 19 digits.
 - **True:** the code accepts 1 to 25 digits (`src/fluxer_client/ids.py:10` `_SNOWFLAKE = re.compile(`). The database CHECK constraints in migration 0001 and the admin-id pattern in `config.py` use the same 25 bound. The live run did not test id length.
 - **Consequence and recommendation:** do not tighten to 19 now. A looser bound only admits more digit strings, and the rejected value never reaches an error message. Tightening would have to change three places: `ids.py`, `config.py`, and the CHECK constraints in `0001_init.sql`. Migration 0001 must not be edited after release, so the CHECKs would need a new migration that rebuilds the STRICT tables. Record 19 as the documented maximum, and revisit with a migration only if Fluxer issues longer ids.
 
 ### Edit rate limit
 
-- **Brief assumed:** the brief does not mention a rate limit. The phase 1 plan says Fluxer's documented edit limit applies to published messages in shared (announcement) channels.
+- **Brief assumed:** the brief does not mention a rate limit. The client plan says Fluxer's documented edit limit applies to published messages in shared (announcement) channels.
 - **True:** six rapid edits (values 0 to 5) of an ordinary message, with client retries off, all succeeded with no 429 (`docs/fluxer-notes.md`). Six edits prove nothing about the limit's size.
 - **Consequence:** the client keeps its generic 429 retry in `FluxerREST.request` (`src/fluxer_client/rest.py:109` `async def request(`). The panel must not depend on edits being unlimited.
 
 ### Gateway intents
 
-- **Brief assumed:** the brief lists reaction events among things to live-test. The phase 1 plan asked whether reaction events need intents.
+- **Brief assumed:** the brief lists reaction events among things to live-test. The client plan asked whether reaction events need intents.
 - **True:** identify sends no intents, and reaction add and remove events arrived anyway, in guild and DM channels.
-- **Consequence:** the gateway keeps identify without intents. The notes say guild `MESSAGE_CREATE` facts (`author.bot`, `member.roles`) were not re-observed in this run, so any phase that depends on them must test them live first.
+- **Consequence:** the gateway keeps identify without intents. The notes say guild `MESSAGE_CREATE` facts (`author.bot`, `member.roles`) were not re-observed in this run, so any work that depends on them must test them live first.
 
 ### Removing another user's reaction
 
-- **Brief assumed:** the brief lists removing a user's reaction as a live-test item. The phase 1 plan says the removal works only in guild channels, so DM flows cannot reset reactions.
+- **Brief assumed:** the brief lists removing a user's reaction as a live-test item. The client plan says the removal works only in guild channels, so DM flows cannot reset reactions.
 - **True:** removal was exercised only in a guild channel. `tools/live/reaction_remove.py` uses `LIVE_CHANNEL_ID`, and `check_safety` requires that channel to be in the guild. The DM case was never run. It is untested, not disproved.
-- **Consequence:** phases 3 and 4 must not depend on removing a reaction in a DM until a live test in a DM passes.
+- **Consequence:** the roles and sessions work must not depend on removing a reaction in a DM until a live test in a DM passes.
 
 ### Audit reason length
 
-- **Brief assumed:** the brief does not mention audit reasons. The phase 1 plan says `X-Audit-Log-Reason` accepts 512 characters.
+- **Brief assumed:** the brief does not mention audit reasons. The client plan says `X-Audit-Log-Reason` accepts 512 characters.
 - **True:** the live Activity Log showed the reason text (`fluxer panel live test`) for both the add and the remove. The 512 limit was not tested.
 - **Consequence:** the 128-character cap (`src/fluxer_client/rest.py:48` `REASON_MAX = 128`) is a local choice, and it is safe to keep. Every guild admin can read the reason, so reasons must be fixed text, which `_check_reason` enforces.
 
 ### PATCH with content null
 
-- **Brief assumed:** the brief does not mention it. The phase 1 plan treated `content: null` as an edit option.
+- **Brief assumed:** the brief does not mention it. The client plan treated `content: null` as an edit option.
 - **True:** the call was accepted. The returned content is an empty string, and the embed is kept. The behaviour is undocumented.
 - **Consequence:** `rest.py` uses the `UNSET` sentinel (`src/fluxer_client/rest.py:36` `UNSET: Final = Unset.UNSET`), so "not given" is never sent as null. To change only the embed, omit `content`. Never send `content: null` by accident, because it erases the text.
 
 ### Hierarchy refusal and missing permission
 
-- **Brief assumed:** the brief lists "role allowlist and hierarchy" as the highest-risk review item (the panel brief, phase 3).
+- **Brief assumed:** the brief lists "role allowlist and hierarchy" as the highest-risk review item (the panel brief, roles section).
 - **True:** a hierarchy refusal and a missing-permission refusal both return 403 with code `MISSING_PERMISSIONS`.
-- **Consequence:** the client cannot tell them apart from the error. Phase 3 must check the role hierarchy before the call, not by reading the error.
+- **Consequence:** the client cannot tell them apart from the error. The roles work must check the role hierarchy before the call, not by reading the error.
 
 ### Unicode emoji shape
 
@@ -676,18 +676,18 @@ This section compares the phase 1 brief and plan with what the investigation and
 
 ### Bulk reaction events
 
-- **Brief assumed:** the phase 1 plan asked for the `MESSAGE_REACTION_ADD_MANY` shape.
+- **Brief assumed:** the client plan asked for the `MESSAGE_REACTION_ADD_MANY` shape.
 - **True:** it was not observed. The live run also did not observe `MESSAGE_REACTION_REMOVE_ALL` or `MESSAGE_REACTION_REMOVE_EMOJI`.
 - **Consequence:** `parse` returns `None` for `ADD_MANY` without logging, so a bulk add is silently dropped (`src/fluxer_client/events.py:256` `MESSAGE_REACTION_ADD_MANY`). Capture the shape before any feature depends on bulk reactions.
 
 ### Event parser
 
-- **Brief assumed:** the phase 1 plan anticipated event shape corrections from the Phase 3 live review.
+- **Brief assumed:** the client plan anticipated event shape corrections from the roles live review.
 - **True:** the live run matched the parser, and no parser change was needed (`docs/fluxer-notes.md`).
 - **Consequence:** the fixtures in `tests/test_events.py` reproduce the observed shapes and are the baseline. Re-run the live scripts whenever the server version changes.
 
 ### Interactive live scripts need a terminal
 
-- **Brief assumed:** the phase 1 plan did not say how the live scripts would take input.
+- **Brief assumed:** the client plan did not say how the live scripts would take input.
 - **True:** `reaction_remove.py` waits for Enter on stdin. Run from Claude Code's `!` prompt, stdin is closed, and the script exits with `EOFError` before the permission step.
 - **Consequence:** live scripts run in a real terminal. `wait_for_enter` in `tools/live/_live.py` reads stdin in a daemon thread, so Ctrl+C still exits with status 130.

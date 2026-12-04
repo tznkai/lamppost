@@ -72,8 +72,8 @@ class Notice:
     reason: str  # e.g. "probe_alert", "copy_paused", "copy_channel_gone"
     card_id: int | None = None
     sub_id: int | None = None
-    session_id: int | None = None  # used from Phase 4
-    poll_id: int | None = None  # used from Phase 5
+    session_id: int | None = None  # set when the notice concerns a session
+    poll_id: int | None = None  # set when the notice concerns a poll
     counts: Mapping[str, int] = field(default_factory=dict, hash=False)  # equality keeps it; a dict cannot be hashed
 
 

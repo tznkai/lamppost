@@ -16,7 +16,9 @@ _STOPPED = frozenset({PowerState.OFFLINE, PowerState.SUSPENDED})
 
 def classify(card: Card, power: PowerState | None, probe: ProbeResult | ProbeFailed | None, *, raised: bool,
              ts: int) -> Sample | None:
-    """The sample for one evaluation, by the plan's table. None when the card has no probe (no player stats at all).
+    """The sample for one evaluation. None when the card has no probe (no player stats at all). A raised evaluation is
+    failed. A manager OFFLINE or SUSPENDED is off, with 0 online and no max. Any other manager state that is not RUNNING
+    is failed. A probe result (with no manager, or with a RUNNING one) is up, with its counts. Anything else is failed.
     `power` is None when the card has no manager; `probe` is None when no probe ran."""
     if card.probe is None:
         return None

@@ -540,7 +540,7 @@ def _session_status(session: Session) -> str:
 
 def _fit_session_budget(embed: dict[str, Any], holders: list[dict[str, Any]]) -> None:
     """Shortens the given field values, in order, only as far as the embed limit needs. With the current limits the
-    worst case already fits (the AC3.4 test), so this is the backstop the plan asks for, and it never shortens more."""
+    worst case already fits (the AC3.4 test), so this is the backstop, and it never shortens more."""
     over = embed_units(embed) - EMBED_CHAR_LIMIT
     for holder in holders:
         if over <= 0:

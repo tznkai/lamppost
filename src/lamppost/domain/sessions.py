@@ -119,7 +119,7 @@ def add(conn: sqlite3.Connection, *, card_id: int, guild_id: str, channel_id: st
     session_id = cur.lastrowid
     conn.execute("UPDATE sessions SET series_id = ? WHERE id = ?",
                  (series_id if series_id is not None else session_id, session_id))
-    # The proposer's presence row and state: exactly what the Phase 2 engine gives for one implicit going row.
+    # The proposer's presence row and state: exactly what the RSVP engine gives for one implicit going row.
     # The proposer always takes the first seat, so the state carries no waitlist position.
     conn.execute("INSERT INTO rsvp_presence (session_id, user_id, choice, added_at, seq, implicit) "
                  "VALUES (?, ?, 'going', ?, 1, 1)", (session_id, proposer_id, now))

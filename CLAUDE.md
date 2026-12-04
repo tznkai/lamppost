@@ -614,16 +614,16 @@ the poll's mirrors), `poll_close.py` (`PollCloser`), `poll_commands.py` (`!poll`
   otherwise `{"parse": []}`. An edit never re-pings. Never users, `@everyone` or another role. `REVIEW.md` anchors these
   lines.
 
-## Recorded deviations (Phase 5)
+## Behaviour changes in this release
 
-Phase 5 moved these decisions into the core. Each entry is an operator-visible detail that changed or a rule's wording
+These decisions moved into the core. Each entry is an operator-visible detail that changed or a rule's wording
 that now names a different place.
 
 - The poll log event `poll_reaction` is now `poll_action` (core `usecases/polls.py`). The poll and scope loggers moved:
   core poll logs come from `lamppost.usecases.polls` and the scope plan's from `lamppost.usecases.scopes`.
 - The `mirror_delete_failed` log moved from `lamppost_fluxer.scope_cleanup` to `lamppost_fluxer.chat` (`chat.py`, the
   mirror delete the core's scope plan calls through `retire`). It carries the same keys.
-- `subscription_paused` logs `place_id` where it logged `channel_id` (Task 12). The value is the same channel id.
+- `subscription_paused` logs `place_id` where it logged `channel_id`. The value is the same channel id.
 - Scheduling a poll winner keeps the proposer cap: the core passes the publish through the session port, and a
   `cap_proposer` refusal is kept (the presser who is not the starter is sent `poll_starter_at_cap`).
 - Archive replies are sent after the card lock is released. The no_such_card, already_archived and retry replies, and
@@ -648,7 +648,7 @@ rule names its place. The Fluxer config is in `lamppost_fluxer/config.py`; `READ
 - Tick order (`Poller.tick`, `lamppost_fluxer/poller.py`): the server tick, then `StatsSweep.run`, then
   `WeeklyReportJob.run`, then the after-tick passes, then the session and poll jobs. The stats steps sit in the tick's `try` after the server tick,
   so a tick where the server tick raised skips them. Both `due` values shorten the poller's wait.
-- Sample classification (`stats/samples.py` `classify`, the plan's table): no probe, no sample at all. A raised
+- Sample classification (`stats/samples.py` `classify`): no probe, no sample at all. A raised
   evaluation is `failed`. Manager `OFFLINE` or `SUSPENDED` is `off` (online 0, max NULL). Any other non-`RUNNING`
   manager state (`STARTING`, `STOPPING`, `UNKNOWN`) is `failed`. A `ProbeResult` with no manager or a `RUNNING`
   manager is `up` (the online and max counts). A `ProbeFailed`, or no probe run, is `failed`.
@@ -811,7 +811,7 @@ The weekly heatmap is drawn by `lamppost_draw` (Pillow, the `draw` extra) and de
   Core tables hold no message id, hash or origin (core 15). Each `fluxer_*` table is read and written only by its adapter
   store: `bindings.py` (card, copy, board, session, poll, ballot, play-now and wake DM), `mirrors.py` (mirrors),
   `session_presence.py` (RSVP origins) and `reaction_health.py` (degraded channels).
-- Heatmap tables (`lamppost_fluxer` migration 0005, untagged, so it runs after the last core version; the plan called it
+- Heatmap tables (`lamppost_fluxer` migration 0005, untagged, so it runs after the last core version; an earlier name would have been
   0004, but 0004 is the remaining-bindings copy): `fluxer_heatmap` keeps the latest PNG per card (`week_start`, and `png`
   between 8 bytes and 8 MiB; it cascades with its card). `fluxer_heatmap_fallback` holds one fallback message per card
   and surface (`sub_id` 0 is the home card, else the copy's subscription id). `sub_id` has no foreign key, so the store

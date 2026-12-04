@@ -106,8 +106,8 @@ class SessionChat:
 
     async def retire(self, surface: SurfaceRef) -> ShowOutcome:
         """Not supported for a session yet. Clearing the home binding would cut off the mirror edits and the row's
-        startup cleanup, so this returns FAILED and touches neither the binding nor the message. Phase 5 defines retire
-        semantics for sessions."""
+        startup cleanup, so this returns FAILED and touches neither the binding nor the message. Session retire is not
+        defined yet: a design decision (see CLAUDE.md, Sessions rules)."""
         return ShowOutcome.FAILED
 
     async def notify(self, actor: ActorRef, notice: Notice) -> Delivery:

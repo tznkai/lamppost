@@ -95,7 +95,7 @@ def _store_play_now(conn: Any, card: Card, view: PlayNowCall, channel_id: str, m
 def play_now_mentions(role_id: str | None) -> dict[str, Any]:
     if role_id is None:
         return {"parse": []}
-    return {"parse": [], "roles": [role_id], "replied_user": False}   # ALLOWED_PLAY_NOW (see the Phase 1 note)
+    return {"parse": [], "roles": [role_id], "replied_user": False}   # one role only, never users or everyone (CLAUDE.md, the mention rule)
 
 
 def _scope_role_in(scope_: scope.Scope, guild_id: str) -> str | None:
