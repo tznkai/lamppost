@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { band, toSeries } from '../series.mjs';
+import { band, toSeries } from '../../src/lamppost_web/static/series.mjs';
 
 const bucket = (start, min, max, mean, median = mean) => ({
   start, min, max, mean, median, observed_s: 900, capacity: 20,

@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { cellsToRects, gridFromBuckets, slotOf } from '../heatmap_data.mjs';
+import { cellsToRects, gridFromBuckets, slotOf } from '../../src/lamppost_web/static/heatmap_data.mjs';
 
 const utc = (year, month, day, hour, minute) => Date.UTC(year, month - 1, day, hour, minute) / 1000;
 

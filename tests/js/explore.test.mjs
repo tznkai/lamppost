@@ -8,9 +8,9 @@ import assert from 'node:assert/strict';
 
 import {
   blocksFromCuts, bucketsInRange, combineGrids, cutsOf, filterBuckets, matchingStarts, maskGrid,
-} from '../explore.mjs';
-import { emptyGrid } from '../heatmap_data.mjs';
-import { parseTemplate } from '../template.mjs';
+} from '../../src/lamppost_web/static/explore.mjs';
+import { emptyGrid } from '../../src/lamppost_web/static/heatmap_data.mjs';
+import { parseTemplate } from '../../src/lamppost_web/static/template.mjs';
 
 const utc = (year, month, day, hour, minute) => Date.UTC(year, month - 1, day, hour, minute) / 1000;
 

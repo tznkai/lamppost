@@ -19,7 +19,7 @@ from lamppost.stats.template import format_template, parse_template
 
 PROJECT = Path(__file__).resolve().parents[1]
 FIXTURE = PROJECT / "tests" / "fixtures" / "reblock_cases.json"
-NODE_TESTS = "src/lamppost_web/static/test/"
+NODE_TESTS = "tests/js/"
 NODE_TIMEOUT_SECONDS = 120
 
 

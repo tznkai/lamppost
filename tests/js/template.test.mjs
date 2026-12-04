@@ -8,9 +8,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-import { formatTemplate, parseTemplate, reblock, slotLabel, TemplateError } from '../template.mjs';
+import { formatTemplate, parseTemplate, reblock, slotLabel, TemplateError } from '../../src/lamppost_web/static/template.mjs';
 
-const FIXTURE = fileURLToPath(new URL('../../../../tests/fixtures/reblock_cases.json', import.meta.url));
+const FIXTURE = fileURLToPath(new URL('../fixtures/reblock_cases.json', import.meta.url));
 
 const block = (startSlot, endSlot) => ({ startSlot, endSlot });
 

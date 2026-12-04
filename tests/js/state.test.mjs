@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { decodeState, defaultState, encodeState, wholeSpan } from '../state.mjs';
+import { decodeState, defaultState, encodeState, wholeSpan } from '../../src/lamppost_web/static/state.mjs';
 
 const FULL = {
   servers: [3, 17],
