@@ -6,21 +6,26 @@
 Last verified: 2026-12-03
 
 Standalone project. Its packages under `src/` are `lamppost` (the chat-neutral core), `lamppost_sources` (the game
-inputs), `fluxer_client` (a panel-agnostic Fluxer REST and gateway client) and `lamppost_fluxer` (the LampPost bot
-built on them), and `lamppost_web` (the read-only web applet, its own process). `fluxer_panel` is a two-file shim that keeps
-`python -m fluxer_panel` working for existing deployments. `README.md` has the
-user-facing description, the purge status file format and the "Exit 3" recovery steps.
+inputs), `fluxer_client` (a panel-agnostic Fluxer REST and gateway client), `lamppost_fluxer` (the LampPost bot built on
+them), `lamppost_draw` (the optional heatmap renderer) and `lamppost_web` (the read-only web applet, its own process).
+`fluxer_panel` is a two-file shim that keeps `python -m fluxer_panel` working for existing deployments. `README.md` has
+the user-facing description, the purge status file format and the "Exit 3" recovery steps.
 
 ## Purpose and boundary
 
 - `lamppost` (the core, `src/lamppost/`) is chat-neutral. It holds the domain ports and their views, the card domain, logging, the store, the job loop, the server tick, and the poll, wake, play-now, follow, admin, press, scope and limiter decisions (`usecases/`). It imports no adapter: not `lamppost_fluxer`, `lamppost_sources`, `lamppost_web`, `lamppost_draw`, `fluxer_panel`, `fluxer_client`, PIL, aiohttp, yarl, mcstatus or a2s.
 - `lamppost_sources` (`src/lamppost_sources/`) holds the game inputs: host managers and probes. It imports from the project only `lamppost.ports` and `lamppost.logs`, and its own package. It never imports `lamppost_fluxer` or `fluxer_client`.
 - `lamppost_web` (`src/lamppost_web/`, the read-only web applet) imports only the core's public modules and its own package. It never imports `lamppost_fluxer`, `lamppost_draw`, `lamppost_sources`, `fluxer_client` or `fluxer_panel`, and no `_`-prefixed core name or module (`WEB_FORBIDDEN`, `web_boundary_offenders`). The core never imports it.
-- `fluxer_client` never imports `lamppost_fluxer`. `lamppost_fluxer` (the Fluxer adapter) may import the core's public modules and `fluxer_client`'s public modules. It never imports a `_`-prefixed core name or module, and never `lamppost_web`; it may import `lamppost_draw`'s public API (the heatmap renderer), never a `_`-prefixed name in it.
-- No code here imports the source bot package. `tests/test_repo_hygiene.py` enforces all of these with `boundary_offenders` (which also scans imports under `if TYPE_CHECKING:`) and `adapter_boundary_offenders`.
+- `lamppost_draw` (`src/lamppost_draw/`) imports from the project only `lamppost.views` and `lamppost.stats`, and no
+  adapter, `lamppost_web`, `lamppost_sources`, `fluxer_client`, aiohttp or network library (`DRAW_FORBIDDEN`).
+- `fluxer_client` imports no other package of this project (not the core, `lamppost_fluxer`, `fluxer_panel`,
+  `lamppost_draw` or `lamppost_web`) and never Pillow (`FLUXER_CLIENT_FORBIDDEN`).
+- `lamppost_fluxer` (the Fluxer adapter) may import the public modules of the core, `lamppost_sources`, `fluxer_client`
+  and `lamppost_draw` (the heatmap renderer). It never imports a `_`-prefixed module or name of the core,
+  `lamppost_sources` or `lamppost_draw`, and never `lamppost_web`.
+- No code here imports the source bot package. `tests/test_repo_hygiene.py` enforces all of these with `boundary_offenders` (which also scans imports under `if TYPE_CHECKING:`), `adapter_boundary_offenders`, `web_boundary_offenders`, `fluxer_client_offenders` and `pil_import_offenders`.
 - Core vocabulary: the core's Python code (strings and comments included) and its migrations numbered 0011 and up name no chat vocabulary. That means no `snowflake`, `emoji`, `embed`, `reaction`, `allowed_mentions` or `webhook` in any case, and no emoji or symbol character (U+1F000-U+1FAFF, U+2600-U+27BF, U+FE0F). `guild` is allowed, because guild ids are opaque place ids. The one exemption is the legacy SQL names `rsvp_reaction` and `reaction_degraded` in migration files (`LEGACY_SQL_NAMES`). `core_vocabulary_offenders` in `tests/test_repo_hygiene.py` enforces it, with planted-violation tests.
 - Log keys: the core logs only its own keys (`OTHER_KEYS` and the id keys `actor_id`, `place_id` and `role_ref_id`). `lamppost_fluxer` registers `guild_id`, `channel_id`, `message_id`, `user_id` and `role_id` when it is imported (`logs.register_id_keys`), and a registered key is kept only when its value is a decimal id. A core `log_event` call may not pass one of the five Fluxer keys as a keyword (`core_fluxer_log_offenders`, `tests/test_repo_hygiene.py`).
-- Adapter imports: `lamppost_sources` imports only `lamppost.ports` and `lamppost.logs` from the core. The adapter's core imports are limited to the public modules, as `adapter_boundary_offenders` checks.
 
 Migrations: core migrations live in `src/lamppost/store/migrations/`. From core 11 on, versions are kept in the
 `schema_versions` table, with `PRAGMA user_version` mirrored for core. Other components' versions live only in
@@ -104,7 +109,7 @@ Migrations: core migrations live in `src/lamppost/store/migrations/`. From core 
   `interactions.send_play_now`.
 - `src/lamppost_draw/`: the optional heatmap renderer (`heatmap.py`, Pillow imported lazily). Its public API is
   `available`, `render_heatmap`, `HeatmapLabels` and `DrawUnavailable`. It holds no user-facing strings.
-- `src/lamppost_web/`: the read-only web applet, run as `python -m lamppost_web`. `config.py` (its variables, read through `lamppost.config_parse`), `store.py` (`open_read_only`, `check_schema`, `SchemaMismatch`), `app.py` (`make_app`: the four JSON routes over the core's `SqliteStatsReader`, the static index, `_security_headers` and the parameter validation), `__main__.py` (exit codes and log events). `static/` is the client, with no bundler: `index.html`, `app.css`, the ES modules `app.mjs`, `api.mjs`, `state.mjs`, `explore.mjs`, `filters.mjs`, `editor.mjs`, `template.mjs` (the client's block template parser), `heatmap_data.mjs`, `heatmap.mjs`, `cache.mjs` (the bucket cache), `labels.mjs` (the time-series chart's text), `series.mjs` and `timeseries.mjs`. The Node tests are in `tests/js/`, outside the served tree. `static/vendor/` holds the vendored Apache ECharts 6.1.0 ES-module build and its notice. See Web applet rules.
+- `src/lamppost_web/`: the read-only web applet, run as `python -m lamppost_web`. `config.py` (its variables, read through `lamppost.config_parse`), `store.py` (`open_read_only`, `check_schema`, `SchemaMismatch`), `app.py` (`make_app`: the four JSON routes over the core's `SqliteStatsReader`, the static index, `_security_headers` and the parameter validation), `logs.py` (`configure_logging`: the core's JSON setup plus `ProtocolRecordFilter` on aiohttp's loggers), `__main__.py` (exit codes and log events). `static/` is the client, with no bundler: `index.html`, `app.css`, the ES modules `app.mjs`, `api.mjs`, `state.mjs`, `explore.mjs`, `filters.mjs`, `editor.mjs`, `template.mjs` (the client's block template parser), `heatmap_data.mjs`, `heatmap.mjs`, `cache.mjs` (the bucket cache), `labels.mjs` (the time-series chart's text), `series.mjs` and `timeseries.mjs`. The Node tests are in `tests/js/`, outside the served tree. `static/vendor/` holds the vendored Apache ECharts 6.1.0 ES-module build and its notice. See Web applet rules.
 - `src/lamppost/config_parse.py`: the environment parsers that the Fluxer adapter and the web applet share (`opt`, `positive_int`, `zone`, `log_level`). Each error names its variable and never its value.
 - `tools/gen_reblock_cases.py` writes `tests/fixtures/reblock_cases.json`, the seeded grids with the core's block means (`cell_values`) that the client re-blocking is checked against. `tests/test_web_client.py` recomputes them and fails on drift, so regenerate the fixture only when the core's block maths changes on purpose.
 - `tests/`: pytest suite. `tests/test_web_*.py` cover the web applet. `tests/fakes.py` holds the fake REST and gateway servers. `tests/fake_ptero.py` and `tests/fake_probes.py` hold the Panel and probe fakes. `tests/test_review_refs.py`
@@ -123,9 +128,11 @@ Migrations: core migrations live in `src/lamppost/store/migrations/`. From core 
 - Licensing: `.venv/bin/reuse --root . lint`
 - Run: `.venv/bin/python -m lamppost_fluxer [run|purge]` (`run` is the default). `purge` runs one retention purge,
   writes the status file and exits without connecting to Fluxer.
-- CI runs exactly these three checks on every push and pull request.
-- Config comes from environment variables only (names in `config.py` and `.env.example`). The code never loads
-  `.env`; the operator sources it in the shell.
+- Web applet: `.venv/bin/python -m lamppost_web` (its own process; read-only on the bot's database).
+- CI runs exactly these three checks on every push and pull request. The Node tests (`tests/js/`) run inside the
+  pytest suite only when `node` is on `PATH`, so they run locally (see Web applet rules).
+- Config comes from environment variables only (names in `lamppost_fluxer/config.py`, `lamppost_web/config.py` and
+  `.env.example`). The code never loads `.env`; the operator sources it in the shell.
 
 ## Rules
 
@@ -165,7 +172,7 @@ Any change that moves referenced code must update `REVIEW.md` in the same change
   (`FatalGatewayError` or any uncaught exception, including a failure to open the DB that is not a refusal); 2 config
   or usage error; 3 database refused (`DatabaseRefused`: quarantined, schema newer or unavailable). The DB is opened
   before `asyncio.run`, so a refused DB exits before any network connection.
-- Logging: panel code logs only through `log_event(logger, name, level=..., **fields)`. It never logs message content,
+- Logging: bot code logs only through `log_event(logger, name, level=..., **fields)`. It never logs message content,
   card text, locations, addresses, hosts, probe details, user names, channel names or URLs. The database stores a
   verified voice channel's display name (`card_voice.channel_name`) and a verified text channel's display name
   (`card_text_channel.channel_name`). Those are channel names, not people's, and they are never logged.
@@ -374,7 +381,8 @@ a session message), `session_commands.py` (`!session`), `session_chat.py` (the c
 `session_jobs.py` (the facade), `rsvp_reactions.py` (the RSVP emoji), with `interactions.py`, `presses.py`,
 `dm_router.py` around them.
 
-- A session has no retire yet: `SessionChat.retire` returns `FAILED` and touches no binding or message, until Phase 5 defines retire semantics for sessions.
+- A session has no retire: `SessionChat.retire` returns `FAILED` and touches no binding or message. Session retire
+  semantics are still undefined; defining them is a design decision.
 - The core's session permission check (`usecases/sessions.py` `_may_change`) is looser than `admin.authorize`: it accepts any configured admin id without the DM-only and non-bot rules. It relies on the adapter's session commands calling `admin.authorize` first; a new caller of the core must do the same.
 - A raising `shown` hook in `SessionJobs` is logged as `session_job_hook_failed` (session id and exception type) and does not stop the other sessions of its step.
 - Session caps are per scope (see Subscriptions and scopes). Core: `domain/sessions.py` `check_caps`, called from
@@ -472,7 +480,8 @@ the poll's mirrors), `poll_close.py` (`PollCloser`), `poll_commands.py` (`!poll`
 `poll_members.py`, `poll_view.py` and `poll_deps.py` (the wiring), with `bindings.py` for the bound message ids.
 
 - Poll caps: a poll has at most `polls.MAX_OPTIONS` (702) options, and one open poll per scope. Core: `usecases/polls.py`
-  `start_poll` refuses a second open poll in a scope (`already_open`); the `polls_open_once` index is the backstop.
+  `start_poll` refuses a second open poll in a scope (the `poll_already_open` notice, linking the open poll); the
+  `polls_open_once` index is the backstop.
 - Poll content is never posted to the games channel. Adapter: `PollPost.send_poll`, `flush` and the closed-poll reactions
   (`seed_closed`, `unseed_closed`, `remove_reaction`) refuse it through `games_guard.GamesChannelRefused` before any REST
   call. `tests/test_games_channel_polls.py` runs a full scenario and checks it.
@@ -949,6 +958,9 @@ to the `run` purge and nothing to the `purge` subcommand.
   their echo and the stored names; it does not cover the calendar), `role_ping.py` (a test role's `mention_roles`, the role's mentionable flag and the above-the-bot 403,
   which needs `LIVE_HIGH_ROLE_ID`; it never deletes a role), `board_last.py` (`last_message_id` and `messages?limit=1` after
   deletes; it deletes only its own test messages) and `reaction_bulk.py` (reactor paging, bulk removal and a rate probe).
+- `heatmap_attach.py`, run by hand against the private guild: a multipart edit attaches the heatmap, a JSON edit keeps
+  it, and a multipart post attaches an image (see Heatmap output). It deletes its own test messages and never changes
+  channel permissions, so the refused-upload fallback is covered only by `tests/test_report_sink.py`.
 - Card and Panel scripts, run by hand. Each prints only redacted labels:
   - `ptero_live.py` (needs `PTERODACTYL_URL`, `PTERODACTYL_API_KEY` and `LIVE_PTERO_SERVERS`): for each server, the bot
     user's permissions, the power state and the filtered schedules. A schedule name is printed as its length only.
