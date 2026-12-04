@@ -327,7 +327,7 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 - `src/lamppost_fluxer/chat.py:587` `alert.format(slug=card.slug, channel_id=sub.channel_id)` — the pause DM takes a fixed text, the card's slug (a-z, 0-9 and -) and a channel id. No title or other card text reaches it, and the channel is shown as a mention.
 - `src/lamppost_fluxer/text.py:229` `SUBSCRIPTION_PAUSED_ALERT = (` — the 403 pause DM's text. Its placeholders are the card's slug and the channel id, and nothing else.
 - `src/lamppost_fluxer/text.py:232` `SUBSCRIPTION_CHANNEL_GONE_ALERT = (` — the 404 pause DM's text. Its placeholders are the card's slug and the channel id, and nothing else.
-- `src/lamppost_fluxer/bindings.py:67` `"WHERE card_id = ? AND channel_id = ? AND message_id = ?",` — a rendered hash is stored only while the binding still holds that message, so a message replaced or deleted during an edit is not written back.
+- `src/lamppost_fluxer/bindings.py:66` `"WHERE card_id = ? AND channel_id = ? AND message_id = ?",` — a rendered hash is stored only while the binding still holds that message, so a message replaced or deleted during an edit is not written back.
 - `src/lamppost/jobs/server_tick.py:173` `async with self._locks.get(card_id):` — every send, edit and store for a card in `publish` runs under the card's lock, the one `!card archive` also takes, so a card is never posted after its archive.
 - `src/lamppost/jobs/server_tick.py:175` `if fresh is not None and fresh.state == "live"` — the live re-check under that lock: the card is read again, so a card archived after its evaluation is not published.
 - `src/lamppost/jobs/server_tick.py:182` `await self._chat.after_publish(card_id)` — reaction seeding runs after the lock is released, so no reaction call holds the card lock.
@@ -421,7 +421,7 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 - `src/lamppost/domain/rsvp.py:62` `if state[u] == "waiting":` — `promoted` lists only users who were waiting before this run. A newcomer who takes a free seat is not reported as promoted.
 - `src/lamppost/domain/sessions.py:420` `DELETE FROM rsvp_presence WHERE session_id` — a user's first real reaction replaces their implicit row (the proposer's going, or a poll voter's maybe), so both rows never coexist.
 - `src/lamppost_fluxer/session_presence.py:28` `if row is not None and row[0] == via_sub_id:` — a reaction moves its origin only when the stored row came through that same mirror, or home. A reaction through another mirror leaves a predated origin predated, so the startup reconcile still carries it.
-- `src/lamppost_fluxer/session_post.py:272` `async def dm_promoted(` — one promotion DM per promoted user. It bypasses the DM backoff.
+- `src/lamppost_fluxer/session_post.py:265` `async def dm_promoted(` — one promotion DM per promoted user. It bypasses the DM backoff.
 - `src/lamppost/usecases/sessions.py:195` `async with deps.locks.get(card_id):` — the propose's store and show run under the card lock, and the target is checked again inside it.
 - `src/lamppost/usecases/sessions.py:124` `if not sessions.cancel_if(conn, session_id, now):` — the cancel is a compare-and-set: it changes only an upcoming session, so a cancel that lost a race is refused.
 - `src/lamppost/usecases/sessions.py:221` `await deps.db.run(lambda c: sessions.delete(c, session_id))` — a session whose show failed is removed in the same use case, so nothing stays stored without a message.

@@ -217,13 +217,6 @@ class SessionPost:
         """The DM backoff the session DMs share. The session notices bypass it for players; this is for their wiring."""
         return self._backoff
 
-    async def delete_message(self, channel_id: str, message_id: str) -> None:
-        """Deletes a session message. Kept for the Phase 5 session retire; no caller yet. The games channel is refused
-        before any REST call. Raises on failure, so the caller decides what a 404 means."""
-        if channel_id == self._config.games_channel_id:
-            raise GamesChannelRefused
-        await self._rest.delete_message(channel_id, message_id)
-
     async def delete_unstored(self, channel_id: str, message_id: str) -> None:
         """Deletes a posted message whose store failed. Never raises (as interactions._discard_unstored). The games
         channel is refused before any REST call, and that refusal is logged, not raised."""

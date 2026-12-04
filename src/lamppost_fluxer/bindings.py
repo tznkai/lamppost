@@ -19,7 +19,6 @@ from dataclasses import dataclass
 from collections.abc import Iterable
 
 from lamppost.domain import cards, play_now, polls, sessions, subscriptions
-from lamppost.ports import SurfaceRef
 
 
 @dataclass(frozen=True)
@@ -165,14 +164,6 @@ def set_session_message(conn: sqlite3.Connection, session_id: int, message_id: s
     conn.execute("INSERT INTO fluxer_session_message (session_id, message_id) VALUES (?, ?)", (session_id, message_id))
 
 
-def clear_session_message_if(conn: sqlite3.Connection, session_id: int, message_id: str) -> bool:
-    """Forgets a session's message only if it is still this one. Returns whether it was forgotten. Kept for the Phase 5
-    session retire; no production caller yet."""
-    cur = conn.execute("DELETE FROM fluxer_session_message WHERE session_id = ? AND message_id = ?",
-                       (session_id, message_id))
-    return cur.rowcount == 1
-
-
 def clear_unbound_upcoming(conn: sqlite3.Connection) -> sessions.Unshown:
     """Removes every upcoming session that has no home message: one stored and never shown, left by a crash between the
     store and the bind, or by a failed undo. Only startup calls it, before the gateway and the poller start, so no show is
@@ -217,13 +208,6 @@ def set_poll_message(conn: sqlite3.Connection, poll_id: int, message_id: str) ->
     conn.execute("INSERT INTO fluxer_poll_message (poll_id, message_id) VALUES (?, ?)", (poll_id, message_id))
 
 
-def clear_poll_message_if(conn: sqlite3.Connection, poll_id: int, message_id: str) -> bool:
-    """Forgets a poll's message only if it is still this one. Returns whether it was forgotten. No production caller yet:
-    a failed show removes the whole poll instead."""
-    cur = conn.execute("DELETE FROM fluxer_poll_message WHERE poll_id = ? AND message_id = ?", (poll_id, message_id))
-    return cur.rowcount == 1
-
-
 def poll_for_message(conn: sqlite3.Connection, message_id: str) -> int | None:
     """The poll shown in this message, or None."""
     row = conn.execute("SELECT poll_id FROM fluxer_poll_message WHERE message_id = ?", (message_id,)).fetchone()
@@ -239,13 +223,6 @@ def clear_unbound_open_polls(conn: sqlite3.Connection) -> list[int]:
         "SELECT p.id FROM polls p WHERE p.state = 'open' "
         "AND NOT EXISTS (SELECT 1 FROM fluxer_poll_message m WHERE m.poll_id = p.id) ORDER BY p.id").fetchall()
     return [poll_id for (poll_id,) in rows if polls.delete_open(conn, poll_id)]
-
-
-def ballot_message(conn: sqlite3.Connection, poll_id: int, user_id: str) -> BallotMessage | None:
-    """Where a ballot's DM is, or None while no DM was sent (a failed DM, or a ballot not yet sent)."""
-    row = conn.execute("SELECT dm_channel_id, dm_message_id FROM fluxer_ballot_message WHERE poll_id = ? AND user_id = ?",
-                       (poll_id, user_id)).fetchone()
-    return None if row is None else BallotMessage(row[0], row[1])
 
 
 def ballot_messages(conn: sqlite3.Connection, poll_id: int) -> dict[str, BallotMessage]:
@@ -331,27 +308,6 @@ def drop_wake_dms(conn: sqlite3.Connection, card_id: int) -> None:
 
 
 # Lookup -------------------------------------------------------------------------------------------------------
-
-def surface_for_message(conn: sqlite3.Connection, message_id: str) -> SurfaceRef | None:
-    """What a Fluxer message is, from its id: the board (object id 1), a card (its card id), a copy (its
-    subscription id), a session (its session id) or a poll (its poll id). None for any other message. The caller checks the channel and
-    the card's state."""
-    if conn.execute("SELECT 1 FROM fluxer_board_message WHERE message_id = ?", (message_id,)).fetchone():
-        return SurfaceRef("board", 1)
-    row = conn.execute("SELECT card_id FROM fluxer_card_message WHERE message_id = ?", (message_id,)).fetchone()
-    if row is not None:
-        return SurfaceRef("server", row[0])
-    row = conn.execute("SELECT sub_id FROM fluxer_copy_message WHERE message_id = ?", (message_id,)).fetchone()
-    if row is not None:
-        return SurfaceRef("copy", row[0])
-    row = conn.execute("SELECT session_id FROM fluxer_session_message WHERE message_id = ?", (message_id,)).fetchone()
-    if row is not None:
-        return SurfaceRef("session", row[0])
-    row = conn.execute("SELECT poll_id FROM fluxer_poll_message WHERE message_id = ?", (message_id,)).fetchone()
-    if row is not None:
-        return SurfaceRef("poll", row[0])
-    return None
-
 
 def card_for_message(conn: sqlite3.Connection, message_id: str) -> cards.Card | None:
     """The card whose own message this is, for a lookup from a reaction or a message event. Core 0012 dropped the

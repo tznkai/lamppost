@@ -12,7 +12,6 @@ from pathlib import Path
 import pytest
 
 from lamppost.domain import cards, polls, sessions, subscriptions
-from lamppost.ports import SurfaceRef
 from lamppost.store.db import Database
 from lamppost_fluxer import bindings
 from tests.dbutil import open_test_db
@@ -100,12 +99,6 @@ async def test_deleting_the_card_deletes_its_binding(db: Database, card_id: int)
     assert await db.run(lambda c: c.execute("SELECT COUNT(*) FROM fluxer_card_message").fetchone()[0]) == 0
 
 
-async def test_surface_for_a_card_message_names_the_card(db: Database, card_id: int) -> None:
-    await db.run(lambda c: bindings.set_card_message(c, card_id, CHANNEL, MESSAGE, HASH))
-
-    assert await db.run(lambda c: bindings.surface_for_message(c, MESSAGE)) == SurfaceRef("server", card_id)
-
-
 # Copy messages -----------------------------------------------------------------------------------------
 
 async def test_set_copy_message_stores_the_message_and_hash_of_one_copy(db: Database, card_id: int) -> None:
@@ -159,13 +152,6 @@ async def test_removing_a_subscription_deletes_its_copy_binding(db: Database, ca
     assert await db.run(lambda c: c.execute("SELECT COUNT(*) FROM fluxer_copy_message").fetchone()[0]) == 0
 
 
-async def test_surface_for_a_copy_message_names_the_subscription(db: Database, card_id: int) -> None:
-    sub_id = await _sub(db, card_id)
-    await db.run(lambda c: bindings.set_copy_message(c, sub_id, MESSAGE, HASH))
-
-    assert await db.run(lambda c: bindings.surface_for_message(c, MESSAGE)) == SurfaceRef("copy", sub_id)
-
-
 # Board message -----------------------------------------------------------------------------------------
 
 async def test_a_fresh_board_has_no_binding(db: Database) -> None:
@@ -198,18 +184,6 @@ async def test_set_board_hash_if_writes_only_while_the_board_still_holds_that_me
     assert await db.run(lambda c: bindings.set_board_hash_if(c, CHANNEL, LATER_MESSAGE, HASH)) is False
     assert await db.run(lambda c: bindings.set_board_hash_if(c, OTHER_CHANNEL, MESSAGE, HASH)) is False
     assert await db.run(bindings.board_message) == bindings.BoardMessage(CHANNEL, MESSAGE, LATER_HASH)
-
-
-async def test_surface_for_the_board_message_is_the_board(db: Database) -> None:
-    await db.run(lambda c: bindings.set_board_message(c, CHANNEL, MESSAGE, HASH))
-
-    assert await db.run(lambda c: bindings.surface_for_message(c, MESSAGE)) == SurfaceRef("board", 1)
-
-
-async def test_an_unknown_message_is_no_surface(db: Database, card_id: int) -> None:
-    await db.run(lambda c: bindings.set_card_message(c, card_id, CHANNEL, MESSAGE, HASH))
-
-    assert await db.run(lambda c: bindings.surface_for_message(c, LATER_MESSAGE)) is None
 
 
 async def test_card_for_message_finds_the_card_holding_that_message(db: Database, card_id: int) -> None:
@@ -252,30 +226,6 @@ async def test_set_session_message_binds_the_message_both_ways(db: Database, car
 
     assert await db.run(lambda c: bindings.session_message(c, session_id)) == MESSAGE
     assert await db.run(lambda c: bindings.session_for_message(c, MESSAGE)) == session_id
-
-
-async def test_surface_for_a_session_message_names_the_session(db: Database, card_id: int) -> None:
-    session_id = await _session(db, card_id)
-    await db.run(lambda c: bindings.set_session_message(c, session_id, MESSAGE))
-
-    assert await db.run(lambda c: bindings.surface_for_message(c, MESSAGE)) == SurfaceRef("session", session_id)
-
-
-async def test_clear_session_message_if_leaves_the_row_for_a_different_message(db: Database, card_id: int) -> None:
-    session_id = await _session(db, card_id)
-    await db.run(lambda c: bindings.set_session_message(c, session_id, MESSAGE))
-
-    assert await db.run(lambda c: bindings.clear_session_message_if(c, session_id, LATER_MESSAGE)) is False
-    assert await db.run(lambda c: bindings.session_message(c, session_id)) == MESSAGE
-
-
-async def test_clear_session_message_if_removes_the_row_for_the_same_message(db: Database, card_id: int) -> None:
-    session_id = await _session(db, card_id)
-    await db.run(lambda c: bindings.set_session_message(c, session_id, MESSAGE))
-
-    assert await db.run(lambda c: bindings.clear_session_message_if(c, session_id, MESSAGE)) is True
-    assert await db.run(lambda c: bindings.session_message(c, session_id)) is None
-    assert await db.run(lambda c: bindings.surface_for_message(c, MESSAGE)) is None
 
 
 async def test_deleting_a_session_deletes_its_binding(db: Database, card_id: int) -> None:
@@ -333,13 +283,6 @@ async def test_set_poll_message_binds_the_message_both_ways(db: Database, card_i
     assert await db.run(lambda c: bindings.poll_for_message(c, MESSAGE)) == poll_id
 
 
-async def test_surface_for_a_poll_message_names_the_poll(db: Database, card_id: int) -> None:
-    poll_id = await _poll(db, card_id)
-    await db.run(lambda c: bindings.set_poll_message(c, poll_id, MESSAGE))
-
-    assert await db.run(lambda c: bindings.surface_for_message(c, MESSAGE)) == SurfaceRef("poll", poll_id)
-
-
 async def test_a_message_id_cannot_be_bound_to_two_polls(db: Database, card_id: int) -> None:
     first = await _poll(db, card_id)
     second = await _poll(db, await _other_card(db, "beta"))
@@ -348,17 +291,6 @@ async def test_a_message_id_cannot_be_bound_to_two_polls(db: Database, card_id: 
     with pytest.raises(sqlite3.IntegrityError, match="UNIQUE constraint failed"):
         await db.run(lambda c: bindings.set_poll_message(c, second, MESSAGE))
     assert await db.run(lambda c: bindings.poll_message(c, second)) is None
-
-
-async def test_clear_poll_message_if_clears_only_the_message_it_names(db: Database, card_id: int) -> None:
-    poll_id = await _poll(db, card_id)
-    await db.run(lambda c: bindings.set_poll_message(c, poll_id, MESSAGE))
-
-    assert await db.run(lambda c: bindings.clear_poll_message_if(c, poll_id, LATER_MESSAGE)) is False
-    assert await db.run(lambda c: bindings.poll_message(c, poll_id)) == MESSAGE
-    assert await db.run(lambda c: bindings.clear_poll_message_if(c, poll_id, MESSAGE)) is True
-    assert await db.run(lambda c: bindings.poll_message(c, poll_id)) is None
-    assert await db.run(lambda c: bindings.surface_for_message(c, MESSAGE)) is None
 
 
 async def test_deleting_a_poll_deletes_its_bindings(db: Database, card_id: int) -> None:
@@ -379,9 +311,6 @@ async def test_a_ballot_dm_is_bound_per_ballot_and_read_back(db: Database, card_
     await db.run(lambda c: bindings.set_ballot_message(c, poll_id, "1002", channel_id=BALLOT_DM_CHANNEL,
                                                        message_id=BALLOT_DM))
 
-    assert await db.run(lambda c: bindings.ballot_message(c, poll_id, "1002")) == bindings.BallotMessage(
-        BALLOT_DM_CHANNEL, BALLOT_DM)
-    assert await db.run(lambda c: bindings.ballot_message(c, poll_id, "1003")) is None
     assert await db.run(lambda c: bindings.ballot_messages(c, poll_id)) == {
         "1002": bindings.BallotMessage(BALLOT_DM_CHANNEL, BALLOT_DM)}
 

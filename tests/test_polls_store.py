@@ -469,11 +469,10 @@ async def test_set_ballot_message_and_mark_dm_failed_are_stored(db: Database) ->
     await db.run(lambda c: bindings.set_ballot_message(c, poll_id, "1002", channel_id="4001", message_id="4002"))
     await db.run(lambda c: polls.mark_dm_failed(c, poll_id, "1003"))
 
-    first = await db.run(lambda c: bindings.ballot_message(c, poll_id, "1002"))
+    dms = await db.run(lambda c: bindings.ballot_messages(c, poll_id))
     second = await db.run(lambda c: polls.ballot(c, poll_id, "1003"))
-    assert first == bindings.BallotMessage("4001", "4002")
+    assert dms == {"1002": bindings.BallotMessage("4001", "4002")}
     assert second is not None and second.dm_failed is True
-    assert await db.run(lambda c: bindings.ballot_message(c, poll_id, "1003")) is None
 
 
 async def test_set_session_if_unset_is_true_once_and_only_for_a_winner(db: Database) -> None:

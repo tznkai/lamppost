@@ -500,7 +500,9 @@ async def test_a_backfill_leaves_out_an_open_poll_with_no_message_bound(world: W
     assert row is not None
     assert await world.mirror.delete(row)
     _home_channel, home_message = await home_ids(world, open_id)
-    assert await world.db.run(lambda c: bindings.clear_poll_message_if(c, open_id, home_message))
+    unbound = await world.db.run(lambda c: c.execute(
+        "DELETE FROM fluxer_poll_message WHERE poll_id = ? AND message_id = ?", (open_id, home_message)).rowcount == 1)
+    assert unbound
     card = await world.db.run(lambda c: cards.get_by_id(c, world.card_id))
     assert card is not None
     backfill = MirrorBackfill(db=world.db, config=world.config, session_post=world.session_post,

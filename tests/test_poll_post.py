@@ -290,7 +290,7 @@ async def test_a_dm_failure_marks_the_ballot_failed(world: SimpleNamespace) -> N
     assert await world.post.send_ballot(poll_id, U1) is False
     ballot = await world.db.run(lambda c: polls.ballot(c, poll_id, U1))
     assert ballot is not None and ballot.dm_failed is True
-    assert await world.db.run(lambda c: bindings.ballot_message(c, poll_id, U1)) is None
+    assert U1 not in await world.db.run(lambda c: bindings.ballot_messages(c, poll_id))
 
 
 async def test_a_user_in_backoff_gets_no_request_and_is_marked_failed(world: SimpleNamespace) -> None:

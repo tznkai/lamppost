@@ -111,6 +111,6 @@ async def shown_message(db: Database, poll_id: int) -> str:
 
 async def dm_of(db: Database, poll_id: int, user_id: str) -> bindings.BallotMessage:
     """Where a ballot's DM was sent. The ballot must have been sent."""
-    dm = await db.run(lambda c: bindings.ballot_message(c, poll_id, user_id))
+    dm = (await db.run(lambda c: bindings.ballot_messages(c, poll_id))).get(user_id)
     assert dm is not None, "the ballot has no DM"
     return dm
