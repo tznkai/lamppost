@@ -232,9 +232,10 @@ Exit codes and log events. The process writes JSON logs to stdout.
 
 Smoke check. `tools/live/web_smoke.py` is a hand-run browser check of the page under its strict policy. It seeds a
 temporary data directory with synthetic servers and 15 days of samples, starts the applet on localhost, and drives
-headless Chromium through the explorer: the load, the filters, the slider zoom, the brush, a heatmap cell, the hash
-restore and the copy-template button. It prints one PASS or FAIL line per check, and it fails on any console error, page
-error or policy violation. It does not read a `.env` file, and CI never runs it. To run it:
+headless Chromium through the explorer: the load, a CSP positive control, the filters, the slider zoom, the brush, a
+heatmap cell, the hash restore (dates, weekdays and hours included), the copy-template button, the status line of a
+failed request and a heatmap of a grid with no data. It prints one PASS or FAIL line per check, and it fails on any
+console error, page error or policy violation, apart from the CSP reports that its own checks cause on purpose. It does not read a `.env` file, and CI never runs it. To run it:
 
 ```
 uv pip install --python .venv/bin/python -e '.[smoke]'

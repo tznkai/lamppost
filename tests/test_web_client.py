@@ -71,7 +71,7 @@ def test_node_client_tests_pass() -> None:
 STATIC = PROJECT / "src" / "lamppost_web" / "static"
 PAGE_SOURCES = sorted(
     path for path in STATIC.rglob("*")
-    if path.is_file() and "vendor" not in path.parts and "test" not in path.parts and path.suffix in {".mjs", ".css", ".html"}
+    if path.is_file() and "vendor" not in path.parts and path.suffix in {".mjs", ".css", ".html"}
 )
 IMPORT_SPECIFIER = re.compile(r"""(?:import|export)\b[^'";]*?\bfrom\s+['"]([^'"]+)['"]|\bimport\s+['"]([^'"]+)['"]""")
 DOM_ESCAPES = re.compile(
