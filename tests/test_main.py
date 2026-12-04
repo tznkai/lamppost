@@ -19,8 +19,10 @@ import sqlite3
 import subprocess
 import sys
 import time
+from datetime import time as dtime
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import pytest
 from aiohttp import web
@@ -34,7 +36,12 @@ from lamppost_fluxer import bindings
 from lamppost_fluxer import text as panel_text
 from lamppost_fluxer.__main__ import IDENTIFY_PROPERTIES, purge_once, run
 from lamppost_fluxer.config import Config
+from lamppost.ports import PlaceRef
+from lamppost.stats.schedule import WeeklyAt
+from lamppost.stats.template import parse_template
 from lamppost.store.db import LATEST_VERSION, Database
+from lamppost_fluxer import notify
+from lamppost_fluxer.report_sink import FluxerReportSink
 from lamppost_fluxer.games import BotIdentity, GamesGuild
 from lamppost_fluxer.pacer import ChannelPacer
 from lamppost_fluxer.session_post import SessionPost
@@ -54,6 +61,10 @@ TOKEN = "SENTINEL-TOKEN-7f3a9c"
 BOUND = 30  # seconds: generous for a cold interpreter, still a hard stop
 ADMIN_DEFAULT = "1001"
 GAMES_CHANNEL = "3001"
+# Stats settings that differ from every default, so a constant in the composition root cannot pass the stats assertions.
+STATS_ENV = {"STATS_CARRY_SECONDS": "240", "STATS_SAMPLE_RETENTION_SECONDS": "3600", "STATS_WEEKLY_AT": "sun 18:30",
+             "STATS_HEATMAP_BLOCKS": "08:00,12:00,18:00-20:00/30m", "STATS_ANNOUNCE_CHANNEL_ID": "5001",
+             "SESSION_TIME_ZONE": "America/New_York"}
 GAMES_POSTS = f"/api/v1/channels/{GAMES_CHANNEL}/messages"
 
 
@@ -600,6 +611,27 @@ def test_purge_once_exits_1_when_the_purge_fails(tmp_path):
     assert json.loads((tmp_path / "purge-status.json").read_text())["ok"] is False
 
 
+def test_purge_once_gives_the_purge_the_configured_retentions(tmp_path, monkeypatch):
+    seen: dict[str, Any] = {}
+
+    async def fake_run_purge(db, status_path, now, **kwargs):
+        seen.update(kwargs)
+        return object()   # a purge that succeeded: purge_once returns 0
+
+    monkeypatch.setattr(panel_main, "run_purge", fake_run_purge)
+    config = Config.from_env({"FLUXER_TOKEN": TOKEN, "SESSION_TIME_ZONE": "UTC", "FLUXER_INSTANCE_URL": "https://fluxer.invalid",
+                              "ADMIN_USER_IDS": ADMIN_DEFAULT, "DATA_DIR": str(tmp_path),
+                              "SESSION_RETENTION_SECONDS": str(DAY), "STATS_SAMPLE_RETENTION_SECONDS": "3600"})
+    db = open_test_db(tmp_path / "panel.db")
+    try:
+        assert purge_once(config, db) == 0
+    finally:
+        db.close()
+    assert (config.session_retention_seconds, config.stats_sample_retention_seconds) == (DAY, 3600)
+    assert seen["retention"] == DAY
+    assert seen["sample_retention"] == 3600
+
+
 class _PurgeProbe:
     """Stands in for purge_loop: records that it started, whether it was cancelled, and the keywords it was given."""
 
@@ -625,13 +657,13 @@ def _probe_purge_loop(monkeypatch: pytest.MonkeyPatch) -> _PurgeProbe:
     return probe
 
 
-async def _in_process_panel(aiohttp_server, tmp_path: Path, gateway_script) -> tuple[Config, Database]:
+async def _in_process_panel(aiohttp_server, tmp_path: Path, gateway_script, **env: str) -> tuple[Config, Database]:
     gateway_server = await aiohttp_server(make_gateway_app(gateway_script))
     gateway_url = str(gateway_server.make_url("/gateway").with_scheme("ws"))
     rest = await aiohttp_server(make_rest_app(FakeFluxerState(gateway_url=gateway_url)))
-    config = Config.from_env({"FLUXER_TOKEN": TOKEN, "SESSION_TIME_ZONE": "UTC", "FLUXER_API_URL": str(rest.make_url("/api")).rstrip("/"),
-                              "FLUXER_GATEWAY_URL": gateway_url, "ADMIN_USER_IDS": ADMIN_DEFAULT,
-                              "DATA_DIR": str(tmp_path)})
+    values = {"FLUXER_TOKEN": TOKEN, "SESSION_TIME_ZONE": "UTC", "FLUXER_API_URL": str(rest.make_url("/api")).rstrip("/"),
+              "FLUXER_GATEWAY_URL": gateway_url, "ADMIN_USER_IDS": ADMIN_DEFAULT, "DATA_DIR": str(tmp_path), **env}
+    config = Config.from_env(values)
     return config, open_test_db(tmp_path / "panel.db")
 
 
@@ -663,7 +695,8 @@ async def test_run_hands_the_session_scrubber_and_the_retention_to_the_purge_loo
         await ws.close(code=4004)
 
     config, db = await _in_process_panel(aiohttp_server, tmp_path, gateway_script)
-    config = dataclasses.replace(config, session_retention_seconds=120)   # distinct from the 7-day default
+    # Both retentions are distinct from their defaults (7 days and 172800 seconds).
+    config = dataclasses.replace(config, session_retention_seconds=120, stats_sample_retention_seconds=3600)
     try:
         with pytest.raises(FatalGatewayError):
             await run(config, db)
@@ -671,6 +704,7 @@ async def test_run_hands_the_session_scrubber_and_the_retention_to_the_purge_loo
         db.close()
     assert isinstance(probe.kwargs["scrubber"], SessionPost)   # the session post is the scrubber, as the port names it
     assert probe.kwargs["retention"] == 120
+    assert probe.kwargs["sample_retention"] == 3600
 
 
 async def test_startup_clears_unbound_sessions_before_the_gateway_connects(aiohttp_server, tmp_path, monkeypatch):
@@ -723,6 +757,8 @@ class _PollerProbe:
         self.poller: Any = None         # the ProbePoller instance the composition root built
         self.poller_kwargs: dict[str, Any] = {}   # the keyword arguments the composition root gave the poller
         self.games_messages: list[str] = []       # the channel ids the poller's `on_games_message` was called with
+        self.stats_sweep: Any = None              # what `set_stats_sweep` was given
+        self.weekly_report: Any = None            # what `set_weekly_report` was given
 
 
 def _probe_poller(monkeypatch: pytest.MonkeyPatch) -> _PollerProbe:
@@ -754,10 +790,10 @@ def _probe_poller(monkeypatch: pytest.MonkeyPatch) -> _PollerProbe:
             pass
 
         def set_stats_sweep(self, sweep: Any) -> None:
-            pass
+            probe.stats_sweep = sweep
 
         def set_weekly_report(self, job: Any) -> None:
-            pass
+            probe.weekly_report = job
 
         def on_games_message(self, channel_id: str) -> None:
             probe.games_messages.append(channel_id)
@@ -897,8 +933,8 @@ async def test_interactions_and_the_bot_get_the_same_wake_requests_the_poller_ha
 
 
 def _recording(real: Any, log: list[tuple[dict[str, Any], Any]]) -> Any:
-    def build(**kwargs: Any) -> Any:
-        made = real(**kwargs)
+    def build(*args: Any, **kwargs: Any) -> Any:
+        made = real(*args, **kwargs)
         log.append((kwargs, made))
         return made
     return build
@@ -908,7 +944,8 @@ def _record_constructions(monkeypatch: pytest.MonkeyPatch) -> dict[str, list[tup
     """Wraps the reaction components' constructors in the composition root. Each construction is recorded with the keyword
     arguments it was given and the instance the real class made, so a test can see what each component was handed."""
     made: dict[str, list[tuple[dict[str, Any], Any]]] = {}
-    for name in ("CardContext", "Seeder", "Presses", "Interactions", "Bot", "PollCloser", "PollPost"):
+    for name in ("CardContext", "Seeder", "Presses", "Interactions", "Bot", "PollCloser", "PollPost",
+                 "StatsSweep", "FluxerReportSink", "WeeklyReportJob"):
         made[name] = []
         monkeypatch.setattr(panel_main, name, _recording(getattr(panel_main, name), made[name]))
     return made
@@ -946,6 +983,40 @@ async def test_the_report_sink_arms_the_board_through_the_pollers_games_message_
         assert arm_board is not None
         arm_board(GAMES_CHANNEL)
         assert probe.games_messages == [GAMES_CHANNEL]
+    finally:
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await asyncio.wait_for(task, BOUND)
+        db.close()
+
+
+async def test_the_stats_jobs_get_the_configured_stats_settings_and_the_poller_gets_them(
+        aiohttp_server, tmp_path, monkeypatch):
+    probe = _probe_poller(monkeypatch)
+    made = _record_constructions(monkeypatch)
+    config, db = await _in_process_panel(aiohttp_server, tmp_path, _ready_gateway_script, **STATS_ENV)
+    task = asyncio.create_task(run(config, db))
+    try:
+        await asyncio.wait_for(probe.started.wait(), BOUND)
+        [(sweep_kwargs, sweep)] = made["StatsSweep"]
+        [(report_kwargs, report)] = made["WeeklyReportJob"]
+        [(_sink_kwargs, sink)] = made["FluxerReportSink"]
+        zone = ZoneInfo("America/New_York")
+        # The configured values are not the defaults, so a constant in the composition root cannot pass.
+        assert (config.stats_carry_seconds, config.stats_sample_retention_seconds) == (240, 3600)
+        assert config.stats_weekly_at == WeeklyAt(6, dtime(18, 30))
+        assert config.stats_heatmap_blocks == parse_template("08:00,12:00,18:00-20:00/30m")
+        assert sweep_kwargs["carry_seconds"] == 240
+        assert sweep_kwargs["tz"] == zone
+        assert report_kwargs["spec"] == WeeklyAt(6, dtime(18, 30))
+        assert report_kwargs["tz"] == zone
+        assert report_kwargs["blocks"] == parse_template("08:00,12:00,18:00-20:00/30m")
+        assert report_kwargs["announce_place"] == PlaceRef(notify.CHAT, "5001")
+        assert report_kwargs["announce_place"].adapter == notify.CHAT
+        assert isinstance(report_kwargs["sinks"][0], FluxerReportSink)
+        assert report_kwargs["sinks"] == (sink,)
+        assert report_kwargs["chats"] == (probe.poller.chat,)
+        assert probe.stats_sweep is sweep and probe.weekly_report is report
     finally:
         task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
