@@ -811,8 +811,8 @@ The weekly heatmap is drawn by `lamppost_draw` (Pillow, the `draw` extra) and de
   Core tables hold no message id, hash or origin (core 15). Each `fluxer_*` table is read and written only by its adapter
   store: `bindings.py` (card, copy, board, session, poll, ballot, play-now and wake DM), `mirrors.py` (mirrors),
   `session_presence.py` (RSVP origins) and `reaction_health.py` (degraded channels).
-- Heatmap tables (`lamppost_fluxer` migration 0005, untagged, so it runs after the last core version; an earlier name would have been
-  0004, but 0004 is the remaining-bindings copy): `fluxer_heatmap` keeps the latest PNG per card (`week_start`, and `png`
+- Heatmap tables (`lamppost_fluxer` migration 0005, untagged, so it runs after the last core version; it is 0005 because 0004 is the
+  remaining-bindings copy): `fluxer_heatmap` keeps the latest PNG per card (`week_start`, and `png`
   between 8 bytes and 8 MiB; it cascades with its card). `fluxer_heatmap_fallback` holds one fallback message per card
   and surface (`sub_id` 0 is the home card, else the copy's subscription id). `sub_id` has no foreign key, so the store
   deletes those rows itself. `message_id` is unique. Tests: `tests/test_migration_fluxer_0005.py`.
