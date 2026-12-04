@@ -190,7 +190,7 @@ Any change that moves referenced code must update `REVIEW.md` in the same change
   `ADMIN_USER_IDS`. The adapter checks the id is a snowflake and calls core `usecases/admin.py` `admin_command`, which
   decides the DM, bot and admin rules (`Refused` reasons `not_direct`, `bot` and `not_admin`; the admin set is
   `domain/policy.py` `Admins`). Every admin command goes through `handle`, which calls `authorize` first. Denials log `admin_denied`.
-  `admin.is_admin_id` (the same id rule, with no DM requirement) is the only other check, used for 📅 and 🔁 on a poll message.
+  The core's starter-or-admin check (`usecases/polls.py` `poll_action`, through `_is_admin` and `Admins`, with no DM requirement) is the only other check, used for 📅 and 🔁 on a poll message.
   The bot skips its own messages only. Every other message goes to `DmRouter.route` (`dm_router.py`), which sends guild
   messages, bot or non-snowflake authors and admin heads to `handle`. `handle` ignores anything that is not a command.
   Other DMs take the non-admin path (see Sessions rules). A command from a bot or from a guild channel reaches `authorize`, is refused and logged as `admin_denied`
@@ -398,7 +398,7 @@ a session message), `session_commands.py` (`!session`), `session_chat.py` (the c
   `set_rsvp`. They are never removed and never unseeded.
 - 📅 and 🔁 on a poll message are routed by message id to `Interactions.poll_reaction` in `presses.on_reaction` (adapter),
   before the kill switch and the rate limit, as RSVPs are. Only an add counts. `PollFlow.on_poll_reaction` removes the
-  presser's reaction first, then acts only for the poll's starter or an admin (`admin.is_admin_id`).
+  presser's reaction first, then the core acts only for the poll's starter or an admin (`usecases/polls.py` `poll_action`).
 - The RSVP engine decides every RSVP row. Core: `rsvp.apply` (`domain/rsvp.py`) decides it, and `sessions.write_rsvps`
   (`domain/sessions.py`) is the only code that rewrites `rsvps` after a session exists. `sessions.add` writes the
   proposer's first going row when the session is created, and `sessions.add_presence` replaces the implicit presence row

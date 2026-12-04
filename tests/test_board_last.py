@@ -286,14 +286,14 @@ async def test_a_failed_old_board_delete_is_retried_by_the_next_check(world: Wor
     new = await board_id(world)
     assert new != old
     assert [r.getMessage() for r in caplog.records].count("board_old_delete_failed") == 1
-    assert poller._stale_boards == [(GAMES, old)]
+    assert poller.chat.stale_boards == [(GAMES, old)]
     assert len(deletes_of(world, old)) == 1
 
     del world.fluxer.overrides[old_board_path(old)]
     await poller.tick()
 
     assert len(deletes_of(world, old)) == 2
-    assert poller._stale_boards == []
+    assert poller.chat.stale_boards == []
     assert await board_id(world) == new
     assert len(board_posts(world.fluxer)) == 2
 
@@ -308,12 +308,12 @@ async def test_an_old_board_already_gone_when_retried_is_dropped_from_the_list(w
     chat(world)
     poller.on_games_message(GAMES)
     await poller.tick()
-    assert poller._stale_boards == [(GAMES, old)]
+    assert poller.chat.stale_boards == [(GAMES, old)]
 
     world.fluxer.overrides[old_board_path(old)] = Override(404, b'{"code": "UNKNOWN_MESSAGE", "message": "x"}')
     await poller.tick()
 
-    assert poller._stale_boards == []
+    assert poller.chat.stale_boards == []
     assert len(deletes_of(world, old)) == 2
     await poller.tick()                   # nothing left to retry
     assert len(deletes_of(world, old)) == 2
@@ -331,7 +331,7 @@ async def test_a_board_delete_refused_with_403_is_logged_once_and_never_retried(
     chat(world)
     poller.on_games_message(GAMES)
     await poller.tick()
-    assert poller._stale_boards == []     # refused: not kept for a retry
+    assert poller.chat.stale_boards == []     # refused: not kept for a retry
 
     world.clock.now = 400.0               # a later re-post, and a later check
     chat(world)
@@ -363,8 +363,8 @@ async def test_the_board_retry_list_is_capped_and_drops_its_oldest_entry_with_a_
         poller.on_games_message(GAMES)
         await poller.tick()
 
-    assert len(poller._stale_boards) == 10
-    assert (GAMES, first_old) not in poller._stale_boards
+    assert len(poller.chat.stale_boards) == 10
+    assert (GAMES, first_old) not in poller.chat.stale_boards
     assert [r.getMessage() for r in caplog.records].count("board_stale_dropped") == 1
 
 
@@ -380,5 +380,5 @@ async def test_the_old_board_id_is_remembered_before_its_delete_call(world: Worl
         seen_at_delete.append((channel_id, message_id) in poller._deleted)
 
     monkeypatch.setattr(world.rest, "delete_message", record_delete)
-    assert await poller._delete_old_board(GAMES, old) is True
+    assert await poller.chat.delete_old_board(GAMES, old) is True
     assert seen_at_delete == [True]        # the backstop: the id is remembered before the call goes out

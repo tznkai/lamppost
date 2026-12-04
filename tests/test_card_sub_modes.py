@@ -22,6 +22,8 @@ from tests.binding_util import add_play_now
 from tests.dbutil import open_test_db
 from lamppost_fluxer.admin import admins_of
 from lamppost.domain import polls
+from lamppost.ports import Done
+from lamppost.usecases import polls as uc
 from lamppost_fluxer import bindings, card_commands, mirrors, text, rsvp_reactions, poll_view
 from lamppost.domain import sessions
 from tests.session_util import shown_session
@@ -889,10 +891,11 @@ async def test_a_far_vote_and_a_far_rsvp_through_a_both_copy_survive_its_move_to
     sub = await sub_of(world, card.id)
     assert sub is not None and sub.mode == "both"
 
-    poll_id = await flows.poll_flow._open_poll(card.id, starter_id=ADMIN, presser_id=ADMIN, kind="approval",
-                                               parent_poll_id=None,
-                                               options=[(STARTS, "offered"), (STARTS + 3600, "offered")])
-    assert poll_id is not None
+    opened = await uc.open_poll(flows.poll_flow._deps, card_id=card.id, starter_id=ADMIN, presser_id=ADMIN,
+                                kind="approval", parent_poll_id=None,
+                                options=[(STARTS, "offered"), (STARTS + 3600, "offered")])
+    assert isinstance(opened, Done)
+    poll_id = opened.object_id
     published = await flows.session_flow.publish(card.id, ADMIN, STARTS)
     assert published.session_id is not None, published.reply
     session_id = published.session_id

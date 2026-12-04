@@ -104,10 +104,6 @@ class Poller:
     def _repost_due(self, value: float | None) -> None:
         self._chat.repost_due = value
 
-    @property
-    def _stale_boards(self) -> list[tuple[str, str]]:
-        return self._chat.stale_boards
-
     def kick(self) -> None:
         self._kick.set()
 
@@ -289,10 +285,6 @@ class Poller:
             await self._poll_jobs.run()
         except Exception as exc:  # noqa: BLE001 - logged; the run loop goes on
             log_event(log, "poll_job_failed", level=logging.ERROR, kind="run", reason=type(exc).__name__)
-
-    async def _delete_old_board(self, channel_id: str, message_id: str) -> bool:
-        """Deletes a replaced board message. The chat owns the delete; this name is the tests' entry point."""
-        return await self._chat.delete_old_board(channel_id, message_id)
 
     async def _forget_message(self, channel_id: str, message_id: str) -> None:
         await self._db.run(lambda c: clear_posted(c, channel_id, message_id))

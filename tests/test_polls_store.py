@@ -13,6 +13,7 @@ import pytest
 from tests import fluxer_seed
 from tests.dbutil import open_test_db
 from lamppost.domain import polls
+from lamppost.usecases.polls import view_by_id
 from lamppost_fluxer import bindings, poll_view
 from lamppost.domain import subscriptions
 from lamppost.store.db import Database
@@ -532,15 +533,19 @@ async def test_view_without_a_session_has_no_link(db: Database) -> None:
     assert view is not None and view.session_link is None and view.reached == 0
 
 
-def test_a_provisional_view_is_unstored_and_lettered_from_its_positions() -> None:
-    view = polls.provisional_view(card_id=1, card_title="Lobby", guild_id="2001", channel_id="3001", starter_id="1001",
-                            now=100, closes_at=200, ballot_size=6, starts=[1_800_003_600, 1_800_007_200], recipients=3)
-    assert view.poll.id == 0
+async def test_a_new_poll_view_is_lettered_from_its_positions_with_no_votes_or_answers(db: Database) -> None:
+    card = await _card(db)
+    await db.run(lambda c: c.execute("UPDATE cards SET slug = 'lobby' WHERE id = ?", (card,)))   # a card read needs a slug
+    poll_id = await _poll(db, card, options=((1_800_003_600, "offered"), (1_800_007_200, "offered")),
+                          recipients=("1002", "1003", "1004"), closes_at=200)
+    view = await db.run(lambda c: view_by_id(c, poll_id))
+    assert view is not None
+    assert view.poll.id == poll_id
     assert view.poll.state == "open" and view.poll.closes_at == 200
     assert [o.position for o in view.options] == [0, 1]
     assert len({o.id for o in view.options}) == 2
     assert [o.starts_at for o in view.options] == [1_800_003_600, 1_800_007_200]
-    assert (view.recipients, view.answered, view.reached, view.votes) == (3, 0, 0, ())
+    assert (view.recipients, view.answered, view.votes) == (3, 0, ())
 
 
 # Scopes: one open poll per scope, and the origin of each ballot ---------------------------------------

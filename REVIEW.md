@@ -48,11 +48,12 @@ Paths are relative to this directory.
 - `src/lamppost/usecases/admin.py:17` `if is_bot:` — bot authors are refused.
 - `src/lamppost_fluxer/admin.py:34` `is_snowflake(event.author_id)` — the author id must be a valid snowflake before it is compared.
 - `src/lamppost/domain/policy.py:29` `return actor in self.actors` — exact membership in the configured admin list.
-- `src/lamppost_fluxer/admin.py:41` `def is_admin_id(` — the admin check for a guild reaction, where the DM-only rule of `authorize` cannot apply: a snowflake id that is exactly in the configured admin list.
-- `src/lamppost_fluxer/admin.py:70` `if not authorize(event, config):` — every admin subcommand passes through this check in `handle`.
-- `src/lamppost_fluxer/admin.py:71` `log_event(log, "admin_denied"` — a refusal is logged with the user and channel ids only.
+- `src/lamppost_fluxer/admin.py:65` `if not authorize(event, config):` — every admin subcommand passes through this check in `handle`.
+- `src/lamppost_fluxer/admin.py:66` `log_event(log, "admin_denied"` — a refusal is logged with the user and channel ids only.
 - `src/lamppost_fluxer/bot.py:65` `if msg.author_id == self.user_id:` — the bot skips its own messages, so its replies cannot loop. Every other message goes to `DmRouter.route`. Guild messages, bot or non-snowflake authors and admin heads still reach `admin.handle`, where `authorize` refuses a command from a bot or a guild channel.
 - `src/lamppost_fluxer/poll_commands.py:145` `return event.author_id == poll.starter_id or admin.authorize(event, self._config)` — a poll change (sort, shown, extend, close) needs the poll's starter or an admin. A `!poll vote` is a ballot reply and needs neither.
+- `src/lamppost/usecases/polls.py:501` `if actor.id != poll.starter_id and not _is_admin(deps, actor):` — the 📅 and 🔁 permission on a poll message: only the poll's starter or an admin acts. The check runs under the poll's lock, after the re-read, and the adapter has already removed the presser's reaction.
+- `src/lamppost/usecases/polls.py:267` `def _is_admin(deps: Deps, actor: ActorRef) -> bool:` — the admin half of that check: `deps.admins.is_admin`, the same `Admins` set, with no DM or snowflake rule.
 - `src/lamppost/usecases/sessions.py:181` `return actor.id == session.proposer_id or deps.admins.is_admin(actor)` — the core's session permission check. It accepts any configured admin id and skips `admin.authorize`'s DM-only, non-bot and snowflake rules, so it is looser than `authorize`. It relies on the adapter's session commands calling `admin.authorize` first.
 
 ## Role assignment
@@ -287,7 +288,7 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 
 ## Card commands
 
-- `src/lamppost_fluxer/admin.py:74` `if head == "card":` — the `!card` branch runs only after `authorize` has passed, so card commands share the DM-only, admin-only check.
+- `src/lamppost_fluxer/admin.py:69` `if head == "card":` — the `!card` branch runs only after `authorize` has passed, so card commands share the DM-only, admin-only check.
 - `src/lamppost/ports.py:190` `super().__init__(f"{field}: {rule}")` — `CardFieldError` carries a field name and a rule key. The submitted value is never in the message.
 - `src/lamppost/domain/card_fields.py:41` `def suffix(field: str, value: str) -> str:` — the suffix validator. Suffixes are card text and will come from members later, so they are untrusted: composed to NFC, trimmed of spaces only (a newline is refused, not trimmed), runs of spaces collapsed, then 1 to 20 characters. A refusal names the field and the rule, never the value.
 - `src/lamppost/domain/card_fields.py:57` `def _suffix_char(` — the allowlist: Unicode letters, decimal digits and `SUFFIX_MARKS` (space and - + . '). Everything else is refused, parentheses, backticks, markdown, `@`, `<`, `#`, controls, format characters, bidi controls and emoji included, and so are the Hangul filler letters (`_BLANK_LETTERS`), which render blank.
@@ -502,7 +503,7 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 - `src/lamppost_fluxer/__main__.py:197` `await clear_unbound_polls(db)` — before the gateway connects, open polls with no message are removed, so no ballot, reminder or close reaches a stored poll that was never shown.
 - `src/lamppost/store/migrations/0014_drop_poll_message_ids.sql:4` `-- needs-extra-sets` — core 14 copies no data itself; it refuses a file with data unless the fluxer set (migration 0003) runs first.
 - `src/lamppost_fluxer/migrations/0003_poll_bindings.sql:3` `-- after-core: 13` — the fluxer copy runs after core 13 and before core 14 drops the poll and ballot message columns.
-- `src/lamppost_fluxer/poll_flow.py:149` `if bindings.is_bound_poll(c, poll.id)])` — a DM reply reaches only an open poll whose message is bound, so a stored poll with no message takes no ballot reply.
+- `src/lamppost_fluxer/poll_flow.py:139` `if bindings.is_bound_poll(c, poll.id)])` — a DM reply reaches only an open poll whose message is bound, so a stored poll with no message takes no ballot reply.
 - `src/lamppost_fluxer/poll_commands.py:52` `if poll_id is None or not bindings.is_bound_poll(conn, poll_id):` — `!poll` by number or by message link finds only a poll whose message is bound; a stored poll with none answers as unknown.
 - `src/lamppost_fluxer/poll_commands.py:67` `if message_id is None:` — `!poll list` leaves out a poll with no message, for a member and for an admin.
 - `src/lamppost_fluxer/mirror_backfill.py:79` `if poll is None or not bindings.is_bound_poll(conn, poll.id):` — a back-fill never mirrors a stored poll with no message, so no mirror is left in a channel when startup removes that row.
@@ -545,7 +546,8 @@ This section compares the polls brief and plan with what was built. Each item wa
 - **Session post hook:** `SessionPost.set_on_gone` holds one callback, and a second registration replaces the first.
   Polls do not register on it. A poll message has its own hook, `PollPost.set_on_gone`.
 - **Admin check for reactions:** `admin.authorize` is DM only, so it cannot check a guild reaction. A 📅 or 🔁 on a poll
-  message uses `admin.is_admin_id`, which has the same id rule without the DM rule.
+  message is checked by the core's starter-or-admin rule in `usecases/polls.py` `poll_action` (anchored above), which
+  uses the same `Admins` set without the DM rule.
 - **Implicit RSVP rows:** the proposer's going row was the only implicit row. A scheduled poll also gives each voter a
   maybe row, so the reconcile removes a user's implicit row before it adds their real reaction, for any user who has one.
   The reconcile's own comment gives the reason: the two rows can share a key.

@@ -30,6 +30,13 @@ def test_is_admin_compares_the_adapter_too():
     assert not admins.is_admin(ActorRef("other", "1001"))
 
 
+def test_is_admin_matches_the_id_exactly_with_no_trimming_or_case_folding():
+    admins = Admins(frozenset({_admin("1001")}))
+    assert not admins.is_admin(_admin(""))
+    assert not admins.is_admin(_admin("1001 "))
+    assert not admins.is_admin(_admin("admin"))
+
+
 def test_an_empty_policy_admits_nobody():
     assert not Admins(frozenset()).is_admin(_admin("1001"))
 

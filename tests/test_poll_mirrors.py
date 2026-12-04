@@ -22,6 +22,8 @@ from tests import fluxer_seed
 from tests.dbutil import open_test_db
 from lamppost_fluxer.admin import admins_of
 from lamppost.domain import polls
+from lamppost.ports import Done
+from lamppost.usecases import polls as uc
 from lamppost_fluxer import bindings, mirrors
 from lamppost.domain import sessions
 from lamppost.domain import cards, subscriptions
@@ -184,10 +186,10 @@ async def world(tmp_path: Path, aiohttp_server: Any) -> AsyncIterator[World]:
 async def open_home(world: World, options: int = 2) -> int:
     """Opens the home poll with `options` offered times, one hour apart from ONE."""
     times = [(ONE + 3600 * i, "offered") for i in range(options)]
-    poll_id = await world.flow._open_poll(world.card_id, starter_id=STARTER, presser_id=STARTER, kind="approval",
-                                          parent_poll_id=None, options=times)
-    assert poll_id is not None
-    return poll_id
+    opened = await uc.open_poll(world.flow._deps, card_id=world.card_id, starter_id=STARTER, presser_id=STARTER,
+                                kind="approval", parent_poll_id=None, options=times)
+    assert isinstance(opened, Done)
+    return opened.object_id
 
 
 async def ballot(world: World, poll_id: int, user: str) -> polls.Ballot:
@@ -365,10 +367,11 @@ async def _dm(world: World, user: str) -> str:
 # AC3.7: a poll a both copy starts is posted in its own channel only -----------------------------------------
 
 async def test_a_poll_started_in_a_both_scope_is_mirrored_nowhere(world: World) -> None:
-    poll_id = await world.flow._open_poll(world.card_id, starter_id=STARTER, presser_id=STARTER, kind="approval",
-                                          parent_poll_id=None, options=[(ONE, "offered")],
-                                          scope_sub_id=world.sub_b)
-    assert poll_id is not None
+    opened = await uc.open_poll(world.flow._deps, card_id=world.card_id, starter_id=STARTER, presser_id=STARTER,
+                                kind="approval", parent_poll_id=None, options=[(ONE, "offered")],
+                                scope_sub_id=world.sub_b)
+    assert isinstance(opened, Done)
+    poll_id = opened.object_id
     assert await mirror_of(world, poll_id, world.sub_b) is None
     assert post_count(world, PLAY) == 0
     assert post_count(world, FAR_B) == 1

@@ -102,16 +102,6 @@ class PollFlow:
         await uc.start_poll(self._deps, actor=ActorRef(self._poll_post.name, press.user_id), card_id=card.id,
                             scope_sub_id=resolved.sub_id, starts=starts)
 
-    async def _open_poll(self, card_id: int, *, starter_id: str, presser_id: str, kind: str,
-                         parent_poll_id: int | None, options: Sequence[tuple[int, str]],
-                         closes_at: int | None = None, scope_sub_id: int | None = None) -> int | None:
-        """Opens a poll through the core and returns its id, or None when nothing started. Used where a test opens a
-        poll directly; the press path calls the core's `start_poll`."""
-        result = await uc.open_poll(self._deps, card_id=card_id, starter_id=starter_id, presser_id=presser_id,
-                                    kind=kind, parent_poll_id=parent_poll_id, options=options, closes_at=closes_at,
-                                    scope_sub_id=scope_sub_id)
-        return result.object_id if isinstance(result, Done) else None
-
     # The 📅 and 🔁 on a poll message ----------------------------------------------------------------------------
 
     async def on_poll_reaction(self, poll_id: int, user_id: str, emoji: str, channel_id: str, message_id: str) -> None:
