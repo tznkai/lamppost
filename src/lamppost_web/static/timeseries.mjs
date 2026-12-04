@@ -5,16 +5,16 @@
 // The canvas renderer and rich-text tooltips keep it free of inline styles, which the CSP forbids.
 
 import * as echarts from '/static/vendor/echarts.esm.min.mjs';
+import { escapeRichText, formatTime } from './labels.mjs';
 import { band, STEP_S, toSeries } from './series.mjs';
 
-// A time label in the session zone, as plain text.
-export function formatTime(ms, zone) {
-  const format = new Intl.DateTimeFormat('en-GB', {
-    timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
-    hourCycle: 'h23',
-  });
-  return format.format(new Date(ms));
-}
+// The chart's layout in pixels, from its edges. The smoke check places its mouse from these, so they are exported.
+// The zoom slider spans the grid's width; the brush icon is the first of the two toolbox icons, at the right.
+export const CHART_LAYOUT = {
+  grid: { left: 64, right: 24, top: 44, bottom: 96 },
+  slider: { height: 24, bottom: 16 },
+  toolbox: { right: 24, top: 8, itemSize: 16, itemGap: 10 },
+};
 
 export class TimeSeriesChart {
   constructor(element, { zone, onRange }) {
@@ -83,12 +83,16 @@ export class TimeSeriesChart {
         renderMode: 'richText',
         formatter: (items) => {
           const lines = items.filter((item) => item.value && item.value[1] !== null && item.value[1] !== undefined)
-            .map((item) => `${item.seriesName}: ${item.value[1]}`);
+            .map((item) => `${escapeRichText(item.seriesName)}: ${item.value[1]}`);
           const time = items.length ? formatTime(items[0].value[0], zone) : '';
           return [time, ...lines].join('\n');
         },
       },
-      toolbox: { feature: { brush: { type: ['lineX', 'clear'] }, restore: {} } },
+      grid: { ...CHART_LAYOUT.grid },
+      toolbox: {
+        ...CHART_LAYOUT.toolbox,
+        feature: { brush: { type: ['lineX', 'clear'] }, restore: {} },
+      },
       brush: { xAxisIndex: 0 },
       xAxis: {
         type: 'time',
@@ -98,7 +102,11 @@ export class TimeSeriesChart {
       },
       yAxis: { type: 'value', name: 'players', minInterval: 1 },
       dataZoom: [
-        { type: 'slider', xAxisIndex: 0, startValue: zoomStart[0], endValue: zoomStart[1] },
+        {
+          type: 'slider', xAxisIndex: 0, startValue: zoomStart[0], endValue: zoomStart[1],
+          left: CHART_LAYOUT.grid.left, right: CHART_LAYOUT.grid.right,
+          height: CHART_LAYOUT.slider.height, bottom: CHART_LAYOUT.slider.bottom,
+        },
         { type: 'inside', xAxisIndex: 0, startValue: zoomStart[0], endValue: zoomStart[1] },
       ],
       series,

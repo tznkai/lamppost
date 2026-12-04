@@ -62,3 +62,18 @@ test('slotOf gives the local weekday and quarter-hour slot of a bucket start', (
   assert.deepEqual(slotOf(utc(2026, 12, 7, 13, 15), 'Europe/Berlin'), { weekday: 0, slot: 57 });
   assert.deepEqual(slotOf(utc(2026, 12, 6, 23, 45), 'UTC'), { weekday: 6, slot: 95 });
 });
+
+test('slotOf builds at most one Intl formatter for a zone, however many buckets it reads', () => {
+  const RealFormat = Intl.DateTimeFormat;
+  let built = 0;
+  Intl.DateTimeFormat = function CountingFormat(...args) {
+    built += 1;
+    return new RealFormat(...args);
+  };
+  try {
+    for (let index = 0; index < 5000; index += 1) slotOf(utc(2026, 12, 7, 13, 15) + index * 900, 'Pacific/Kiritimati');
+  } finally {
+    Intl.DateTimeFormat = RealFormat;
+  }
+  assert.ok(built <= 1, `built ${built} formatters`);
+});

@@ -18,11 +18,23 @@ export function emptyGrid() {
   return Array.from({ length: 7 }, () => Array.from({ length: SLOTS }, () => ({ sum: 0, n: 0 })));
 }
 
+// One formatter per zone: building a formatter is slow, and a grid or a filter reads thousands of buckets.
+const slotFormatters = new Map();
+
+function slotFormatter(zone) {
+  let format = slotFormatters.get(zone);
+  if (format === undefined) {
+    format = new Intl.DateTimeFormat('en-US', {
+      timeZone: zone, weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+    });
+    slotFormatters.set(zone, format);
+  }
+  return format;
+}
+
 // The local weekday (Monday is 0) and quarter-hour slot of an epoch-seconds instant in the zone.
 export function slotOf(start, zone) {
-  const format = new Intl.DateTimeFormat('en-US', {
-    timeZone: zone, weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
-  });
+  const format = slotFormatter(zone);
   const parts = {};
   for (const part of format.formatToParts(new Date(start * 1000))) parts[part.type] = part.value;
   return {
