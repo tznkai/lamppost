@@ -1059,9 +1059,9 @@ def test_released_migrations_are_not_scanned(tmp_path):
     assert core_vocabulary_offenders(tmp_path) == []
 
 
-# The adapter's imports and the core's log keys (Task 12). The adapter may import the core's public modules, but never
+# The adapter's imports and the core's log keys. The adapter may import the core's public modules, but never
 # a private (`_`-prefixed) module or name of the core, of lamppost_sources or of lamppost_draw, and never lamppost_web.
-# lamppost_draw is the heatmap renderer, which the adapter may import through its public API (Phase 7).
+# lamppost_draw is the heatmap renderer, which the adapter may import through its public API.
 ADAPTER_FORBIDDEN = ("lamppost_web",)
 ADAPTER_PRIVATE_TOPS = ("lamppost", "lamppost_sources", "lamppost_draw")
 # The Fluxer id keys. Only the adapter registers them (lamppost_fluxer/__init__.py); the core may never log them.
@@ -1100,7 +1100,7 @@ def adapter_boundary_offenders(root: Path) -> list[str]:
     return sorted(offenders + private_reach_offenders(root, ADAPTER_PRIVATE_TOPS))
 
 
-# The web applet's imports (Phase 8). lamppost_web may import the core's public modules and its own package, and nothing
+# The web applet's imports. lamppost_web may import the core's public modules and its own package, and nothing
 # else of this repo: not the adapter, the drawing package, the game inputs or the client, and no `_`-prefixed module or
 # name of the core. The core never imports lamppost_web (CORE_FORBIDDEN).
 WEB_FORBIDDEN = ("lamppost_fluxer", "lamppost_draw", "lamppost_sources", "fluxer_panel", "fluxer_client")
@@ -1299,7 +1299,7 @@ def test_every_config_variable_is_documented():
     assert not missing, f"config variables missing from README.md or .env.example: {missing}"
 
 
-# The heatmap drawing helper (Phase 7). Pillow is imported only by the drawing packages (lamppost_draw, and
+# The heatmap drawing helper. Pillow is imported only by the drawing packages (lamppost_draw, and
 # lamppost_web if it ever needs it) and by tests/test_draw.py, which decodes the PNG it draws. lamppost_draw imports
 # from the project only lamppost.views and lamppost.stats.
 PIL_ALLOWED = ("src/lamppost_draw/", "src/lamppost_web/", "tests/test_draw.py")

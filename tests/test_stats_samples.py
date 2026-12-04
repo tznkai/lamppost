@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 K. Chen
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Sample writes from the server tick (stats Task 4): one raw sample per evaluation, classified by the plan's table,
+"""Sample writes from the server tick: one raw sample per evaluation, classified as in `stats/samples.py` `classify`,
 written outside the card lock, with a failed write logged by card id only."""
 
 from __future__ import annotations

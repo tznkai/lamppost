@@ -21,7 +21,7 @@ from tests.v10_fixture import seed_v10
 # count as a message id. A reaction's origin is a Fluxer message, so it is forbidden in a core table too.
 FORBIDDEN = re.compile(r"(^|_)(message_id|rendered_hash|content_hash)$")
 
-# Tables that still hold a forbidden column. Phase 5 has moved every one, so this set is empty.
+# Tables that still hold a forbidden column. Every one has moved, so this set is empty.
 PENDING: frozenset[str] = frozenset()
 
 
@@ -77,7 +77,7 @@ def test_no_core_table_holds_a_card_copy_or_board_message_column(tmp_path: Path)
 
 
 # The seeded id of each binding table, as seed_v10 writes it. The card, copy and board ids come from the earlier
-# phases' bindings, and the rest from this phase's.
+# earlier builds' bindings, and the rest from this build's.
 BINDINGS = {
     "card": ("SELECT card_id, message_id FROM fluxer_card_message", [(1, "5001")]),
     "copy": ("SELECT sub_id, message_id FROM fluxer_copy_message", [(1, "5002")]),

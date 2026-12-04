@@ -914,7 +914,7 @@ def test_the_embed_status_field_shows_the_requested_count() -> None:
     assert fields_of(embed)[text.FIELD_STATUS] == "Asleep · Requested · 2"
 
 
-# The play-now message (Phase 6): content, embed fields and the ended version -----------------------
+# The play-now message: content, embed fields and the ended version -----------------------
 
 def play_now(card: Card | None = None, **overrides: object) -> dict:
     options: dict[str, object] = {"role_id": None, "playing": 1, "ended": False, "instance_url": INSTANCE}

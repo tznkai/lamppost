@@ -315,7 +315,7 @@ async def test_set_series_recurrence_touches_only_that_series(db: Database) -> N
     assert (await _get(db, other)).recurrence is None
 
 
-# Presence and RSVP store (Phase 2) ------------------------------------------------------------------
+# Presence and RSVP store ------------------------------------------------------------------
 
 async def _presence(db: Database, session_id: int) -> list[tuple[str, str, int, bool]]:
     rows = await db.run(lambda c: sessions.presence_of(c, session_id))

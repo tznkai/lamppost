@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 K. Chen
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""The sweep and the fold (stats Task 5): buckets from raw samples, folded once into the grid by local weekday and
+"""The sweep and the fold: buckets from raw samples, folded once into the grid by local weekday and
 quarter-hour, with a 60 s grace before a bucket closes. Real database; Europe/Berlin cases follow the DST rules."""
 
 from __future__ import annotations

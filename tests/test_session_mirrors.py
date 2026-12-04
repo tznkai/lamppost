@@ -220,7 +220,7 @@ async def test_a_purge_scrub_patches_each_mirror_without_the_location(world: Sim
     assert LOCATION not in str((await mirror_patches(world, world.sub_b, session_id))[-1].payload)
 
 
-# Task 4: RSVPs from mirrors count once in the home roster. A far user's DM links the mirror, never the home message.
+# RSVPs from mirrors count once in the home roster. A far user's DM links the mirror, never the home message.
 FAR_USER = "1201"
 OTHER_FAR_USER = "1202"
 QUIET_FAR_USER = "1203"

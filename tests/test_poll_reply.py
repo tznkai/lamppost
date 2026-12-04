@@ -155,7 +155,7 @@ def test_poll_reasons_do_not_collide_with_session_time_reasons() -> None:
 
 
 def test_refusal_texts_start_capitalised_or_with_a_code_span() -> None:
-    # Phase 4 shows both sets as "Item N: {reason}", so each text starts the way a sentence does.
+    # The reason lists show both sets as "Item N: {reason}", so each text starts the way a sentence does.
     for source in (text.POLL_REPLY_REFUSED, text.SESSION_TIME_REFUSED):
         for reason, refusal in source.items():
             first = refusal[0]

@@ -201,7 +201,7 @@ def dm_texts(world: World, user_id: str) -> list[str]:
 
 async def seed_scope(world: World, card_id: int, sub_id: int) -> dict[str, int]:
     """Rows the scope owns: an upcoming session with one attendee going, an open poll, a live play-now post, and one
-    mirror of a home session. Each is set up through the Phase 1 stores."""
+    mirror of a home session. Each is set up through the session and poll stores."""
     def seed(conn: Any) -> dict[str, int]:
         home = shown_session(conn, card_id=card_id, guild_id=GAMES, channel_id=GAMES_CH, message_id=HOME_MSG,
                             starts_at=STARTS, ends_at=STARTS + 3600, proposer_id=ADMIN, now=NOW,

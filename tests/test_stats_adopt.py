@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 K. Chen
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""The adopt use case (stats Task 7): an archived server's grid is merged into a re-added one, once, by an admin."""
+"""The adopt use case: an archived server's grid is merged into a re-added one, once, by an admin."""
 
 from __future__ import annotations
 

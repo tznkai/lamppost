@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 K. Chen
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""The poll flow: starting a poll from 🗳️ (AC2) and, from Task 3 on, voting by typed reply (AC3, AC4). A real PollFlow,
+"""The poll flow: starting a poll from 🗳️ (AC2) and, voting by typed reply (AC3, AC4). A real PollFlow,
 PollPost and Interactions run against the fake REST server and a SQLite file. The clock moves only when a test moves
 it, and the edits are debounced with no delay. The emoji are written as escapes."""
 

@@ -215,7 +215,7 @@ async def test_the_board_lists_two_cards_in_sort_order_and_shows_a_status_change
     assert isinstance(alpha_server, ServerCard) and alpha_server.status == alpha_status
 
 
-# The archive: the plan's scenario through `lamppost.usecases.scopes` and FakeChatAdapter ---------------------------
+# The archive: the scenario through `lamppost.usecases.scopes` and FakeChatAdapter ---------------------------
 
 ARCHIVE_NOW = 1000.0
 ARCHIVE_HOME_GUILD = "3000"
@@ -225,7 +225,7 @@ ARCHIVE_SLOT = 5000
 
 @dataclass
 class ArchiveStore:
-    """The adapter's binding writes as the plan calls them. It records what was forgotten, and names the home channel."""
+    """The adapter's binding writes as the scope plan calls them. It records what was forgotten, and names the home channel."""
     cards_forgotten: list[int] = field(default_factory=list)
     copies_forgotten: list[tuple[int, ...]] = field(default_factory=list)
 

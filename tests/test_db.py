@@ -116,7 +116,7 @@ async def test_second_migration_backs_up_to_pre_next_and_keeps_rows(tmp_path: Pa
 
     real = dbmod.load_migrations()
     n = len(real)
-    # STRICT needs a datatype on every column, so the plan's literal "extra(x)" would fail before the backup check
+    # STRICT needs a datatype on every column, so the literal "extra(x)" would fail before the backup check
     monkeypatch.setattr(dbmod, "load_migrations", lambda: real + [(n + 1, "CREATE TABLE extra(x TEXT) STRICT;")])
     monkeypatch.setattr(dbmod, "LATEST_VERSION", n + 1)
 
@@ -713,7 +713,7 @@ def test_open_requires_an_explicit_extra_sets_argument(tmp_path: Path) -> None:
     assert list(tmp_path.iterdir()) == []
 
 
-# Ordered extra migrations and foreign-keys-off rebuilds (Task 7) -------------------------------------
+# Ordered extra migrations and foreign-keys-off rebuilds -------------------------------------
 
 AFTER_11 = "-- after-core: 11\n"
 FK_OFF = "-- foreign-keys: off\n"
@@ -889,7 +889,7 @@ def test_the_same_rebuild_without_the_header_fails_on_the_restrict_child(tmp_pat
 
 
 # A tagged migration pending exactly at its core version (the file was left at core N by a crash between the
-# core and the extra commit, or by a Phase 2 build) must run; only a file past N is refused.
+# core and the extra commit, or by a core-11 build) must run; only a file past N is refused.
 
 def test_fluxer_0001_runs_on_a_file_left_exactly_at_core_11(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from tests.v10_fixture import COPY_CHANNEL, GAMES_CHANNEL, HASH, seed_v10

@@ -78,7 +78,7 @@ async def test_no_members_gives_no_holders(fake, session):
     assert await role_holders(FluxerREST(session, api, TOKEN), GUILD, ROLE) == []
 
 
-# Failures refuse the start instead of returning a partial list (used by AC2.8 in Phase 4)
+# Failures refuse the start instead of returning a partial list (used by AC2.8)
 
 
 @pytest.mark.parametrize("status", [403, 500])

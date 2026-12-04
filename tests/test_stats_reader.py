@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 K. Chen
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""The stats reader (stats Task 7): plain SQL over the stats tables, synchronous so the web applet can use it."""
+"""The stats reader: plain SQL over the stats tables, synchronous so the web applet can use it."""
 
 from __future__ import annotations
 

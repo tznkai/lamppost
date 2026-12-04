@@ -409,7 +409,7 @@ def test_poll_ballot_size_zero_gives_the_exact_message():
     assert str(info.value) == "POLL_BALLOT_SIZE must be an integer from 1 to 20"
 
 
-# Player statistics (stats Task 9): the defaults come from the core constants, and a bad value names its variable only.
+# Player statistics: the defaults come from the core constants, and a bad value names its variable only.
 
 
 def test_stats_defaults_are_applied():

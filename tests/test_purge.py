@@ -953,7 +953,7 @@ async def test_checkpoint_failure_after_commit_reports_not_ok_and_keeps_the_rows
     assert await db.run(lambda c: _count(c, "rsvps")) == 0
 
 
-# Stats retention (stats Task 6): samples past their retention, buckets past 14 days and the rows of archived servers
+# Stats retention: samples past their retention, buckets past 14 days and the rows of archived servers
 # go; the grid stays. Cutoffs are strict, as elsewhere in the purge.
 
 STAT_BUCKET_RETENTION = 14 * DAY

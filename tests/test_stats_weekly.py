@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 K. Chen
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""The weekly report job (stats Task 8): once per week, claimed before it publishes, never raises. Real database; the
+"""The weekly report job: once per week, claimed before it publishes, never raises. Real database; the
 clock is a stub and the chat and sinks are fakes."""
 
 from __future__ import annotations
