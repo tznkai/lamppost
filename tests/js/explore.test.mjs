@@ -7,7 +7,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  blocksFromCuts, bucketsInRange, combineGrids, cutsOf, filterBuckets, matchingStarts, maskGrid,
+  activeCell, blocksFromCuts, bucketsInRange, clampCut, combineGrids, cutBounds, cutsOf, filterBuckets, keyCut,
+  matchingStarts, maskGrid,
 } from '../../src/lamppost_web/static/explore.mjs';
 import { emptyGrid } from '../../src/lamppost_web/static/heatmap_data.mjs';
 import { parseTemplate } from '../../src/lamppost_web/static/template.mjs';
@@ -81,4 +82,43 @@ test('filterBuckets keeps the buckets on the chosen weekdays and within the hour
   assert.deepEqual(filterBuckets(buckets, 'Europe/Berlin', [0], 14, 15), [{ start: mondayAfternoon }]);
   assert.deepEqual(filterBuckets(buckets, 'Europe/Berlin', [0, 1], 15, 24), []);
   assert.deepEqual(filterBuckets(buckets, 'Europe/Berlin', [0, 1], 0, 24), buckets);
+});
+
+test('activeCell keeps a cell whose block exists in the template, and drops one that does not', () => {
+  const blocks = parseTemplate('02:00,08:00,15:00-24:00/15m');
+  assert.deepEqual(activeCell({ weekday: 2, block: 1 }, blocks), { weekday: 2, block: 1 });
+  assert.equal(activeCell({ weekday: 0, block: blocks.length }, blocks), null);
+  assert.equal(activeCell({ weekday: 0, block: 999999 }, parseTemplate('')), null);
+  assert.equal(activeCell(null, blocks), null);
+});
+
+test('cutBounds keeps each boundary between its neighbours, from 00:15 (slot 1) to 23:45 (slot 95)', () => {
+  assert.deepEqual(cutBounds([8, 32], 0), { low: 1, high: 31 });
+  assert.deepEqual(cutBounds([8, 32], 1), { low: 9, high: 95 });
+  assert.deepEqual(cutBounds([8], 0), { low: 1, high: 95 });
+  assert.deepEqual(cutBounds([95], 0), { low: 1, high: 95 });
+});
+
+test('clampCut moves a boundary towards a slot but never past its neighbour or the day ends', () => {
+  assert.equal(clampCut([8, 32], 0, 40), 31);
+  assert.equal(clampCut([8, 32], 0, -5), 1);
+  assert.equal(clampCut([8, 32], 0, 20), 20);
+  assert.equal(clampCut([8, 32], 1, 2), 9);
+  assert.equal(clampCut([8, 32], 1, 96), 95);
+});
+
+test('keyCut moves a boundary one quarter-hour with the arrow keys, and to its limits with Home and End', () => {
+  assert.equal(keyCut([8, 32], 0, 'ArrowRight'), 9);
+  assert.equal(keyCut([8, 32], 0, 'ArrowLeft'), 7);
+  assert.equal(keyCut([8, 32], 0, 'Home'), 1);
+  assert.equal(keyCut([8, 32], 0, 'End'), 31);
+  assert.equal(keyCut([8, 32], 1, 'Home'), 9);
+  assert.equal(keyCut([8, 32], 1, 'End'), 95);
+});
+
+test('keyCut keeps a boundary at its limit and ignores keys it does not use', () => {
+  assert.equal(keyCut([1], 0, 'ArrowLeft'), 1);
+  assert.equal(keyCut([95], 0, 'ArrowRight'), 95);
+  assert.equal(keyCut([8], 0, 'a'), null);
+  assert.equal(keyCut([8], 0, 'Enter'), null);
 });

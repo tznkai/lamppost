@@ -66,3 +66,36 @@ export function matchingStarts(buckets, cell, blocks, zone) {
   }
   return starts;
 }
+
+// The cell when its block is one of the template's blocks, else null. A cell from an older template may name a block
+// the current one does not have.
+export function activeCell(cell, blocks) {
+  if (cell === null || cell.block >= blocks.length) return null;
+  return cell;
+}
+
+// The range a boundary may move in, as cut slots: above its lower neighbour (or 00:15) and below its upper one (or
+// 23:45). Cuts are strictly increasing, so the range is never empty.
+export function cutBounds(cuts, index) {
+  const low = index === 0 ? 1 : cuts[index - 1] + 1;
+  const high = index === cuts.length - 1 ? SLOTS - 1 : cuts[index + 1] - 1;
+  return { low, high };
+}
+
+// The slot a boundary moves to, kept inside its bounds.
+export function clampCut(cuts, index, raw) {
+  const { low, high } = cutBounds(cuts, index);
+  return Math.min(high, Math.max(low, raw));
+}
+
+// The slot a boundary moves to for a key: ArrowLeft and ArrowRight move one quarter-hour, Home and End go to the
+// bounds. Null for any other key, so the caller leaves it alone.
+export function keyCut(cuts, index, key) {
+  const { low, high } = cutBounds(cuts, index);
+  const current = cuts[index];
+  if (key === 'ArrowLeft') return clampCut(cuts, index, current - 1);
+  if (key === 'ArrowRight') return clampCut(cuts, index, current + 1);
+  if (key === 'Home') return low;
+  if (key === 'End') return high;
+  return null;
+}
