@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The template editor: a text field validated with parseTemplate, draggable boundary handles on a quarter-hour track,
 // and a copy button. A handle is placed with the CSSOM (style.left), which the CSP allows. A boundary snaps to whole
-// quarter hours and stays strictly between its neighbours, so the template always parses.
+// quarter hours and stays strictly between its neighbours, so the template always parses. A handle is also a
+// keyboard slider: ArrowLeft and ArrowRight move it one quarter-hour, Home and End move it to its limits.
 
-import { blocksFromCuts, cutsOf } from './explore.mjs';
-import { formatTemplate, parseTemplate, SLOTS, TemplateError } from './template.mjs';
+import { blocksFromCuts, clampCut, cutBounds, cutsOf, keyCut } from './explore.mjs';
+import { formatTemplate, parseTemplate, SLOTS, slotLabel, TemplateError } from './template.mjs';
 
 export class TemplateEditor {
   constructor({ input, error, track, copy, status }, { onTemplate }) {
@@ -63,15 +64,19 @@ export class TemplateEditor {
   }
 
   // One handle per cut. Handles are rebuilt only when their number changes; a move only repositions them, so the
-  // element that holds the pointer stays in the page.
+  // element that holds the pointer or the focus stays in the page.
   syncHandles() {
     if (this.track.children.length !== this.cuts.length) {
       this.track.replaceChildren(...this.cuts.map((_, index) => this.makeHandle(index)));
     }
     this.cuts.forEach((cut, index) => {
       const handle = this.track.children[index];
+      const { low, high } = cutBounds(this.cuts, index);
       handle.dataset.slot = String(cut);
+      handle.setAttribute('aria-valuemin', String(low));
+      handle.setAttribute('aria-valuemax', String(high));
       handle.setAttribute('aria-valuenow', String(cut));
+      handle.setAttribute('aria-valuetext', slotLabel(cut));
       handle.style.left = `${(cut / SLOTS) * 100}%`;
     });
   }
@@ -81,12 +86,13 @@ export class TemplateEditor {
     handle.className = 'handle';
     handle.dataset.testid = `boundary-${index}`;
     handle.setAttribute('role', 'slider');
-    handle.setAttribute('aria-valuemin', '1');
-    handle.setAttribute('aria-valuemax', String(SLOTS - 1));
+    handle.setAttribute('aria-label', `Block boundary ${index + 1}`);
+    handle.tabIndex = 0;
     handle.addEventListener('pointerdown', (event) => this.startDrag(event, index));
     handle.addEventListener('pointermove', (event) => this.moveDrag(event));
     handle.addEventListener('pointerup', () => this.endDrag());
     handle.addEventListener('pointercancel', () => this.endDrag());
+    handle.addEventListener('keydown', (event) => this.handleKey(event, index));
     return handle;
   }
 
@@ -100,11 +106,24 @@ export class TemplateEditor {
     const rect = this.track.getBoundingClientRect();
     if (rect.width === 0) return;
     const raw = Math.round(((event.clientX - rect.left) / rect.width) * SLOTS);
-    const low = this.dragging === 0 ? 1 : this.cuts[this.dragging - 1] + 1;
-    const high = this.dragging === this.cuts.length - 1 ? SLOTS - 1 : this.cuts[this.dragging + 1] - 1;
-    const cut = Math.min(high, Math.max(low, raw));
-    if (cut === this.cuts[this.dragging]) return;
-    this.cuts[this.dragging] = cut;
+    this.setCut(this.dragging, clampCut(this.cuts, this.dragging, raw));
+  }
+
+  endDrag() {
+    this.dragging = null;
+  }
+
+  handleKey(event, index) {
+    const cut = keyCut(this.cuts, index, event.key);
+    if (cut === null) return;
+    event.preventDefault();
+    this.setCut(index, cut);
+  }
+
+  // Moves one boundary to a slot the caller has already kept inside its bounds, then shows and reports the template.
+  setCut(index, cut) {
+    if (cut === this.cuts[index]) return;
+    this.cuts[index] = cut;
     this.blocks = blocksFromCuts(this.cuts);
     const text = formatTemplate(this.blocks);
     this.input.value = text;
@@ -112,10 +131,6 @@ export class TemplateEditor {
     this.showError('');
     this.syncHandles();
     this.onTemplate(text);
-  }
-
-  endDrag() {
-    this.dragging = null;
   }
 
   async copy() {
