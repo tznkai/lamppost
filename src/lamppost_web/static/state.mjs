@@ -33,10 +33,11 @@ export function defaultState() {
 }
 
 // The buckets' window [from, to] in epoch seconds. The end is the chosen end, or the anchor (the moment the page
-// loaded), so the same state asks for the same buckets for as long as the page is open.
+// loaded), so the same state asks for the same buckets for as long as the page is open. A chosen start that is not
+// before the end is ignored, so the window is never inverted (the server answers an inverted window with a 400).
 export function windowOf(state, anchor) {
   const to = state.to ?? anchor;
-  const from = state.from ?? to - WINDOW_S;
+  const from = Number.isFinite(state.from) && state.from < to ? state.from : to - WINDOW_S;
   return [Math.max(from, to - WINDOW_S), to];
 }
 

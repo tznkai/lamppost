@@ -33,6 +33,16 @@ test('a chosen end is the window end, and the start stays 14 days before it', ()
   assert.deepEqual(windowOf(state, ANCHOR), [ANCHOR - 86400 - WINDOW_S, ANCHOR - 86400]);
 });
 
+test('a chosen start after the anchor, with no end, is ignored: the window is 14 days before the anchor', () => {
+  const state = { ...defaultState(), from: ANCHOR + 432000 };
+  assert.deepEqual(windowOf(state, ANCHOR), [ANCHOR - WINDOW_S, ANCHOR]);
+});
+
+test('a chosen start after the chosen end is ignored: the window is 14 days before that end', () => {
+  const state = { ...defaultState(), from: ANCHOR - 86400, to: ANCHOR - 2 * 86400 };
+  assert.deepEqual(windowOf(state, ANCHOR), [ANCHOR - 2 * 86400 - WINDOW_S, ANCHOR - 2 * 86400]);
+});
+
 test('a load for the same window and id is fetched once', async () => {
   const cache = new BucketCache();
   let fetches = 0;
