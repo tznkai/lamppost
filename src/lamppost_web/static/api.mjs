@@ -1,13 +1,31 @@
 // SPDX-FileCopyrightText: 2026 K. Chen
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// fetch wrappers for the four JSON routes. Each returns the parsed body or throws with the HTTP status.
+// fetch wrappers for the four JSON routes. Each returns the parsed body. A request that fails for any reason the page
+// can show (the network, an HTTP status, a body that is not JSON) rejects with a LoadError; any other error is not
+// one, so a bug in the page is not reported as a failed request.
+
+export class LoadError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'LoadError';
+  }
+}
 
 async function getJson(url) {
-  const response = await fetch(url, { headers: { Accept: 'application/json' }, cache: 'no-store' });
-  if (!response.ok) {
-    throw new Error(`request failed with status ${response.status}`);
+  let response;
+  try {
+    response = await fetch(url, { headers: { Accept: 'application/json' }, cache: 'no-store' });
+  } catch {
+    throw new LoadError('the request did not reach the server');
   }
-  return response.json();
+  if (!response.ok) {
+    throw new LoadError(`request failed with status ${response.status}`);
+  }
+  try {
+    return await response.json();
+  } catch {
+    throw new LoadError('the reply was not JSON');
+  }
 }
 
 export function fetchServers() {
