@@ -787,7 +787,25 @@ That is not a refusal and does not quarantine anything.
 ### v0.6.0
 
 - The project was called Fluxer Activity Panel up to v0.5.0. It is now renamed LampPost. Its distribution and package
-  names are `lamppost` and `lamppost_fluxer`. Behaviour is unchanged, and no configuration change is needed.
+  names are `lamppost` and `lamppost_fluxer`. Existing cards, sessions, polls and settings carry over, and no
+  configuration change is required.
+- Player statistics. Each evaluation of a server with a probe records a player sample. The samples become 15-minute
+  buckets and a long-term weekday grid (see Player statistics). Once a week, at `STATS_WEEKLY_AT`, every card and
+  active copy gets a heatmap image of its typical week, and one "weekly stats updated" message goes to
+  `STATS_ANNOUNCE_CHANNEL_ID` (the games channel by default), mentioning nobody. The image needs Pillow, the optional
+  `lamppost[draw]` extra; without it the weekly image is skipped and everything else works. The bot needs Attach Files
+  (`ATTACH_FILES`) for the image. `!card stats adopt <new> <old>` moves an archived server's grid into a re-added one.
+- New optional variables: `STATS_CARRY_SECONDS`, `STATS_SAMPLE_RETENTION_SECONDS`, `STATS_HEATMAP_BLOCKS`,
+  `STATS_WEEKLY_AT` and `STATS_ANNOUNCE_CHANNEL_ID`. Their defaults work as they are.
+- Web applet. `python -m lamppost_web` (the optional `lamppost[web]` extra) serves a read-only page of the statistics
+  as its own process, bound to `127.0.0.1:8086` by default (`WEB_BIND`, `WEB_PORT`). It has no login, so put forward
+  auth in front of it if it is reachable by others (see Web applet).
+- Back up the database before upgrading. The bot also writes a `.pre-v11` copy beside the database before it applies
+  the migrations. The core schema moves to 16, and the Fluxer message ids move into the bot's own tables (component
+  `fluxer`, version 5). v0.5.0 refuses the upgraded database (exit 3, reason `schema_newer`) and leaves the file
+  unchanged, so a downgrade means restoring the `.pre-v11` backup.
+- Log changes: the poll event `poll_reaction` is now `poll_action`, and `subscription_paused` logs the channel as
+  `place_id`.
 
 #### Upgrading from Fluxer Activity Panel
 
