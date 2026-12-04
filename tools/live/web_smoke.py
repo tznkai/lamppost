@@ -11,8 +11,10 @@ CSP report, apart from the reports the checks cause on purpose: the positive con
 report of the one refused request. Each of those is removed from the recorder once its check has seen it.
 
 Positions come from the charts' own layout constants (CHART_LAYOUT and HEATMAP_GRID, exported by the static modules)
-and from the element's bounding box. What stays pixel-based: the brush icon, placed from the toolbox's right edge with
-its item size and gap, and the drag distances, which are fractions of the chart's width and height.
+and from the element's bounding box. Two things are not from a public position: the brush icon is located in the
+chart's render tree (ECharts' zrender display list, read in the page) because the toolbox does not report its icons,
+and the slider's left handle is clicked at an offset that was probed for this layout, since ECharts does not report a
+handle either. The drag distances are fractions of the chart's width and height.
 
 It needs no Fluxer .env, so it does not use _live.live(). It is never run by CI.
 
@@ -214,6 +216,38 @@ def fetch_layout(page: Any) -> dict[str, Any]:
     }""")
 
 
+# The toolbox icons, in the chart's canvas coordinates, from the render tree: every path in the toolbox band at the top
+# right, left to right. The first is the brush (lineX), then the clear and the restore icons. The band is the layout's
+# toolbox top plus two item sizes, so the plot area's paths are not counted.
+TOOLBOX_ICONS_JS = """async (band) => {
+    const echarts = await import('/static/vendor/echarts.esm.min.mjs');
+    const chart = echarts.getInstanceByDom(document.querySelector('[data-testid="timeseries-chart"]'));
+    const zr = chart.getZr();
+    const icons = [];
+    for (const el of zr.storage.getDisplayList(true)) {
+        if (el.type !== 'path') continue;
+        const r = el.getBoundingRect();
+        const m = el.getComputedTransform();
+        const corners = [[r.x, r.y], [r.x + r.width, r.y], [r.x, r.y + r.height], [r.x + r.width, r.y + r.height]]
+            .map(([x, y]) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]]);
+        const xs = corners.map((p) => p[0]);
+        const ys = corners.map((p) => p[1]);
+        const x0 = Math.min(...xs);
+        const y0 = Math.min(...ys);
+        if (y0 < band && x0 > zr.getWidth() / 2) icons.push([x0, y0, Math.max(...xs) - x0, Math.max(...ys) - y0]);
+    }
+    return icons.sort((a, b) => a[0] - b[0]);
+}"""
+
+
+def toolbox_brush_point(page: Any, layout: dict[str, Any]) -> tuple[float, float]:
+    toolbox = layout["chart"]["toolbox"]
+    icons = page.evaluate(TOOLBOX_ICONS_JS, toolbox["top"] + 2 * toolbox["itemSize"])
+    require(len(icons) >= 1, "the toolbox icons are not in the chart's render tree")
+    x, y, width, height = icons[0]
+    return x + width / 2, y + height / 2
+
+
 # The chart's pixels are copied to an offscreen canvas first, so reading them never touches the chart's own context.
 PIXELS_JS = """(testid) => {
     const root = document.querySelector(`[data-testid="${testid}"]`);
@@ -356,6 +390,8 @@ class Steps:
         # checks below would pass for a broken listener. The report is removed afterwards, so it counts for nothing.
         page = self.page
         before = len(self.recorder.messages)
+        # The evaluation runs outside the page's own script, which the policy does not stop from setting the attribute,
+        # but the browser still reports it. The check asserts the report, then clears the attribute and the reports.
         page.evaluate("() => document.body.setAttribute('style', 'color: red')")
         deadline = time.monotonic() + 5
         while time.monotonic() < deadline and not any(
@@ -363,9 +399,9 @@ class Steps:
             page.wait_for_timeout(100)
         require(any(CSP_MARK in text for _, text in self.recorder.messages[before:]),
                 "the CSP listener recorded no violation for the style attribute")
-        require(page.locator("body").get_attribute("style") is None, "the style attribute was applied")
+        page.evaluate("() => document.body.removeAttribute('style')")
         self.recorder.messages[before:] = [item for item in self.recorder.messages[before:]
-                                           if CSP_MARK not in item[1]]
+                                           if CSP_MARK not in item[1] and "Content Security Policy" not in item[1]]
 
     def no_errors_so_far(self) -> None:
         self.assert_no_errors()
@@ -403,8 +439,10 @@ class Steps:
         box = page.get_by_test_id("timeseries-chart").bounding_box()
         require(box is not None, "the time-series chart has no box")
         chart = self.layout["chart"]
-        handle_y = box["y"] + box["height"] - chart["slider"]["bottom"] - chart["slider"]["height"] / 2
-        left = (box["x"] + chart["grid"]["left"], handle_y)   # the slider's left handle at the full range
+        # The slider's left handle at the full range. The track's left edge and centre come from the layout; ECharts
+        # draws the handle 4 px inside and 4 px above them, a probed offset for this layout (ECharts does not report it).
+        handle_y = box["y"] + box["height"] - chart["slider"]["bottom"] - chart["slider"]["height"] / 2 - 4
+        left = (box["x"] + chart["grid"]["left"] + 4, handle_y)
         drag(page, left, (box["x"] + box["width"] * 0.35, handle_y))
         wait_for_range_change(page, before)
         require(hash_params(page).get("r", "") != "", "the zoom did not reach the hash")
@@ -418,12 +456,8 @@ class Steps:
         range_before = page_state(page).get("range")
         box = page.get_by_test_id("timeseries-chart").bounding_box()
         require(box is not None, "the time-series chart has no box")
-        toolbox = self.layout["chart"]["toolbox"]
-        # The toolbox places its icons from its right edge: the brush is the first of two, one gap before the last.
-        icon_x = box["x"] + box["width"] - toolbox["right"] - toolbox["itemSize"] - toolbox["itemGap"] \
-            - toolbox["itemSize"] / 2
-        icon_y = box["y"] + toolbox["top"] + toolbox["itemSize"] / 2
-        page.mouse.click(icon_x, icon_y)
+        icon_x, icon_y = toolbox_brush_point(page, self.layout)
+        page.mouse.click(box["x"] + icon_x, box["y"] + icon_y)
         drag(page, (box["x"] + box["width"] * 0.3, box["y"] + box["height"] * 0.4),
              (box["x"] + box["width"] * 0.6, box["y"] + box["height"] * 0.4))
         wait_for_range_change(page, range_before)
