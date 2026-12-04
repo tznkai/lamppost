@@ -10,6 +10,9 @@ import { slotLabel } from './template.mjs';
 
 const WEEKDAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
+// The plot area in pixels from the element's edges. The smoke check places its mouse on a cell from these.
+export const HEATMAP_GRID = { left: 52, right: 16, top: 16, bottom: 72 };
+
 export class HeatmapChart {
   constructor(element, { onCell }) {
     this.onCell = onCell;
@@ -46,7 +49,7 @@ export class HeatmapChart {
           return `${WEEKDAY_NAMES[weekday]} ${slotLabel(x0)}-${slotLabel(x1)}\n${Number(value).toFixed(1)} players`;
         },
       },
-      grid: { left: 52, right: 16, top: 16, bottom: 72 },
+      grid: { ...HEATMAP_GRID },
       xAxis: {
         type: 'value', min: 0, max: 96, interval: 8,
         axisLabel: { formatter: (value) => slotLabel(value) },
