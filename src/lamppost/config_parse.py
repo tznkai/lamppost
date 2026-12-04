@@ -11,6 +11,8 @@ import re
 from collections.abc import Mapping
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from lamppost.stats.template import ASCII_WHITESPACE
+
 LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
 POSITIVE_INT = re.compile(r"[1-9][0-9]{0,9}")
 
@@ -20,7 +22,8 @@ class ConfigParseError(ValueError):
 
 
 def opt(env: Mapping[str, str], name: str) -> str | None:
-    value = env.get(name, "").strip()
+    # ASCII whitespace only: str.strip() would also drop control characters such as \x1c, which are values.
+    value = env.get(name, "").strip(ASCII_WHITESPACE)
     return value or None
 
 

@@ -10,7 +10,7 @@ Paths are relative to this directory.
 ## Token handling
 
 - `src/lamppost_fluxer/config.py:28` `_TOKEN = re.compile(` — the token must be printable ASCII with no spaces, because it is placed in an `Authorization` header.
-- `src/lamppost/config_parse.py:19` `Message names the variable, never its value.` — configuration errors name the variable, so a bad token is reported without being echoed. This is the docstring's intent; the enforcement is in the raise lines below.
+- `src/lamppost/config_parse.py:21` `Message names the variable, never its value.` — configuration errors name the variable, so a bad token is reported without being echoed. This is the docstring's intent; the enforcement is in the raise lines below.
 - `src/lamppost_fluxer/config.py:160` `raise ConfigError("FLUXER_TOKEN must be printable ASCII without spaces")` — the bad-token message states the rule and names the variable, and it never includes the token.
 - `src/lamppost_fluxer/config.py:42` `raise ConfigError(message) from None` — a URL that fails to parse raises the generic message, and the parser's own text (which may echo the value) is dropped.
 - `src/lamppost_fluxer/config.py:101` `token: str = field(repr=False)` — the token is left out of `repr(Config)`, so a logged or printed config does not show it.

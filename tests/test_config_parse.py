@@ -15,6 +15,14 @@ def test_opt_strips_and_treats_blank_as_unset():
     assert opt({}, "A") is None
 
 
+def test_opt_strips_only_ascii_whitespace_so_a_control_character_is_a_value():
+    # \x1c (file separator) is whitespace to str.strip(), but not ASCII whitespace: it is a value, not an unset one.
+    assert opt({"A": "\x1c"}, "A") == "\x1c"
+    assert opt({"A": " \x1cx\x1c "}, "A") == "\x1cx\x1c"
+    assert opt({"A": "\u00a0"}, "A") == "\u00a0"
+    assert opt({"A": "\t\r\n\f\v "}, "A") is None
+
+
 def test_positive_int_reads_the_default_and_the_value():
     assert positive_int({}, "N", "60") == 60
     assert positive_int({"N": "7"}, "N", "60") == 7
