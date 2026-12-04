@@ -352,18 +352,22 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 
 ## Web applet
 
-- `src/lamppost_web/app.py:112` `async def _security_headers(` — the one place the policy is set. It runs for every response through `on_response_prepare`, so the API, the index and the static files all carry the CSP and the two extra headers.
-- `src/lamppost_web/app.py:113` `response.headers["Content-Security-Policy"] = CSP` — the CSP value is `default-src 'self'` with no inline script or style allowed, so a script or style that the page writes into markup is refused by the browser.
-- `src/lamppost_web/app.py:121` `app.on_response_prepare.append(_security_headers)` — the header hook is registered on the application. A route added later gets the headers without an extra step.
+- `src/lamppost_web/app.py:132` `async def _security_headers(` — the one place the policy is set. It runs for every response through `on_response_prepare`, so the API, the index and the static files all carry the CSP and the two extra headers.
+- `src/lamppost_web/app.py:133` `response.headers["Content-Security-Policy"] = CSP` — the CSP value is `default-src 'self'` with no inline script or style allowed, so a script or style that the page writes into markup is refused by the browser.
+- `src/lamppost_web/app.py:143` `app.on_response_prepare.append(_security_headers)` — the header hook is registered on the application. A route added later gets the headers without an extra step.
 - `src/lamppost_web/store.py:21` `uri = f"{path.resolve().as_uri()}?mode=ro"` — the applet's database connection is read-only at the SQLite level, so a write fails and leaves the file as it is.
 - `src/lamppost_web/store.py:23` `PRAGMA query_only = ON` — a second guard on the same connection, so a write is refused even if the URI flag were dropped.
 - `src/lamppost_web/store.py:39` `if found != LATEST_VERSION:` — `check_schema` refuses any core version that is not the one this build was made for, so the applet never reads a schema it does not know.
-- `src/lamppost_web/__main__.py:36` `if not config.db_path.is_file():` — a missing database is refused before any connection is opened, so the read-only open cannot create the file.
+- `src/lamppost_web/__main__.py:38` `if not config.db_path.is_file():` — a missing database is refused before any connection is opened, so the read-only open cannot create the file.
 - `src/lamppost_web/app.py:66` `raise _BadParameter(name)` — a query name outside the route's allowlist returns 400 with the name, before any database read.
-- `src/lamppost_web/app.py:80` `if DIGITS.fullmatch(raw) is None:` — `server`, `from` and `to` take only ASCII digits, so a signed, fractional or padded value is refused and never reaches SQL.
-- `src/lamppost_web/app.py:154` `if since >= until:` — an empty or reversed window is refused with 400, so the bucket query always has a positive range.
-- `src/lamppost_web/app.py:156` `since = max(since, until - WINDOW_SECONDS)` — the bucket window is capped at 14 days, whatever `from` asks for.
-- `src/lamppost_web/__main__.py:52` `web.run_app(app, host=config.bind, port=config.port, print=None, access_log=None)` — the aiohttp access log is off, so request paths and queries are not written to the log.
+- `src/lamppost_web/app.py:80` `if DIGITS.fullmatch(raw) is None:` — `server`, `from` and `to` take only ASCII digits, so a signed, fractional or space-padded value is refused and never reaches SQL.
+- `src/lamppost_web/app.py:177` `if since >= until:` — an empty or reversed window is refused with 400, so the bucket query always has a positive range.
+- `src/lamppost_web/app.py:179` `since = max(since, until - WINDOW_SECONDS)` — the bucket window is capped at 14 days, whatever `from` asks for.
+- `src/lamppost_web/__main__.py:55` `web.run_app(app, host=config.bind, port=config.port, print=None, access_log=None)` — the aiohttp access log is off, so request paths and queries are not written to the log.
+- `src/lamppost_web/logs.py:17` `class ProtocolRecordFilter(logging.Filter):` — aiohttp logs a malformed request with the peer address and the request bytes, and an unhandled error with its traceback. The filter rewrites every record from the `aiohttp` loggers to one fixed event, and drops the message, its arguments, the traceback and the stack, so neither the address nor a client byte reaches the log.
+- `src/lamppost_web/logs.py:38` `handler.addFilter(ProtocolRecordFilter())` — the filter sits on the web process's one handler, so it sees aiohttp's records whichever logger they came from.
+- `src/lamppost_web/app.py:98` `async def _map_errors(` — the last line of defence on every route. A database error or a schema mismatch is a JSON 503, any other error a JSON 500, so aiohttp never logs an unhandled exception with its traceback.
+- `src/lamppost_web/app.py:151` `check_schema(conn)` — the schema is checked on every request, not only at start-up, so a migration made after start is refused instead of being read by the old reader.
 
 ## Private denylist
 

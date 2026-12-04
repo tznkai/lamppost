@@ -8,7 +8,6 @@ from __future__ import annotations
 import asyncio
 import functools
 import logging
-import mimetypes
 import re
 import sqlite3
 import time
@@ -23,6 +22,7 @@ from lamppost.stats.reader import WINDOW_SECONDS, SqliteStatsReader
 from lamppost.stats.template import format_template
 from lamppost.stats.timeline import BucketStats
 from lamppost_web.config import WebConfig
+from lamppost_web.store import SchemaMismatch, check_schema
 
 log = logging.getLogger(__name__)
 CSP = "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; object-src 'none'"
@@ -95,6 +95,26 @@ def _bucket_json(bucket: BucketStats) -> dict[str, Any]:
 
 
 @web.middleware
+async def _map_errors(request: web.Request, handler: Callable[[web.Request], Awaitable[web.StreamResponse]]):
+    """Covers every route, so aiohttp never sees an unhandled exception (its log of one carries the traceback). A
+    database error or a schema mismatch is a 503, any other error a 500. Each logs one fixed event with the exception's
+    type name as its reason, never its message."""
+    try:
+        return await handler(request)
+    except web.HTTPException:
+        raise
+    except SchemaMismatch as exc:
+        log_event(log, "web_schema_mismatch", level=logging.ERROR, code=exc.found)
+        return web.json_response({"error": "schema_mismatch"}, status=503)
+    except sqlite3.Error as exc:
+        log_event(log, "web_database_error", level=logging.ERROR, reason=type(exc).__name__)
+        return web.json_response({"error": "database_unavailable"}, status=503)
+    except Exception as exc:  # noqa: BLE001 - the last line of defence for every route
+        log_event(log, "web_request_failed", level=logging.ERROR, reason=type(exc).__name__)
+        return web.json_response({"error": "request_failed"}, status=500)
+
+
+@web.middleware
 async def _log_request(request: web.Request, handler: Callable[[web.Request], Awaitable[web.StreamResponse]]):
     started = time.perf_counter()
     status = 500
@@ -116,8 +136,10 @@ async def _security_headers(request: web.Request, response: web.StreamResponse) 
 
 
 def make_app(config: WebConfig, *, conn_factory: ConnFactory, clock: Clock = time.time) -> web.Application:
-    mimetypes.add_type("text/javascript", ".mjs")
-    app = web.Application(middlewares=[_log_request])
+    # Module scripts are served as text/javascript: aiohttp's FileResponse has its own MIME table, and it maps .mjs
+    # because CPython 3.12 and later know that type. test_the_index_page_is_served_and_module_scripts_are_text_javascript
+    # guards it. The request log (_log_request) is outermost, so it records the status the client got.
+    app = web.Application(middlewares=[_log_request, _map_errors])
     app.on_response_prepare.append(_security_headers)
 
     async def read(fn: Callable[[SqliteStatsReader], Any]) -> Any:
@@ -126,6 +148,7 @@ def make_app(config: WebConfig, *, conn_factory: ConnFactory, clock: Clock = tim
         def run() -> Any:
             conn = conn_factory()
             try:
+                check_schema(conn)      # every request, not only at startup: a bot upgrade can migrate under us
                 return fn(SqliteStatsReader(conn, tz=config.session_time_zone, blocks=config.stats_heatmap_blocks,
                                             now=now))
             finally:

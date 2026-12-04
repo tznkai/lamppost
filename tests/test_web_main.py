@@ -4,6 +4,7 @@
 
 import json
 import os
+import socket
 import subprocess
 import sys
 from pathlib import Path
@@ -60,8 +61,24 @@ def test_a_bad_heatmap_template_exits_2_and_names_the_variable(tmp_path):
 def test_a_missing_database_exits_3_and_creates_no_file(tmp_path):
     result = run_web(tmp_path)
     assert result.returncode == 3
+    events = [json.loads(line)["event"] for line in result.stdout.splitlines() if line.strip()]
+    assert events == ["web_database_missing"]
     assert not (tmp_path / "data" / "panel.db").exists()
     assert not (tmp_path / "data").exists()
+
+
+def test_a_port_already_in_use_exits_1_with_one_record_and_no_address(tmp_path):
+    path = tmp_path / "data" / "panel.db"
+    open_database(path).close()
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as holder:
+        holder.bind(("127.0.0.1", 0))
+        holder.listen(1)
+        port = holder.getsockname()[1]
+        result = run_web(tmp_path, WEB_PORT=str(port))
+    assert result.returncode == 1
+    events = [json.loads(line)["event"] for line in result.stdout.splitlines() if line.strip()]
+    assert events == ["web_bind_failed"]
+    assert "127.0.0.1" not in result.stdout and "127.0.0.1" not in result.stderr
 
 
 def test_a_core_schema_mismatch_exits_3_with_one_record_and_leaves_the_file_alone(tmp_path):

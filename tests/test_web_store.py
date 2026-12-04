@@ -70,3 +70,28 @@ def test_a_core_version_one_off_either_way_is_a_schema_mismatch(tmp_path, delta)
         conn.close()
     assert info.value.found == LATEST_VERSION + delta
     assert path.read_bytes() == before
+
+
+def test_a_read_only_connection_sees_commits_still_in_the_wal_and_refuses_writes(tmp_path):
+    # The writer never checkpoints, so every commit lives in the -wal file while both connections are open.
+    path = tmp_path / "panel.db"
+    _make_db(path)
+    writer = sqlite3.connect(path)
+    writer.execute("PRAGMA wal_autocheckpoint = 0")
+    writer.execute("CREATE TABLE probe (n INTEGER NOT NULL)")
+    with writer:
+        writer.executemany("INSERT INTO probe (n) VALUES (?)", [(1,), (2,)])
+    wal = tmp_path / "panel.db-wal"
+    assert wal.stat().st_size > 0
+    reader = open_read_only(path)
+    try:
+        assert reader.execute("SELECT n FROM probe ORDER BY n").fetchall() == [(1,), (2,)]
+        with writer:
+            writer.execute("INSERT INTO probe (n) VALUES (3)")
+        assert reader.execute("SELECT n FROM probe ORDER BY n").fetchall() == [(1,), (2,), (3,)]
+        with pytest.raises(sqlite3.OperationalError, match="readonly"):
+            reader.execute("INSERT INTO probe (n) VALUES (4)")
+        assert reader.execute("SELECT COUNT(*) FROM probe").fetchone() == (3,)
+    finally:
+        reader.close()
+        writer.close()

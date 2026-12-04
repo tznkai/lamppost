@@ -208,8 +208,8 @@ Access control. The applet has no login of its own. Put forward authentication i
 that checks the user before it passes the request on. It binds to `127.0.0.1` by default. A `WEB_BIND` on any other
 address makes the page reachable without that check, so only do that behind the proxy.
 
-Read-only. The database is opened with `mode=ro` and `PRAGMA query_only`, and the applet never writes to it. It creates
-no file: a missing database is refused. Because the bot's database is in WAL mode, a read-only open can create the
+Read-only. The database is opened with `mode=ro` and `PRAGMA query_only`, and the applet never writes to it. It never
+creates the database file: a missing database is refused. Because the bot's database is in WAL mode, a read-only open can create the
 `-wal` and `-shm` side files in `DATA_DIR`. Run the applet as the bot's OS user, or as a user that can write to
 `DATA_DIR`. Side files owned by another user can block the bot from writing.
 
@@ -217,12 +217,18 @@ Exit codes and log events. The process writes JSON logs to stdout.
 
 - `2`: a configuration error, or any command-line argument. The message goes to stderr and names the variable. No log
   event is written.
+- `1`: the address could not be bound (in use, or not permitted). The log has `web_bind_failed`, and no address.
 - `3`: the database refused the applet, and the file is left as it is. The log has one of these events:
   `web_database_missing` (no file at the path), `web_database_unavailable` (the file is not a readable SQLite
   database), or `web_schema_mismatch` (the core schema version in the database is not the one this build was made for;
   the record's `code` is the version found). For a mismatch, run the applet from the same LampPost version as the bot.
 - Each request writes one `web_request` log record with its status and duration only. The request paths and queries are
   not logged, and the aiohttp access log is off.
+- While it runs, every request checks the schema again. A mismatch, a database error or any other error gives that request
+  a 503 (`schema_mismatch`, `database_unavailable`) or a 500 (`request_failed`), with one log event (`web_schema_mismatch`
+  with the `code` found, `web_database_error` or `web_request_failed`) whose `reason` is the exception's type name. The
+  aiohttp library's own log records are rewritten to `web_protocol_error`, so a malformed request writes no client address
+  and no request bytes.
 
 Smoke check. `tools/live/web_smoke.py` is a hand-run browser check of the page under its strict policy. It seeds a
 temporary data directory with synthetic servers and 15 days of samples, starts the applet on localhost, and drives
