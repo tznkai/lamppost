@@ -12,8 +12,11 @@ SLOTS = 96
 DEFAULT_HEATMAP_BLOCKS = "02:00,08:00,15:00-24:00/15m"   # the STATS_HEATMAP_BLOCKS default, shared by the adapter and the web applet
 _DAY_MINUTES = 1440
 
-_BOUNDARY = re.compile(r"(\d{2}):(\d{2})")
-_RANGE = re.compile(r"(\d{2}:\d{2})-(\d{2}:\d{2})/(\d+)m")
+# [0-9], not \d: the core's \d also matches other decimal digits, and the browser parser accepts only 0-9.
+_BOUNDARY = re.compile(r"([0-9]{2}):([0-9]{2})")
+_RANGE = re.compile(r"([0-9]{2}:[0-9]{2})-([0-9]{2}:[0-9]{2})/([0-9]+)m")
+# Whitespace is ASCII only, the same as the browser parser: str.strip() also removes \x1c-\x1f and \x85.
+ASCII_WHITESPACE = " \t\n\r\f\v"
 
 
 class TemplateError(ValueError):
@@ -69,11 +72,11 @@ def _entry_minutes(entry: str) -> list[int]:
 
 
 def parse_template(text: str) -> tuple[Block, ...]:
-    if not text.strip():
+    if not text.strip(ASCII_WHITESPACE):
         return (Block(0, SLOTS),)
     minutes: list[int] = []
     for raw in text.split(","):
-        entry = raw.strip()
+        entry = raw.strip(ASCII_WHITESPACE)
         if not entry:
             raise TemplateError("malformed")
         minutes.extend(_entry_minutes(entry))

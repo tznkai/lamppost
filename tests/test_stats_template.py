@@ -98,3 +98,35 @@ def test_format_never_writes_a_plain_midnight_entry():
 
 def test_format_writes_a_run_shorter_than_three_as_plain_boundaries():
     assert format_template(parse_template("06:00-08:00/60m")) == "06:00,07:00,08:00"
+
+
+@pytest.mark.parametrize("text", [
+    "\u0660\u0668:00",                    # Arabic-Indic digits in a boundary
+    "08:00,\u0661\u0665:00",              # ... in a later entry
+    "\u0660\u0668:00-\u0661\u0665:00/15m",  # ... in a range
+    "00:00-02:00/\u0661\u0665m",          # ... in a range step
+])
+def test_non_ascii_decimal_digits_are_refused_as_malformed(text):
+    with pytest.raises(TemplateError) as raised:
+        parse_template(text)
+    assert raised.value.rule == "malformed"
+
+
+@pytest.mark.parametrize("text", [
+    "\u001c08:00",       # FS: str.strip() removes it, JS trim() does not
+    "08:00\u001d",
+    "08:00,\u001f15:00",
+    "08:00\u0085",       # NEL, the same split
+    "\u001c",            # a whitespace-only template is not empty
+    "\u00a008:00",      # NBSP: JS trim() strips it, so the two sides would part
+    "08:00\ufeff",      # BOM
+    "\u2028",           # LINE SEPARATOR, a whitespace-only template
+])
+def test_only_ascii_whitespace_is_stripped_around_entries(text):
+    with pytest.raises(TemplateError) as raised:
+        parse_template(text)
+    assert raised.value.rule == "malformed"
+
+
+def test_ascii_whitespace_around_entries_still_parses():
+    assert parse_template("\t08:00\r\n,\f15:00\v") == parse_template("08:00,15:00")

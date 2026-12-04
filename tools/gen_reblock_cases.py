@@ -4,7 +4,8 @@
 expected cells. Run from the project directory: .venv/bin/python tools/gen_reblock_cases.py
 
 The seed is fixed, so the output is the same on every run. tests/test_web_client.py recomputes the cells with the core
-and fails when the committed fixture drifts. Cells are stored as [sum, n] pairs (or null), sums are rounded to two
+and fails when the committed fixture drifts. Each case also stores "canonical", the core's format_template of its template, which the Node test checks the browser's
+formatTemplate against. Cells are stored as [sum, n] pairs (or null), sums are rounded to two
 places and expected means to nine, so no long digit run appears in the file and the browser's count-weighted mean is
 within 1e-9 of the stored value."""
 
@@ -15,7 +16,7 @@ import random
 from pathlib import Path
 
 from lamppost.stats.report import GridCell, cell_values
-from lamppost.stats.template import SLOTS, parse_template
+from lamppost.stats.template import SLOTS, format_template, parse_template
 
 SEED = 20261203
 ROOT = Path(__file__).resolve().parents[1]
@@ -52,6 +53,7 @@ def _case(template: str, grid: tuple[tuple[GridCell | None, ...], ...]) -> dict[
     cells = cell_values(grid, parse_template(template))
     return {
         "template": template,
+        "canonical": format_template(parse_template(template)),
         "slots": [[None if cell is None else [cell.sum, cell.n] for cell in row] for row in grid],
         "expected_cells": [[None if value is None else round(value, 9) for value in row] for row in cells],
     }

@@ -54,3 +54,23 @@ def test_a_sunday_night_belongs_to_the_week_that_began_on_the_monday_before():
     spec = WeeklyAt(0, time(9, 0))
     now = datetime(2026, 12, 6, 23, 30, tzinfo=NY).timestamp()    # Sunday
     assert current_week(int(now), spec, NY)[0] == "2026-11-30"
+
+
+@pytest.mark.parametrize("text", [
+    "MON \u0660\u0669:00",     # Arabic-Indic digits in the hour
+    "MON 09:\u0660\u0660",     # ... in the minute
+    "\u0660\u0669",            # not even a day
+])
+def test_non_ascii_decimal_digits_are_refused(text):
+    with pytest.raises(ValueError, match="malformed"):
+        parse_weekly_at(text)
+
+
+@pytest.mark.parametrize("text", ["\u001cMON 09:00", "MON 09:00\u001f", "MON 09:00\u0085", "\u0085"])
+def test_only_ascii_whitespace_is_stripped(text):
+    with pytest.raises(ValueError, match="malformed"):
+        parse_weekly_at(text)
+
+
+def test_ascii_whitespace_around_the_spec_is_stripped():
+    assert parse_weekly_at("\t mon 09:00 \r\n") == WeeklyAt(0, time(9, 0))

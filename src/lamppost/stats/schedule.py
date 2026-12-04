@@ -10,9 +10,10 @@ from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from lamppost.domain.session_time import local_kind
+from lamppost.stats.template import ASCII_WHITESPACE
 
 _DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
-_SPEC = re.compile(r"([A-Za-z]{3}) (\d{2}):(\d{2})")
+_SPEC = re.compile(r"([A-Za-z]{3}) ([0-9]{2}):([0-9]{2})")
 
 
 @dataclass(frozen=True)
@@ -23,7 +24,7 @@ class WeeklyAt:
 
 def parse_weekly_at(text: str) -> WeeklyAt:
     """`MON 09:00`: a three-letter day, any case, then HH:MM. Raises ValueError("malformed") otherwise."""
-    match = _SPEC.fullmatch(text.strip())
+    match = _SPEC.fullmatch(text.strip(ASCII_WHITESPACE))
     if match is None:
         raise ValueError("malformed")
     day = match[1].lower()

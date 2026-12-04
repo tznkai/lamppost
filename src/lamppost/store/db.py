@@ -21,7 +21,7 @@ from lamppost.store.fsutil import fsync_dir, next_free_path, quarantine_target
 from lamppost.logs import log_event
 
 log = logging.getLogger(__name__)
-_MIGRATION = re.compile(r"(\d{4})_[a-z0-9_]+\.sql")
+_MIGRATION = re.compile(r"([0-9]{4})_[a-z0-9_]+\.sql")
 _COMPONENT = re.compile(r"[a-z][a-z0-9_]*")
 _AFTER_CORE = re.compile(r"-- after-core: ([1-9][0-9]*)")
 _FOREIGN_KEYS_OFF = "-- foreign-keys: off"

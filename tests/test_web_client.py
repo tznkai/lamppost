@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 
 from lamppost.stats.report import GridCell, cell_values
-from lamppost.stats.template import parse_template
+from lamppost.stats.template import format_template, parse_template
 
 PROJECT = Path(__file__).resolve().parents[1]
 FIXTURE = PROJECT / "tests" / "fixtures" / "reblock_cases.json"
@@ -45,6 +45,11 @@ def test_reblock_fixture_matches_the_core() -> None:
                     assert got is None, case["template"]
                 else:
                     assert got == pytest.approx(want, abs=1e-9), case["template"]
+
+
+def test_the_fixture_canonical_form_is_the_core_canonical_form() -> None:
+    for case in _load_cases():
+        assert case["canonical"] == format_template(parse_template(case["template"])), case["template"]
 
 
 def test_the_fixture_covers_midnight_and_day_end_templates() -> None:

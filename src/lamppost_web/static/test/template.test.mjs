@@ -168,3 +168,32 @@ test('slotLabel gives the clock time of a slot, with 96 as the end of the day', 
   assert.equal(slotLabel(57), '14:15');
   assert.equal(slotLabel(96), '24:00');
 });
+
+// The browser's parser follows the core's rules exactly: ASCII digits only, and ASCII whitespace only around entries.
+for (const text of [
+  '\u0660\u0668:00',          // Arabic-Indic digits in a boundary
+  '00:00-02:00/\u0661\u0665m', // ... in a range step
+  '\u001c08:00',              // FS: the core's str.strip() removed it, so the two sides must agree that it is malformed
+  '08:00\u0085',              // NEL
+  '\u00a008:00',              // NBSP: trim() would strip it
+  '08:00\ufeff',              // BOM
+  '\u2028',                   // a whitespace-only template with a non-ASCII separator is not the empty template
+]) {
+  test(`template ${JSON.stringify(text)} is malformed, as in the core`, () => {
+    assert.throws(
+      () => parseTemplate(text),
+      (error) => error instanceof TemplateError && error.rule === 'malformed',
+    );
+  });
+}
+
+test('ASCII whitespace around entries is stripped, as in the core', () => {
+  assert.deepEqual(parseTemplate('\t08:00\r\n,\f15:00\v'), parseTemplate('08:00,15:00'));
+});
+
+test('formatTemplate gives the canonical form the core gives for every fixture case', () => {
+  const cases = JSON.parse(readFileSync(FIXTURE, 'utf8'));
+  for (const item of cases) {
+    assert.equal(formatTemplate(parseTemplate(item.template)), item.canonical, item.template);
+  }
+});

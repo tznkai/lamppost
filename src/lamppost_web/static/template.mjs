@@ -1,12 +1,17 @@
 // SPDX-FileCopyrightText: 2026 K. Chen
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The heatmap block template, as lamppost.stats.template defines it: the same grammar, the same rule names on errors,
-// and the same canonical form. Pure. One difference: the core's \d also accepts non-ASCII decimal digits, and this
-// module accepts only 0-9. A template typed with other digits is refused here and accepted by the server.
+// and the same canonical form. Pure. Digits are 0-9 and whitespace is ASCII only, on both sides.
 
 export const SLOTS = 96;
 export const DEFAULT_HEATMAP_BLOCKS = '02:00,08:00,15:00-24:00/15m';
 const DAY_MINUTES = 1440;
+// ASCII whitespace only, as the core strips: JS trim() also removes NBSP, BOM and the Unicode separators.
+const ASCII_WHITESPACE = /^[ \t\n\r\f\v]+|[ \t\n\r\f\v]+$/g;
+
+function trimAscii(text) {
+  return text.replace(ASCII_WHITESPACE, '');
+}
 
 const BOUNDARY = /^([0-9]{2}):([0-9]{2})$/;
 const RANGE = /^([0-9]{2}:[0-9]{2})-([0-9]{2}:[0-9]{2})\/([0-9]+)m$/;
@@ -61,10 +66,10 @@ function entryMinutes(entry) {
 
 // The blocks of a template, as {startSlot, endSlot} (start inclusive, end exclusive). Throws TemplateError.
 export function parseTemplate(text) {
-  if (text.trim() === '') return [{ startSlot: 0, endSlot: SLOTS }];
+  if (trimAscii(text) === '') return [{ startSlot: 0, endSlot: SLOTS }];
   const minutes = [];
   for (const raw of text.split(',')) {
-    const entry = raw.trim();
+    const entry = trimAscii(raw);
     if (entry === '') throw new TemplateError('malformed');
     minutes.push(...entryMinutes(entry));
   }

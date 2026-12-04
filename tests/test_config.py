@@ -470,6 +470,8 @@ def test_a_larger_carry_raises_the_retention_floor():
     ("STATS_CARRY_SECONDS", "0"),
     ("STATS_SAMPLE_RETENTION_SECONDS", "forever"),
     ("STATS_ANNOUNCE_CHANNEL_ID", "0123"),
+    ("STATS_HEATMAP_BLOCKS", "\u0660\u0668:00"),
+    ("STATS_WEEKLY_AT", "MON \u0660\u0669:00"),
 ])
 def test_bad_stats_values_name_the_variable_and_never_echo_the_value(name, value):
     with pytest.raises(ConfigError) as caught:
