@@ -628,7 +628,7 @@ that now names a different place.
   `cap_proposer` refusal is kept (the presser who is not the starter is sent `poll_starter_at_cap`).
 - Archive replies are sent after the card lock is released. The no_such_card, already_archived and retry replies, and
   the stop path's kick, moved out of the lock (`card_commands._archive`). The success reply (`_archive_reply`, after
-  `scopes.archive_server_locked` returns) was already sent after the lock at b7a0932.
+  `scopes.archive_server_locked` returns) was already sent after the lock in v0.5.0.
 - A mode change keeps the scope rows, and unsubscribe deletes them (`scope_cleanup.delete_scope_rows_locked`, called only
   by unsubscribe in `card_commands.py`).
 - A play-now row and its message binding are stored in one transaction (`interactions._store_play_now`).
