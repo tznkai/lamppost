@@ -12,8 +12,9 @@ from typing import Any
 
 import pytest
 
-import fluxer_panel.db as dbmod
-from fluxer_panel.db import Database, DatabaseRefused
+import lamppost.store.db as dbmod
+from tests.migration_util import open_at
+from lamppost.store.db import Database, DatabaseRefused
 
 SESSION_COLUMNS = {"id", "card_id", "guild_id", "channel_id", "message_id", "starts_at", "ends_at", "proposer_id",
                    "location_text", "seats", "recurrence", "series_id", "next_posted", "state", "closed_at",
@@ -34,8 +35,9 @@ def _session_insert(**overrides: Any) -> tuple[str, tuple[Any, ...]]:
 
 
 @pytest.fixture
-async def db(tmp_path: Path) -> AsyncIterator[Database]:
-    database = Database.open(tmp_path / "panel.db")
+async def db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Database]:
+    # Pinned to schema 8, the version these tests describe: sessions still hold message_id here.
+    database = open_at(tmp_path / "panel.db", monkeypatch, core=8)
     try:
         yield database
     finally:
@@ -59,11 +61,9 @@ async def test_v7_database_migrates_to_v8_and_keeps_the_family_tables(tmp_path: 
                                                                     monkeypatch: pytest.MonkeyPatch) -> None:
     path = tmp_path / "panel.db"
     real_migrations = dbmod.load_migrations()
-    assert [version for version, _ in real_migrations] == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    assert [version for version, _ in real_migrations] == list(range(1, len(real_migrations) + 1))
 
-    monkeypatch.setattr(dbmod, "load_migrations", lambda: real_migrations[:7])
-    monkeypatch.setattr(dbmod, "LATEST_VERSION", 7)
-    Database.open(path).close()
+    open_at(path, monkeypatch, core=7).close()
     with contextlib.closing(sqlite3.connect(path)) as c:
         c.execute("PRAGMA foreign_keys = ON")
         c.execute("INSERT INTO families (id, created_at) VALUES (1, 1)")
@@ -76,8 +76,7 @@ async def test_v7_database_migrates_to_v8_and_keeps_the_family_tables(tmp_path: 
         family_sql_before = c.execute(
             "SELECT name, sql FROM sqlite_master WHERE name IN ('families', 'family_members') ORDER BY name").fetchall()
 
-    monkeypatch.undo()
-    database = Database.open(path)
+    database = open_at(path, monkeypatch, core=10)
     try:
         assert path.with_name(path.name + ".pre-v8").exists()
 
@@ -99,7 +98,7 @@ async def test_v7_database_migrates_to_v8_and_keeps_the_family_tables(tmp_path: 
     finally:
         database.close()
 
-    assert state["version"] == dbmod.LATEST_VERSION == 10
+    assert state["version"] == 10
     assert state["sessions"] == SESSION_COLUMNS
     assert state["reaction"] == REACTION_COLUMNS
     assert state["rsvps"] == RSVP_COLUMNS
@@ -190,13 +189,13 @@ async def test_deleting_a_card_with_a_session_is_refused(seeded: Database) -> No
 
 async def test_a_v8_file_is_refused_by_a_v7_build(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     path = tmp_path / "panel.db"
-    Database.open(path).close()
+    open_at(path, monkeypatch, core=8).close()
     real_migrations = dbmod.load_migrations()
     monkeypatch.setattr(dbmod, "load_migrations", lambda: real_migrations[:7])
     monkeypatch.setattr(dbmod, "LATEST_VERSION", 7)
 
     with pytest.raises(DatabaseRefused) as info:
-        Database.open(path)
+        Database.open(path, ())
 
     assert info.value.reason == "schema_newer"
     assert str(info.value) == "database refused: schema_newer"

@@ -8,11 +8,11 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from fluxer_panel import render
-from fluxer_panel.cards import ChannelLink
-from fluxer_panel.polls import Poll, PollOption, PollView, Vote
-from fluxer_panel.rsvp import Counts
-from fluxer_panel.sessions import Session
+from lamppost_fluxer import render
+from lamppost.domain.cards import ChannelLink
+from lamppost.domain.polls import Poll, PollOption, PollView, Vote
+from lamppost.domain.rsvp import Counts
+from lamppost.domain.sessions import Session
 from tests.test_render import make_card
 
 URL = "https://fluxer.invalid"
@@ -39,7 +39,7 @@ def card() -> Any:
 
 
 def session() -> Session:
-    return Session(id=42, card_id=1, guild_id=GAMES_GUILD, channel_id=HOME_CHANNEL, message_id=HOME_MESSAGE,
+    return Session(id=42, card_id=1, guild_id=GAMES_GUILD, channel_id=HOME_CHANNEL,
                    starts_at=STARTS, ends_at=STARTS + 3600, proposer_id="1002", location_text=None, seats=None,
                    recurrence=None, series_id=42, next_posted=False, state="upcoming", closed_at=None, moved=False,
                    headsup_sent=False, created_at=1)
@@ -47,7 +47,7 @@ def session() -> Session:
 
 def poll(**overrides: Any) -> Poll:
     base: dict[str, Any] = {
-        "id": 7, "card_id": 1, "guild_id": GAMES_GUILD, "channel_id": HOME_CHANNEL, "message_id": HOME_MESSAGE,
+        "id": 7, "card_id": 1, "guild_id": GAMES_GUILD, "channel_id": HOME_CHANNEL,
         "starter_id": "1001", "kind": "approval", "parent_poll_id": None, "state": "open", "created_at": 1,
         "closes_at": CLOSES, "closed_at": None, "ballot_size": 6, "pending_ballot_size": None, "sorted_at": None,
         "outcome": None, "winner_option_id": None, "session_id": 42,

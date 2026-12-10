@@ -10,8 +10,8 @@ import time
 
 import pytest
 
-from fluxer_panel.sources._probe_util import COUNT_MAX, RAW_MAX, _count, _detail, _guard
-from fluxer_panel.sources.base import ProbeFailed
+from lamppost_sources._probe_util import COUNT_MAX, RAW_MAX, _count, _detail, _guard
+from lamppost_sources.base import ProbeFailed
 
 LIBRARY_MESSAGE = "SENTINEL-LIBRARY-MESSAGE"
 

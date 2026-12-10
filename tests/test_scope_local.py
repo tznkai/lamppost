@@ -20,26 +20,32 @@ import pytest
 from fluxer_client import events
 from fluxer_client.roles import RoleCache
 from fluxer_client.rest import FluxerREST
-from fluxer_panel import cards, play_now, polls, sessions, subscriptions, text
-from fluxer_panel.card_commands import CardLocks
-from fluxer_panel.config import Config
-from fluxer_panel.db import Database
-from fluxer_panel.dm_backoff import DmBackoff
-from fluxer_panel.dm_router import DmRouter, NonAdminLimiter
-from fluxer_panel.games import BotIdentity, GamesGuild
-from fluxer_panel.interactions import Interactions
-from fluxer_panel.pacer import ChannelPacer
-from fluxer_panel.poll_close import PollCloser
-from fluxer_panel.poll_commands import PollCommands
-from fluxer_panel.poll_flow import PollFlow
-from fluxer_panel.poll_jobs import PollJobs
-from fluxer_panel.poll_post import PollPost
-from fluxer_panel.poller import Poller
-from fluxer_panel.presses import PLAY_NOW_EMOJI, POLL_EMOJI, RUNOFF_EMOJI, SESSION_EMOJI, Presses
-from fluxer_panel.seeding import Seeder
-from fluxer_panel.session_flow import SessionFlow
-from fluxer_panel.session_post import SessionPost
-from fluxer_panel.sources.registry import Sources
+from tests import fluxer_seed
+from tests.dbutil import open_test_db
+from lamppost_fluxer.admin import admins_of
+from lamppost.domain import play_now, polls
+from lamppost_fluxer import bindings, text
+from lamppost.domain import sessions
+from lamppost.domain import cards, subscriptions
+from lamppost.domain.locks import CardLocks
+from lamppost_fluxer.config import Config
+from lamppost.domain.dm_backoff import DmBackoff
+from lamppost.domain.policy import NonAdminLimiter
+from lamppost_fluxer.dm_router import DmRouter
+from lamppost_fluxer.games import BotIdentity, GamesGuild
+from lamppost_fluxer.interactions import Interactions
+from lamppost_fluxer.pacer import ChannelPacer
+from lamppost_fluxer.poll_close import PollCloser
+from lamppost_fluxer.poll_commands import PollCommands
+from lamppost_fluxer.poll_flow import PollFlow
+from lamppost_fluxer.poll_jobs import PollJobs
+from lamppost_fluxer.poll_post import PollPost
+from lamppost_fluxer.poller import Poller
+from lamppost_fluxer.presses import PLAY_NOW_EMOJI, POLL_EMOJI, RUNOFF_EMOJI, SESSION_EMOJI, Presses
+from lamppost_fluxer.seeding import Seeder
+from lamppost_fluxer.session_flow import SessionFlow
+from lamppost_fluxer.session_post import SessionPost
+from lamppost_sources.registry import Sources
 from tests.fakes import FakeFluxerState, make_rest_app
 from tests.test_board_poller import GAMES, TOKEN, FakeClock
 
@@ -81,7 +87,7 @@ class Scenario:
 
 @pytest.fixture
 async def scenario(tmp_path: Path, aiohttp_server: Any) -> AsyncIterator[Scenario]:
-    database = Database.open(tmp_path / "panel.db")
+    database = open_test_db(tmp_path / "panel.db")
     state = FakeFluxerState(bot_user_id=BOT_ID)
     state.guilds[GUILD] = {"id": GUILD}
     state.guilds[OTHER] = {"id": OTHER}
@@ -112,7 +118,7 @@ async def scenario(tmp_path: Path, aiohttp_server: Any) -> AsyncIterator[Scenari
             identity = BotIdentity(user_id=BOT_ID)
             games_guild = GamesGuild(rest, config)
             backoff = DmBackoff(config.dm_backoff_seconds, clock=clock)
-            limiter = NonAdminLimiter(config, clock=clock)
+            limiter = NonAdminLimiter(admins_of(config), clock=clock)
             seeder = Seeder(rest=rest, pacer=pacer, db=database)
             session_post = SessionPost(db=database, rest=rest, config=config, pacer=pacer, backoff=backoff)
             session_flow = SessionFlow(db=database, rest=rest, config=config, locks=locks,
@@ -147,9 +153,9 @@ async def scenario(tmp_path: Path, aiohttp_server: Any) -> AsyncIterator[Scenari
                 cards.set_seats(conn, card_id, 1)
                 cards.set_follow_role(conn, card_id, GUILD, HOME_ROLE)
                 redirect = subscriptions.add(conn, card_id, OTHER, FAR_COPY)
-                subscriptions.set_message(conn, card_id, FAR_COPY, COPY_MSG, "a" * 64)
+                fluxer_seed.copy(conn, card_id, FAR_COPY, COPY_MSG, "a" * 64)
                 local = subscriptions.add(conn, card_id, OTHER, LOCAL_COPY)
-                subscriptions.set_message(conn, card_id, LOCAL_COPY, LOCAL_MSG, "a" * 64)
+                fluxer_seed.copy(conn, card_id, LOCAL_COPY, LOCAL_MSG, "a" * 64)
                 subscriptions.set_mode_if(conn, local, "redirect", "local")
                 subscriptions.set_local_channel(conn, local, FAR_LOCAL)
                 cards.set_subscription_role(conn, local, SUB_ROLE)
@@ -226,7 +232,7 @@ async def test_home_objects_never_reach_a_local_channel_and_local_objects_never_
 
     # The games channel gets the card and the board. The copies are edited, not posted: the copies' messages exist.
     await s.poller.tick()
-    card = await s.db.run(lambda c: cards.get_by_id(c, s.card_id))
+    card = await s.db.run(lambda c: fluxer_seed.view_card(c, cards.get_by_id(c, s.card_id)))
     assert card is not None and card.message_id is not None
     card_message = card.message_id
 
@@ -318,7 +324,10 @@ async def test_home_objects_never_reach_a_local_channel_and_local_objects_never_
         [row.channel_id for row in polls.list_for_scope(c, s.local_id)],
         [row.channel_id for row in play_now.list_for_scope(c, s.local_id)]))
     assert all(channel == FAR_LOCAL for rows in local_rows for channel in rows)
-    local_message_ids = {LOCAL_MSG, local_sessions[0].message_id, local_poll.message_id, local_play.message_id}
+    local_session_message = await s.db.run(lambda c: bindings.session_message(c, local_sessions[0].id))
+    local_play_message = await s.db.run(lambda c: bindings.play_now_message(c, local_play.id))
+    local_message_ids = {LOCAL_MSG, local_session_message, (await fluxer_seed.shown_message(s.db, local_poll.id)),
+                         local_play_message}
     for request in s.state.requests[local_mark:]:
         if request.path.startswith((PLAY_MESSAGES, GAMES_PATH)):
             assert not any(f"/messages/{mid}" in request.path for mid in local_message_ids), request.path
@@ -370,7 +379,7 @@ async def test_a_runoff_pressed_after_the_copy_turns_redirect_is_refused_as_scop
     await turn_redirect(s)
     posted_before = len(posts_to(s, FAR_LOCAL))
 
-    await s.poll_flow.on_poll_reaction(poll.id, LOCAL_POLL, RUNOFF_EMOJI, poll.channel_id, poll.message_id)
+    await s.poll_flow.on_poll_reaction(poll.id, LOCAL_POLL, RUNOFF_EMOJI, poll.channel_id, (await fluxer_seed.shown_message(s.db, poll.id)))
 
     assert dm_texts(s, LOCAL_POLL)[-1] == text.POLL_SCOPE_GONE
     assert len(posts_to(s, FAR_LOCAL)) == posted_before, "no runoff poll was posted"
@@ -383,7 +392,7 @@ async def test_a_schedule_pressed_after_the_copy_turns_redirect_is_refused_as_sc
     await turn_redirect(s)
     posted_before = len(posts_to(s, FAR_LOCAL))
 
-    await s.poll_flow.on_poll_reaction(poll.id, LOCAL_POLL, SESSION_EMOJI, poll.channel_id, poll.message_id)
+    await s.poll_flow.on_poll_reaction(poll.id, LOCAL_POLL, SESSION_EMOJI, poll.channel_id, (await fluxer_seed.shown_message(s.db, poll.id)))
 
     assert dm_texts(s, LOCAL_POLL)[-1] == text.SESSION_SCOPE_GONE
     assert len(posts_to(s, FAR_LOCAL)) == posted_before, "no session was posted"

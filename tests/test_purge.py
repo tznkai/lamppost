@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 K. Chen
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Integration tests for fluxer_panel.purge against a real Database under tmp_path."""
+"""Integration tests for lamppost_fluxer.purge against a real Database under tmp_path."""
 
 from __future__ import annotations
 
@@ -18,16 +18,22 @@ import aiohttp
 import pytest
 
 from fluxer_client.rest import FluxerHTTPError, FluxerREST
-from fluxer_panel import cards, render, sessions
-from fluxer_panel import purge as purge_module
-from fluxer_panel.config import Config
-from fluxer_panel.db import Database
-from fluxer_panel.dm_backoff import DmBackoff
-from fluxer_panel.logs import FIELDS_ATTR
-from fluxer_panel.pacer import ChannelPacer
-from fluxer_panel.purge import PurgeResult, purge, purge_loop, run_purge, write_status
-from fluxer_panel.session_post import SessionPost
-from fluxer_panel.sessions import Session
+from tests.binding_util import add_play_now
+from tests.dbutil import open_test_db
+from lamppost_fluxer import bindings
+from lamppost_fluxer import render
+from lamppost.domain import sessions
+from tests.session_util import shown_session
+from lamppost.domain import cards
+from lamppost.jobs import purge as purge_module
+from lamppost_fluxer.config import Config
+from lamppost.store.db import Database
+from lamppost.domain.dm_backoff import DmBackoff
+from lamppost.logs import FIELDS_ATTR
+from lamppost_fluxer.pacer import ChannelPacer
+from lamppost.jobs.purge import PurgeResult, purge, purge_loop, run_purge, write_status
+from lamppost_fluxer.session_post import SessionPost
+from lamppost.domain.sessions import Session
 from tests.fakes import FakeFluxerState, make_rest_app, wait_until
 
 NOW = 2_000_000_000
@@ -49,11 +55,12 @@ STARTS = 1_800_000_000
 # No markdown control character, so `render.escape` leaves it as it is and the raw absence check is real.
 LOCATION = "PURGE SCRUB LOCATION SENTINEL"
 PATCH = f"/api/v1/channels/{CHANNEL}/messages/{MSG}"
+SAMPLE_RETENTION = 172800   # 48 hours, the default STATS_SAMPLE_RETENTION_SECONDS
 
 
 @pytest.fixture
 async def db(tmp_path: Path) -> AsyncIterator[Database]:
-    database = Database.open(tmp_path / "panel.db")
+    database = open_test_db(tmp_path / "panel.db")
     try:
         yield database
     finally:
@@ -94,19 +101,19 @@ _MESSAGE_IDS = itertools.count(4001)
 def _session(conn: sqlite3.Connection, card_id: int, *, closed_at: int, state: str = "ended") -> int:
     """A closed (ended or cancelled) session. It ran for an hour that ended one second before it closed."""
     cur = conn.execute(
-        "INSERT INTO sessions (card_id, guild_id, channel_id, message_id, starts_at, ends_at, proposer_id, "
-        "created_at, state, closed_at) VALUES (?, '1001', '1002', ?, ?, ?, '1001', ?, ?, ?)",
-        (card_id, str(next(_MESSAGE_IDS)), closed_at - 100, closed_at - 1, NOW, state, closed_at))
+        "INSERT INTO sessions (card_id, guild_id, channel_id, starts_at, ends_at, proposer_id, "
+        "created_at, state, closed_at) VALUES (?, '1001', '1002', ?, ?, '1001', ?, ?, ?)",
+        (card_id, closed_at - 100, closed_at - 1, NOW, state, closed_at))
     return cur.lastrowid
 
 
 def _weekly(conn: sqlite3.Connection, card_id: int, *, closed_at: int, next_posted: int) -> int:
     """A closed occurrence of a weekly series. Its own id is its series id, as `sessions.add` gives it."""
     cur = conn.execute(
-        "INSERT INTO sessions (card_id, guild_id, channel_id, message_id, starts_at, ends_at, proposer_id, "
+        "INSERT INTO sessions (card_id, guild_id, channel_id, starts_at, ends_at, proposer_id, "
         "created_at, state, closed_at, recurrence, next_posted) "
-        "VALUES (?, '1001', '1002', ?, ?, ?, '1001', ?, 'ended', ?, 'weekly', ?)",
-        (card_id, str(next(_MESSAGE_IDS)), closed_at - 100, closed_at - 1, NOW, closed_at, next_posted))
+        "VALUES (?, '1001', '1002', ?, ?, '1001', ?, 'ended', ?, 'weekly', ?)",
+        (card_id, closed_at - 100, closed_at - 1, NOW, closed_at, next_posted))
     session_id = cur.lastrowid
     conn.execute("UPDATE sessions SET series_id = id WHERE id = ?", (session_id,))
     return session_id
@@ -114,9 +121,9 @@ def _weekly(conn: sqlite3.Connection, card_id: int, *, closed_at: int, next_post
 
 def _upcoming(conn: sqlite3.Connection, card_id: int, *, ends_at: int) -> int:
     cur = conn.execute(
-        "INSERT INTO sessions (card_id, guild_id, channel_id, message_id, starts_at, ends_at, proposer_id, "
-        "created_at) VALUES (?, '1001', '1002', ?, ?, ?, '1001', ?)",
-        (card_id, str(next(_MESSAGE_IDS)), ends_at - 3600, ends_at, NOW))
+        "INSERT INTO sessions (card_id, guild_id, channel_id, starts_at, ends_at, proposer_id, "
+        "created_at) VALUES (?, '1001', '1002', ?, ?, '1001', ?)",
+        (card_id, ends_at - 3600, ends_at, NOW))
     return cur.lastrowid
 
 
@@ -134,9 +141,11 @@ def _request(conn: sqlite3.Connection, card_id: int, *, status: str, created_at:
 
 
 def _play_now(conn: sqlite3.Connection, card_id: int, *, state: str, created_at: int, message_id: str) -> None:
-    conn.execute("INSERT INTO play_now (card_id, guild_id, channel_id, message_id, presser_id, offers_wake, state, "
-                 "created_at, expires_at) VALUES (?, '1001', '1002', ?, '1001', 0, ?, ?, ?)",
-                 (card_id, message_id, state, created_at, created_at + 3600))
+    """A play-now post with its message bound, as the adapter stores one. The state is written directly."""
+    row_id = add_play_now(conn, message_id=message_id, card_id=card_id, guild_id="1001", channel_id="1002",
+                          presser_id="1001", offers_wake=False, now=created_at, expires_at=created_at + 3600)
+    if state != "live":
+        conn.execute("UPDATE play_now SET state = ? WHERE id = ?", (state, row_id))
 
 
 def _count(conn: sqlite3.Connection, table: str) -> int:
@@ -156,13 +165,19 @@ def _read_status(path: Path) -> dict | None:
 
 # Test doubles and call helpers ------------------------------------------------------------------------
 
-async def _ok(session: Session) -> None:
-    """A scrub that succeeds and changes nothing."""
+class _Quiet:
+    """A scrubber that succeeds and changes nothing."""
+
+    async def scrub(self, session: Session) -> None:
+        """A scrub that succeeds and changes nothing."""
+
+
+_ok = _Quiet()
 
 
 class _Scrubber:
-    """Stands in for SessionPost.scrub. Records each session it is asked to scrub, and whether that session's row
-    still existed when the call ran. With `fail`, every call raises that exception."""
+    """Stands in for SessionPost, the scrubber. Records each session it is asked to scrub, and whether that session's
+    row still existed when the call ran. With `fail`, every call raises that exception."""
 
     def __init__(self, db: Database, *, fail: BaseException | None = None) -> None:
         self._db = db
@@ -170,19 +185,30 @@ class _Scrubber:
         self.calls: list[int] = []
         self.present: list[bool] = []
 
-    async def __call__(self, session: Session) -> None:
+    async def scrub(self, session: Session) -> None:
         self.calls.append(session.id)
         self.present.append(await self._db.run(lambda conn: sessions.get(conn, session.id)) is not None)
         if self._fail is not None:
             raise self._fail
 
 
-async def _purge(db: Database, now: int = NOW, *, scrub: Any = _ok, retention: int = 7 * DAY) -> PurgeResult:
-    return await purge(db, now, scrub=scrub, retention=retention)
+class _Scrubbing:
+    """Adapts a plain scrub function to the Scrubber protocol, for the tests that need one call of their own."""
+
+    def __init__(self, scrub_fn: Any) -> None:
+        self._scrub_fn = scrub_fn
+
+    async def scrub(self, session: Session) -> None:
+        await self._scrub_fn(session)
+
+
+async def _purge(db: Database, now: int = NOW, *, scrub: Any = _ok, retention: int = 7 * DAY,
+                sample_retention: int = SAMPLE_RETENTION) -> PurgeResult:
+    return await purge(db, now, scrubber=scrub, retention=retention, sample_retention=sample_retention)
 
 
 async def _run(db: Database, status: Path, now: int = NOW, *, scrub: Any = _ok) -> PurgeResult | None:
-    return await run_purge(db, status, now, scrub=scrub)
+    return await run_purge(db, status, now, scrubber=scrub, sample_retention=SAMPLE_RETENTION)
 
 
 # AC6.1 ------------------------------------------------------------------------------------------------
@@ -314,7 +340,7 @@ async def test_successful_run_logs_purge_done_with_count_and_duration(
         _play_now(conn, card, state="expired", created_at=REQ_CUT - 1, message_id="5001")
 
     await db.run(seed)
-    caplog.set_level(logging.INFO, logger="fluxer_panel.purge")
+    caplog.set_level(logging.INFO, logger="lamppost.jobs.purge")
 
     await _run(db, status, NOW)
 
@@ -334,8 +360,8 @@ async def test_failed_status_write_keeps_the_previous_file_and_never_raises(
     def failing_replace(src: object, dst: object) -> None:
         raise OSError("simulated disk failure")
 
-    monkeypatch.setattr("fluxer_panel.fsutil.os.replace", failing_replace)
-    caplog.set_level(logging.ERROR, logger="fluxer_panel.purge")
+    monkeypatch.setattr("lamppost.store.fsutil.os.replace", failing_replace)
+    caplog.set_level(logging.ERROR, logger="lamppost.jobs.purge")
 
     result = await _run(db, status, NOW + 60)
 
@@ -354,7 +380,7 @@ async def test_failing_purge_rolls_back_and_keeps_the_previous_success(
     await db.run(lambda conn: _rsvps(conn, _session(conn, _card(conn), closed_at=CUT - 1), "1001", "1002"))
     await db.run(lambda conn: _request(conn, _card(conn), status="open", created_at=REQ_CUT - 1))
     await db.run(lambda conn: conn.execute(FAIL_TRIGGER))
-    caplog.set_level(logging.ERROR, logger="fluxer_panel.purge")
+    caplog.set_level(logging.ERROR, logger="lamppost.jobs.purge")
 
     result = await _run(db, status, NOW)
 
@@ -387,7 +413,8 @@ async def test_purge_loop_keeps_running_through_failures_and_recovers(db: Databa
     await db.run(lambda conn: _request(conn, _card(conn), status="open", created_at=REQ_CUT - 1))
     await db.run(lambda conn: conn.execute(FAIL_TRIGGER))
     clock = itertools.count(NOW)
-    task = asyncio.create_task(purge_loop(db, status, interval=0.05, clock=lambda: next(clock)))
+    task = asyncio.create_task(purge_loop(db, status, interval=0.05, clock=lambda: next(clock),
+                                                    sample_retention=SAMPLE_RETENTION))
     try:
         # the loop runs on its own: two failed attempts at NOW and NOW + 1, and the task is still alive
         await wait_until(lambda: (_read_status(status) or {}).get("last_attempt_at", 0) >= NOW + 1,
@@ -419,9 +446,10 @@ async def test_purge_loop_survives_an_iteration_that_raises(db: Database, status
         return await original(database, status_path, now, **kwargs)
 
     monkeypatch.setattr(purge_module, "run_purge", first_call_raises)
-    caplog.set_level(logging.ERROR, logger="fluxer_panel.purge")
+    caplog.set_level(logging.ERROR, logger="lamppost.jobs.purge")
     clock = itertools.count(NOW)
-    task = asyncio.create_task(purge_loop(db, status, interval=0.05, clock=lambda: next(clock)))
+    task = asyncio.create_task(purge_loop(db, status, interval=0.05, clock=lambda: next(clock),
+                                                    sample_retention=SAMPLE_RETENTION))
     try:
         await wait_until(lambda: task.done() or (_read_status(status) or {}).get("ok") is True,
                          waiting_for="the purge status file")
@@ -460,7 +488,7 @@ async def test_the_scrub_edit_reaches_rest_while_the_row_exists_and_carries_no_l
     def seed(conn: sqlite3.Connection) -> int:
         card = cards.create_card(conn, slug="mc", title="Lobby", author_id=ADMIN, now=1)
         cards.set_state(conn, card, "live", 1)
-        session_id = sessions.add(conn, card_id=card, guild_id=GUILD, channel_id=CHANNEL, message_id=MSG,
+        session_id = shown_session(conn, card_id=card, guild_id=GUILD, channel_id=CHANNEL, message_id=MSG,
                                   starts_at=STARTS, ends_at=STARTS + 3600, proposer_id=PROPOSER, now=1,
                                   location_text=LOCATION)
         assert sessions.end_if(conn, session_id, CUT - 1)
@@ -481,7 +509,7 @@ async def test_the_scrub_edit_reaches_rest_while_the_row_exists_and_carries_no_l
 
     monkeypatch.setattr(rest_world.rest, "edit_message", recording_edit)
 
-    await _run(db, status, NOW, scrub=rest_world.post.scrub)
+    await _run(db, status, NOW, scrub=rest_world.post)
 
     assert row_present_at_edit == [True]
     patches = [r for r in rest_world.state.requests if r.method == "PATCH"]
@@ -511,7 +539,7 @@ async def test_a_failed_scrub_is_logged_and_the_rows_are_deleted_anyway(
         return session_id
 
     session_id = await db.run(seed)
-    caplog.set_level(logging.WARNING, logger="fluxer_panel.purge")
+    caplog.set_level(logging.WARNING, logger="lamppost.jobs.purge")
 
     result = await _purge(db, NOW, scrub=_Scrubber(db, fail=failure))
 
@@ -538,7 +566,7 @@ async def test_a_session_that_changes_before_its_delete_runs_is_kept(db: Databas
         if session.id == reopened:
             await db.run(lambda conn: conn.execute("UPDATE sessions SET closed_at = ? WHERE id = ?", (NOW, reopened)))
 
-    result = await _purge(db, NOW, scrub=move_close_time_past_the_cutoff)
+    result = await _purge(db, NOW, scrub=_Scrubbing(move_close_time_past_the_cutoff))
 
     # the delete re-checks each row, so the row that is no longer due survives with its RSVP
     assert result == PurgeResult(sessions=1, rsvps=0, requests=0, play_now=0)
@@ -556,7 +584,7 @@ async def test_a_cancel_raised_by_a_scrub_propagates_and_the_next_session_is_not
 
     first, second = await db.run(seed)
     scrub = _Scrubber(db, fail=asyncio.CancelledError())
-    caplog.set_level(logging.WARNING, logger="fluxer_panel.purge")
+    caplog.set_level(logging.WARNING, logger="lamppost.jobs.purge")
 
     with pytest.raises(asyncio.CancelledError):
         await _purge(db, NOW, scrub=scrub)
@@ -578,8 +606,9 @@ async def test_a_task_cancelled_during_a_scrub_ends_run_purge_without_deleting_o
         in_scrub.set()
         await never_released.wait()                # blocks until the task is cancelled
 
-    caplog.set_level(logging.WARNING, logger="fluxer_panel.purge")
-    task = asyncio.create_task(run_purge(db, status, NOW, scrub=blocking_scrub))
+    caplog.set_level(logging.WARNING, logger="lamppost.jobs.purge")
+    task = asyncio.create_task(run_purge(db, status, NOW, scrubber=_Scrubbing(blocking_scrub),
+                                             sample_retention=SAMPLE_RETENTION))
     await asyncio.wait_for(in_scrub.wait(), 5)     # the scrub is running; the cancel lands inside it
     task.cancel()
 
@@ -604,7 +633,7 @@ async def test_without_a_scrubber_due_sessions_stay_and_are_counted_as_deferred(
 
     await db.run(seed)
 
-    result = await run_purge(db, status, NOW)
+    result = await run_purge(db, status, NOW, sample_retention=SAMPLE_RETENTION)
 
     assert result == PurgeResult(sessions=0, rsvps=0, requests=1, play_now=1, sessions_deferred=2)
     assert await db.run(lambda c: _count(c, "sessions")) == 2
@@ -626,7 +655,8 @@ async def test_purge_loop_passes_the_scrubber_and_the_retention_to_each_run(db: 
 
     due, at_cutoff = await db.run(seed)
     scrub = _Scrubber(db)
-    task = asyncio.create_task(purge_loop(db, status, interval=60, scrub=scrub, retention=60, clock=lambda: NOW))
+    task = asyncio.create_task(purge_loop(db, status, interval=60, scrubber=scrub, retention=60, clock=lambda: NOW,
+                                            sample_retention=SAMPLE_RETENTION))
     try:
         await wait_until(lambda: (_read_status(status) or {}).get("ok") is True, waiting_for="the purge status file")
     finally:
@@ -669,13 +699,13 @@ async def test_an_upcoming_session_is_never_scrubbed(db: Database) -> None:
 async def test_the_retention_comes_from_the_argument(db: Database) -> None:
     def seed(conn: sqlite3.Connection) -> tuple[int, int]:
         card = _card(conn)
-        due = conn.execute("INSERT INTO sessions (card_id, guild_id, channel_id, message_id, starts_at, ends_at, "
+        due = conn.execute("INSERT INTO sessions (card_id, guild_id, channel_id, starts_at, ends_at, "
                            "proposer_id, created_at, state, closed_at) "
-                           "VALUES (?, '1001', '1002', '6101', ?, ?, '1001', ?, 'ended', ?)",
+                           "VALUES (?, '1001', '1002', ?, ?, '1001', ?, 'ended', ?)",
                            (card, NOW - 200, NOW - 100, NOW, NOW - 61)).lastrowid
-        at_cutoff = conn.execute("INSERT INTO sessions (card_id, guild_id, channel_id, message_id, starts_at, ends_at, "
+        at_cutoff = conn.execute("INSERT INTO sessions (card_id, guild_id, channel_id, starts_at, ends_at, "
                                  "proposer_id, created_at, state, closed_at) "
-                                 "VALUES (?, '1001', '1002', '6102', ?, ?, '1001', ?, 'ended', ?)",
+                                 "VALUES (?, '1001', '1002', ?, ?, '1001', ?, 'ended', ?)",
                                  (card, NOW - 200, NOW - 100, NOW, NOW - 60)).lastrowid
         return due, at_cutoff
 
@@ -746,10 +776,10 @@ def _poll(conn: sqlite3.Connection, card_id: int, *, state: str, created_at: int
     """A poll with two options, one ballot and one vote on the first option. It is opened, then closed in place,
     because the outcome and winner columns are checked against each other. A session link needs a winner."""
     cur = conn.execute(
-        "INSERT INTO polls (card_id, guild_id, channel_id, message_id, starter_id, kind, state, created_at, "
-        "closes_at, ballot_size) VALUES (?, '1001', '1002', ?, '1001', 'approval', 'open', ?, ?, 6)",
-        (card_id, str(next(_POLL_MESSAGES)), created_at, created_at + 3600))
+        "INSERT INTO polls (card_id, guild_id, channel_id, starter_id, kind, state, created_at, closes_at, ballot_size) "
+        "VALUES (?, '1001', '1002', '1001', 'approval', 'open', ?, ?, 6)", (card_id, created_at, created_at + 3600))
     poll_id = cur.lastrowid
+    bindings.set_poll_message(conn, poll_id, str(next(_POLL_MESSAGES)))
     first = conn.execute("INSERT INTO poll_options (poll_id, position, starts_at, origin) "
                          "VALUES (?, 0, ?, 'offered')", (poll_id, STARTS)).lastrowid
     conn.execute("INSERT INTO poll_options (poll_id, position, starts_at, origin) VALUES (?, 1, ?, 'offered')",
@@ -835,7 +865,7 @@ async def test_run_purge_status_file_counts_deleted_polls_and_the_log_count_incl
         _poll(conn, _card(conn), state="closed", created_at=CUT - 2 * DAY, closed_at=CUT - 1)
 
     await db.run(seed)
-    caplog.set_level(logging.INFO, logger="fluxer_panel.purge")
+    caplog.set_level(logging.INFO, logger="lamppost.jobs.purge")
 
     await _run(db, status, NOW)
 
@@ -892,7 +922,7 @@ async def test_any_status_write_failure_is_logged_and_survived(db: Database, sta
         raise RuntimeError("not an OSError")
 
     monkeypatch.setattr(purge_module, "write_status", broken_write)
-    caplog.set_level(logging.ERROR, logger="fluxer_panel.purge")
+    caplog.set_level(logging.ERROR, logger="lamppost.jobs.purge")
 
     assert await _run(db, status, NOW) == PurgeResult(sessions=0, rsvps=0, requests=0, play_now=0)
     assert any(r.getMessage() == "purge_status_write_failed" for r in caplog.records)
@@ -921,3 +951,110 @@ async def test_checkpoint_failure_after_commit_reports_not_ok_and_keeps_the_rows
     # the commit happened before the checkpoint failed: the expired rows are gone
     assert await db.run(lambda c: _count(c, "sessions")) == 0
     assert await db.run(lambda c: _count(c, "rsvps")) == 0
+
+
+# Stats retention: samples past their retention, buckets past 14 days and the rows of archived servers
+# go; the grid stays. Cutoffs are strict, as elsewhere in the purge.
+
+STAT_BUCKET_RETENTION = 14 * DAY
+
+
+def _stat_server(conn: sqlite3.Connection, slug: str, state: str = "live") -> int:
+    card_id = cards.create_card(conn, slug=slug, title=slug.title(), author_id=ADMIN, now=1000)
+    cards.set_state(conn, card_id, state, 1000)
+    return card_id
+
+
+def _sample_ts(conn: sqlite3.Connection, server_id: int) -> list[int]:
+    return [row[0] for row in conn.execute("SELECT ts FROM stat_sample WHERE server_id = ? ORDER BY ts", (server_id,))]
+
+
+def _bucket_starts(conn: sqlite3.Connection, server_id: int) -> list[int]:
+    return [row[0] for row in conn.execute(
+        "SELECT start_ts FROM stat_bucket WHERE server_id = ? ORDER BY start_ts", (server_id,))]
+
+
+async def test_samples_past_the_sample_retention_are_deleted_and_the_newer_are_kept(db: Database) -> None:
+    def seed(conn: sqlite3.Connection) -> int:
+        server = _stat_server(conn, "alpha")
+        conn.executemany("INSERT INTO stat_sample (server_id, ts, state, online, max) VALUES (?, ?, 'up', 1, 1)",
+                         [(server, NOW - SAMPLE_RETENTION - 1), (server, NOW - SAMPLE_RETENTION + 1)])
+        return server
+
+    server = await db.run(seed)
+
+    await _purge(db, NOW)
+
+    assert await db.run(lambda c: _sample_ts(c, server)) == [NOW - SAMPLE_RETENTION + 1]
+
+
+async def test_buckets_older_than_fourteen_days_are_deleted_and_the_younger_are_kept(db: Database) -> None:
+    cutoff = NOW - STAT_BUCKET_RETENTION
+    older = cutoff // 900 * 900 - 900        # aligned, strictly before the cutoff
+    younger = cutoff // 900 * 900 + 900      # aligned, strictly after the cutoff
+
+    def seed(conn: sqlite3.Connection) -> int:
+        server = _stat_server(conn, "alpha")
+        conn.executemany(
+            "INSERT INTO stat_bucket (server_id, start_ts, min, max, mean, median, observed_s, capacity) "
+            "VALUES (?, ?, 1, 1, 1.0, 1.0, 900, NULL)", [(server, older), (server, younger)])
+        return server
+
+    server = await db.run(seed)
+
+    await _purge(db, NOW)
+
+    assert await db.run(lambda c: _bucket_starts(c, server)) == [younger]
+
+
+async def test_the_purge_keeps_the_grid_unchanged(db: Database) -> None:
+    def seed(conn: sqlite3.Connection) -> int:
+        server = _stat_server(conn, "alpha")
+        conn.execute("INSERT INTO stat_grid (server_id, weekday, slot, sum, n) VALUES (?, 0, 0, 3.0, 2)", (server,))
+        conn.execute("INSERT INTO stat_sample (server_id, ts, state, online, max) VALUES (?, 5, 'up', 1, 1)", (server,))
+        return server
+
+    server = await db.run(seed)
+
+    await _purge(db, NOW)
+
+    grid = await db.run(lambda c: c.execute("SELECT weekday, slot, sum, n FROM stat_grid WHERE server_id = ?",
+                                            (server,)).fetchall())
+    assert grid == [(0, 0, 3.0, 2)]
+
+
+async def test_the_purge_deletes_the_samples_and_buckets_of_archived_servers_only(db: Database) -> None:
+    def seed(conn: sqlite3.Connection) -> tuple[int, int]:
+        archived = _stat_server(conn, "gone", state="archived")
+        live = _stat_server(conn, "here")
+        for server in (archived, live):
+            conn.execute("INSERT INTO stat_sample (server_id, ts, state, online, max) VALUES (?, ?, 'up', 1, 1)",
+                         (server, NOW - 10))
+            conn.execute(
+                "INSERT INTO stat_bucket (server_id, start_ts, min, max, mean, median, observed_s, capacity) "
+                "VALUES (?, ?, 1, 1, 1.0, 1.0, 900, NULL)", (server, NOW - 10 - (NOW - 10) % 900))
+        return archived, live
+
+    archived, live = await db.run(seed)
+
+    await _purge(db, NOW)
+
+    assert await db.run(lambda c: _sample_ts(c, archived)) == []
+    assert await db.run(lambda c: _bucket_starts(c, archived)) == []
+    assert await db.run(lambda c: _sample_ts(c, live)) == [NOW - 10]
+    assert await db.run(lambda c: _bucket_starts(c, live)) == [NOW - 10 - (NOW - 10) % 900]
+
+
+async def test_the_purge_logs_the_stat_rows_it_deleted_by_count(db: Database, caplog: pytest.LogCaptureFixture) -> None:
+    def seed(conn: sqlite3.Connection) -> None:
+        server = _stat_server(conn, "alpha")
+        conn.execute("INSERT INTO stat_sample (server_id, ts, state, online, max) VALUES (?, 1, 'up', 1, 1)", (server,))
+
+    await db.run(seed)
+    caplog.set_level(logging.INFO)
+
+    await _purge(db, NOW)
+
+    logged = [r for r in caplog.records if r.getMessage() == "stats_purged"]
+    assert len(logged) == 1
+    assert getattr(logged[0], FIELDS_ATTR) == {"count": 1}

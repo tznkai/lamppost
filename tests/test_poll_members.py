@@ -10,7 +10,7 @@ import aiohttp
 import pytest
 
 from fluxer_client.rest import FluxerREST
-from fluxer_panel.poll_members import MembersUnavailable, Recipients, combined, recipients, role_holders
+from lamppost_fluxer.poll_members import MembersUnavailable, Recipients, combined, recipients, role_holders
 from tests.fakes import FakeFluxerState, Override, make_rest_app
 
 TOKEN = "test.token"
@@ -78,17 +78,17 @@ async def test_no_members_gives_no_holders(fake, session):
     assert await role_holders(FluxerREST(session, api, TOKEN), GUILD, ROLE) == []
 
 
-# Failures refuse the start instead of returning a partial list (used by AC2.8 in Phase 4)
+# Failures refuse the start instead of returning a partial list (used by AC2.8)
 
 
 @pytest.mark.parametrize("status", [403, 500])
 async def test_list_failure_raises_members_unavailable(fake, session, status, caplog):
     state, api = fake
     state.overrides[f"GET {MEMBERS_PATH}"] = Override(status, b'{"code":"X","message":"x"}')
-    caplog.set_level(logging.WARNING, logger="fluxer_panel.poll_members")
+    caplog.set_level(logging.WARNING, logger="lamppost_fluxer.poll_members")
     with pytest.raises(MembersUnavailable):
         await role_holders(FluxerREST(session, api, TOKEN), GUILD, ROLE)
-    (record,) = [r for r in caplog.records if r.name == "fluxer_panel.poll_members"]
+    (record,) = [r for r in caplog.records if r.name == "lamppost_fluxer.poll_members"]
     fields = record.panel_fields
     assert fields["reason"] == "FluxerHTTPError"
     assert "user_id" not in fields

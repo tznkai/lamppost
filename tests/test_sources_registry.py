@@ -3,7 +3,7 @@
 
 """Source base types and the static plugin registry: detail sanitising and the kind-to-plugin map."""
 
-from fluxer_panel.sources.base import DETAIL_MAX, sanitize_detail
+from lamppost_sources.base import DETAIL_MAX, sanitize_detail
 
 
 def test_sanitize_removes_minecraft_colour_codes_and_joins_words() -> None:

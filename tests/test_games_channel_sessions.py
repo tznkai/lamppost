@@ -21,25 +21,31 @@ import pytest
 from fluxer_client import events
 from fluxer_client.roles import RoleCache
 from fluxer_client.rest import FluxerREST
-from fluxer_panel import board, cards, render, sessions, text
-from fluxer_panel.card_commands import CardLocks
-from fluxer_panel.config import Config
-from fluxer_panel.db import Database
-from fluxer_panel.dm_backoff import DmBackoff
-from fluxer_panel.dm_router import DmRouter, NonAdminLimiter
-from fluxer_panel.games import BotIdentity, GamesGuild
-from fluxer_panel.interactions import Interactions
-from fluxer_panel.logs import FIELDS_ATTR, JsonFormatter
-from fluxer_panel.pacer import ChannelPacer
-from fluxer_panel.poller import Poller
-from fluxer_panel.presses import Action, Press, Surface
-from fluxer_panel.purge import run_purge
-from fluxer_panel.seeding import Seeder
-from fluxer_panel.session_commands import SessionCommands
-from fluxer_panel.session_flow import SessionFlow
-from fluxer_panel.session_jobs import SessionJobs
-from fluxer_panel.session_post import SessionPost
-from fluxer_panel.sources.registry import Sources
+from tests import fluxer_seed
+from tests.dbutil import open_test_db
+from tests.session_util import home_message
+from lamppost_fluxer.admin import admins_of
+from lamppost_fluxer import render, text
+from lamppost.domain import sessions
+from lamppost.domain import cards
+from lamppost.domain.locks import CardLocks
+from lamppost_fluxer.config import Config
+from lamppost.domain.dm_backoff import DmBackoff
+from lamppost.domain.policy import NonAdminLimiter
+from lamppost_fluxer.dm_router import DmRouter
+from lamppost_fluxer.games import BotIdentity, GamesGuild
+from lamppost_fluxer.interactions import Interactions
+from lamppost.logs import FIELDS_ATTR, JsonFormatter
+from lamppost_fluxer.pacer import ChannelPacer
+from lamppost_fluxer.poller import Poller
+from lamppost_fluxer.presses import Action, Press, Surface
+from lamppost.jobs.purge import SAMPLE_RETENTION_SECONDS, run_purge
+from lamppost_fluxer.seeding import Seeder
+from lamppost_fluxer.session_commands import SessionCommands
+from lamppost_fluxer.session_flow import SessionFlow
+from lamppost_fluxer.session_jobs import SessionJobs
+from lamppost_fluxer.session_post import SessionPost
+from lamppost_sources.registry import Sources
 from tests.fakes import FakeFluxerState, make_rest_app
 from tests.test_board_poller import GAMES, GAMES_MESSAGES, TOKEN, FakeClock, board_posts, card_posts, cells
 
@@ -74,7 +80,7 @@ class Scenario:
 
 @pytest.fixture
 async def scenario(tmp_path: Path, aiohttp_server: Any) -> AsyncIterator[Scenario]:
-    database = Database.open(tmp_path / "panel.db")
+    database = open_test_db(tmp_path / "panel.db")
     state = FakeFluxerState(bot_user_id=BOT_ID)
     state.channels[GAMES] = {"id": GAMES, "name": "games", "type": 0, "guild_id": GUILD}
     state.channels[PLAY_NOW] = {"id": PLAY_NOW, "name": "play-now", "type": 0, "guild_id": GUILD}
@@ -93,7 +99,7 @@ async def scenario(tmp_path: Path, aiohttp_server: Any) -> AsyncIterator[Scenari
             pacer = ChannelPacer(max_calls=1000)
             games_guild = GamesGuild(rest, config)
             backoff = DmBackoff(config.dm_backoff_seconds, clock=clock)
-            limiter = NonAdminLimiter(config, clock=clock)
+            limiter = NonAdminLimiter(admins_of(config), clock=clock)
             seeder = Seeder(rest=rest, pacer=pacer, db=database)
             post = SessionPost(db=database, rest=rest, config=config, pacer=pacer, backoff=backoff)
             flow = SessionFlow(db=database, rest=rest, config=config, locks=locks, session_post=post,
@@ -185,7 +191,7 @@ def records_named(captured: pytest.LogCaptureFixture, name: str) -> list[logging
 
 async def session_message_ids(s: Scenario) -> set[str]:
     """Every stored session message id, whatever channel it is in."""
-    return await s.db.run(lambda conn: {row[0] for row in conn.execute("SELECT message_id FROM sessions")})
+    return await s.db.run(lambda conn: {row[0] for row in conn.execute("SELECT message_id FROM fluxer_session_message")})
 
 
 async def stored_in(s: Scenario, channel: str) -> int:
@@ -201,7 +207,7 @@ async def test_a_full_session_scenario_never_touches_the_games_channel_and_logs_
 
     # 1. The card and the board are posted to the games channel.
     await s.poller.tick()
-    card = await s.db.run(lambda c: cards.get_by_id(c, s.card_id))
+    card = await s.db.run(lambda c: fluxer_seed.view_card(c, cards.get_by_id(c, s.card_id)))
     assert card is not None and card.message_id is not None
     card_message = card.message_id
 
@@ -213,7 +219,8 @@ async def test_a_full_session_scenario_never_touches_the_games_channel_and_logs_
     first = await s.db.run(lambda c: sessions.get(c, 1))   # the first session row, whatever channel it was posted in
     assert first is not None
     first_id = first.id
-    first_path = f"/api/v1/channels/{first.channel_id}/messages/{first.message_id}"
+    first_message = await s.db.run(lambda c: home_message(c, first.id))
+    first_path = f"/api/v1/channels/{first.channel_id}/messages/{first_message}"
     # Positive control: the session message as first posted carries the location, so the absence checks below can fail.
     assert render.escape(SENTINEL_LOC) == SENTINEL_LOC, "the sentinel must survive render.escape"
     first_posts = [r for r in s.state.requests
@@ -270,7 +277,8 @@ async def test_a_full_session_scenario_never_touches_the_games_channel_and_logs_
     retention = s.config.session_retention_seconds
     assert ended.closed_at is not None
     s.clock.now = ended.closed_at + retention + 1
-    result = await run_purge(s.db, s.status_path, int(s.clock.now), scrub=s.post.scrub, retention=retention)
+    result = await run_purge(s.db, s.status_path, int(s.clock.now), scrubber=s.post, retention=retention,
+                             sample_retention=SAMPLE_RETENTION_SECONDS)
     assert result is not None and result.sessions == 1
     assert await s.db.run(lambda c: sessions.get(c, first_id)) is None
     scrub_patch = requests(s, "PATCH", first_path)[-1]
@@ -296,7 +304,7 @@ async def test_a_full_session_scenario_never_touches_the_games_channel_and_logs_
         assert message not in session_messages, "a reaction call in the games channel targets a session message"
     assert await stored_in(s, GAMES) == 0
 
-    board_now = await s.db.run(board.get)
+    board_now = await s.db.run(fluxer_seed.view_board)
     assert board_now.message_id is not None
     newest = max(int(mid) for (cid, mid) in s.state.messages if cid == GAMES)
     assert newest == int(board_now.message_id), "the board is no longer the games channel's newest message"

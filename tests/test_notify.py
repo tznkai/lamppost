@@ -10,9 +10,13 @@ import aiohttp
 import pytest
 
 from fluxer_client.rest import FluxerREST
-from fluxer_panel import notify
-from fluxer_panel.config import Config
-from fluxer_panel.logs import FIELDS_ATTR
+from lamppost_fluxer import admin, notify, session_flow, wake
+from lamppost_fluxer.chat import FluxerChat
+from lamppost_fluxer.config import Config
+from lamppost_fluxer.poll_post import PollPost
+from lamppost_fluxer.session_chat import SessionChat
+from lamppost.logs import FIELDS_ATTR
+from lamppost.ports import ActorRef
 from tests.fakes import FakeFluxerState, Override, make_rest_app
 
 TOKEN = "SENTINEL-TOKEN-notify"
@@ -47,7 +51,7 @@ def make_config(admins: str) -> Config:
 
 def panel_records(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
     """The records the panel wrote; aiohttp's access log is left out."""
-    return [record for record in caplog.records if record.name.startswith("fluxer_panel")]
+    return [record for record in caplog.records if record.name.startswith("lamppost_fluxer")]
 
 
 def rendered(caplog: pytest.LogCaptureFixture) -> str:
@@ -127,3 +131,15 @@ async def test_dm_admins_failure_is_logged_under_the_given_event_and_the_rest_st
 
     assert [r.getMessage() for r in panel_records(captured)] == ["admin_alert_failed"]
     assert "1002" in state.dm_channels
+
+
+def test_every_adapter_names_its_chat_with_the_one_notify_constant() -> None:
+    """One user is one DM backoff key, so every adapter chat name, and every ActorRef the adapter makes, uses
+    `notify.CHAT`. A drifted name would split a user's backoff between the DM path and the ports that check it."""
+    assert FluxerChat.name == notify.CHAT
+    assert PollPost.name == notify.CHAT
+    assert SessionChat.name == notify.CHAT
+    assert wake.WakeNotices.name == notify.CHAT
+    assert session_flow.NAME == notify.CHAT
+    assert admin.CHAT == notify.CHAT
+    assert notify.actor_of("1001") == ActorRef(notify.CHAT, "1001")

@@ -19,17 +19,23 @@ import pytest
 
 from fluxer_client import events
 from fluxer_client.rest import FluxerREST
-from fluxer_panel import card_fields, cards, render, sessions, text
-from fluxer_panel.card_commands import CardLocks
-from fluxer_panel.cards import CardFieldError
-from fluxer_panel.config import Config
-from fluxer_panel.db import Database
-from fluxer_panel.dm_backoff import DmBackoff
-from fluxer_panel.dm_router import DmRouter, NonAdminLimiter
-from fluxer_panel.logs import FIELDS_ATTR
-from fluxer_panel.pacer import ChannelPacer
-from fluxer_panel.session_commands import SessionCommands
-from fluxer_panel.session_post import SessionPost
+from tests.dbutil import open_test_db
+from lamppost_fluxer.admin import admins_of
+from lamppost_fluxer import card_fields, render, text
+from lamppost.domain import sessions
+from tests.session_util import shown_session
+from lamppost.domain import cards
+from lamppost.domain.locks import CardLocks
+from lamppost.domain.cards import CardFieldError
+from lamppost_fluxer.config import Config
+from lamppost.domain.dm_backoff import DmBackoff
+from lamppost.ports import ActorRef
+from lamppost.domain.policy import NonAdminLimiter
+from lamppost_fluxer.dm_router import DmRouter
+from lamppost.logs import FIELDS_ATTR
+from lamppost_fluxer.pacer import ChannelPacer
+from lamppost_fluxer.session_commands import SessionCommands
+from lamppost_fluxer.session_post import SessionPost
 from tests.fakes import FakeFluxerState, Override, make_rest_app
 
 TOKEN = "session-commands-token"
@@ -65,7 +71,7 @@ def fixed_clock() -> float:
 
 @pytest.fixture
 async def world(tmp_path: Path, aiohttp_server: Any) -> AsyncIterator[SimpleNamespace]:
-    database = Database.open(tmp_path / "session_commands.db")
+    database = open_test_db(tmp_path / "session_commands.db")
     state = FakeFluxerState(bot_user_id="1900")
     server = await aiohttp_server(make_rest_app(state))
     base = str(server.make_url("/")).rstrip("/")
@@ -81,7 +87,7 @@ async def world(tmp_path: Path, aiohttp_server: Any) -> AsyncIterator[SimpleName
                                        clock=fixed_clock, kick=lambda: kicks.append(1))
             post.set_on_gone(commands.on_message_gone)
             router = DmRouter(config=config, rest=rest, card_ctx=None,
-                              limiter=NonAdminLimiter(config, clock=fixed_clock),
+                              limiter=NonAdminLimiter(admins_of(config), clock=fixed_clock),
                               session_commands=commands.handle)
             yield SimpleNamespace(db=database, state=state, rest=rest, post=post, backoff=backoff, locks=locks,
                                   commands=commands, router=router, kicks=kicks)
@@ -97,7 +103,7 @@ def seed_card(conn: Any, *, slug: str = "mc", title: str = "Lobby") -> int:
 
 def seed_session(conn: Any, card_id: int, *, message: str = MSG, seats: int | None = None, starts: int = STARTS,
                  proposer_cap: bool = True) -> int:
-    return sessions.add(conn, card_id=card_id, guild_id=GUILD, channel_id=CHANNEL, message_id=message,
+    return shown_session(conn, card_id=card_id, guild_id=GUILD, channel_id=CHANNEL, message_id=message,
                         starts_at=starts, ends_at=starts + 3600, proposer_id=PROPOSER, now=1, location_text="Hall B",
                         seats=seats, proposer_cap=proposer_cap)
 
@@ -152,7 +158,7 @@ async def read_session(world: SimpleNamespace, session_id: int) -> sessions.Sess
 
 
 def panel_records(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
-    return [r for r in caplog.records if r.name == "fluxer_panel.session_commands"]
+    return [r for r in caplog.records if r.name == "lamppost_fluxer.session_commands"]
 
 
 # AC6.1: list. A non-admin sees their own state; the admin sees every upcoming session; chunks stay under the limit.
@@ -294,7 +300,7 @@ async def test_move_dms_each_going_and_waiting_user_with_the_new_time_and_edits_
 
 async def test_a_cancel_dm_is_attempted_even_for_a_user_in_dm_backoff(world: SimpleNamespace) -> None:
     session_id = await session_with(world, rows=[(GOING, "going")])
-    world.backoff.failed(GOING)
+    world.backoff.failed(ActorRef("fluxer", GOING))
     await say(world, f"!session cancel {session_id}")
     assert sent_to(world, GOING) == [text.SESSION_CANCELLED_DM.format(card="Lobby", ts=STARTS)]
 
@@ -500,7 +506,7 @@ async def test_a_change_that_loses_a_race_with_the_session_ending_is_refused_and
 # Logs: session_command never carries a user id.
 
 async def test_session_command_logs_carry_no_user_id(world: SimpleNamespace, caplog) -> None:
-    caplog.set_level(logging.DEBUG, logger="fluxer_panel.session_commands")
+    caplog.set_level(logging.DEBUG, logger="lamppost_fluxer.session_commands")
     session_id = await session_with(world, rows=[(GOING, "going")])
     await say(world, f"!session cancel {session_id}")
     [logged] = [r for r in panel_records(caplog) if r.getMessage() == "session_command"]

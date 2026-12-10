@@ -15,16 +15,20 @@ import aiohttp
 import pytest
 
 from fluxer_client.rest import FluxerREST
-from fluxer_panel import cards, notify, render, wake_requests
-from fluxer_panel.card_commands import CardLocks
-from fluxer_panel.cards import ManagerRef
-from fluxer_panel.config import Config
-from fluxer_panel.db import Database
-from fluxer_panel.logs import FIELDS_ATTR
-from fluxer_panel.resolver import CardStatus, StatusKind
-from fluxer_panel.sources import pterodactyl
-from fluxer_panel.sources.registry import Sources
-from fluxer_panel.wake import WakeRequests
+from tests import fluxer_seed
+from tests.dbutil import open_test_db
+from lamppost.domain import wake_requests
+from lamppost_fluxer import bindings, notify, render
+from lamppost.domain import cards
+from lamppost.domain.locks import CardLocks
+from lamppost.domain.cards import ManagerRef
+from lamppost_fluxer.config import Config
+from lamppost.store.db import Database
+from lamppost.logs import FIELDS_ATTR
+from lamppost.domain.resolver import CardStatus, StatusKind
+from lamppost_sources import pterodactyl
+from lamppost_sources.registry import Sources
+from lamppost_fluxer.wake import WakeRequests
 from tests.fakes import FakeFluxerState, Override, Recorded, make_rest_app
 
 TOKEN = "SENTINEL-TOKEN-wake"
@@ -74,7 +78,7 @@ def make_config() -> Config:
 
 @pytest.fixture
 async def db(tmp_path: Path) -> AsyncIterator[Database]:
-    database = Database.open(tmp_path / "panel.db")
+    database = open_test_db(tmp_path / "panel.db")
     try:
         yield database
     finally:
@@ -106,7 +110,9 @@ async def live_card(db: Database, slug: str = "mc", *, manager: bool = True, sta
     def create(c) -> int:
         card_id = cards.create_card(c, slug=slug, title=title, author_id="1001", now=1)
         cards.set_state(c, card_id, state, 1)
-        cards.set_message(c, card_id, CHANNEL, MESSAGE_ID, None)
+        # Each card gets its own message: a Fluxer message id is unique, and the first card keeps MESSAGE_ID.
+        message_id = MESSAGE_ID if card_id == 1 else str(int(MESSAGE_ID) + card_id)
+        fluxer_seed.card(c, card_id, CHANNEL, message_id, None)
         if manager:
             cards.set_manager(c, card_id, ManagerRef(pterodactyl.KIND, "abcd1234"))
         return card_id
@@ -350,7 +356,7 @@ async def test_a_press_logs_the_card_and_outcome_but_no_user_id(db: Database, ha
 
     await harness.wake().press(card, ALICE)
 
-    records = [r for r in caplog.records if r.name.startswith("fluxer_panel")]
+    records = [r for r in caplog.records if r.name.startswith("lamppost_fluxer")]
     [press] = [r for r in records if r.getMessage() == "wake_press"]
     assert getattr(press, FIELDS_ATTR) == {"card_id": card, "outcome": "opened"}
     assert ALICE not in " ".join(r.getMessage() + repr(getattr(r, FIELDS_ATTR, {})) for r in records)
@@ -408,7 +414,7 @@ async def test_close_returns_the_count_once_and_edits_the_admin_dms_to_the_clear
     assert await open_counts(db) == {}
     cleared = "The request for Minecraft (mc) from 2 people was cleared."
     assert len(admin_edits(harness.state, cleared)) == 2
-    assert await db.run(lambda c: wake_requests.get_dms(c, card)) == []
+    assert await db.run(lambda c: bindings.wake_dms(c, card)) == []
 
 
 async def test_a_ready_card_closes_its_requests_and_tells_each_requester_once(db: Database, harness: Harness) -> None:
@@ -423,7 +429,7 @@ async def test_a_ready_card_closes_its_requests_and_tells_each_requester_once(db
     for user in (ALICE, BOB):
         assert contents_to(harness.state, user).count(READY_DM) == 1
     assert len(admin_edits(harness.state, READY_ADMIN)) == 2
-    assert await db.run(lambda c: wake_requests.get_dms(c, card)) == []
+    assert await db.run(lambda c: bindings.wake_dms(c, card)) == []
     assert await open_counts(db) == {}
 
 

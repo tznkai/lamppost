@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-TEXT_PATH = Path(__file__).resolve().parents[1] / "src" / "fluxer_panel" / "text.py"
+TEXT_PATH = Path(__file__).resolve().parents[1] / "src" / "lamppost_fluxer" / "text.py"
 
 
 def text_module_violations(source: str) -> list[str]:

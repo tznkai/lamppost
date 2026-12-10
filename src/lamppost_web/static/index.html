@@ -1,0 +1,95 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: 2026 K. Chen -->
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LampPost statistics</title>
+<link rel="stylesheet" href="/static/app.css">
+<script type="module" src="/static/app.mjs"></script>
+</head>
+<body>
+<header class="masthead">
+  <h1>LampPost statistics</h1>
+  <p class="status" data-testid="status" role="status">Loading.</p>
+</header>
+<main class="layout">
+  <section class="panel filters" aria-label="Filters">
+    <label class="field">
+      <span>Game kind</span>
+      <select id="kind" data-testid="kind-filter"><option value="">Any</option></select>
+    </label>
+    <label class="field">
+      <span>Servers</span>
+      <select id="servers" multiple size="5" data-testid="server-filter"></select>
+    </label>
+    <label class="field">
+      <span>From (UTC day)</span>
+      <input id="from" type="date" data-testid="date-from">
+    </label>
+    <label class="field">
+      <span>To (UTC day)</span>
+      <input id="to" type="date" data-testid="date-to">
+    </label>
+    <fieldset class="field">
+      <legend>Weekdays</legend>
+      <label><input type="checkbox" data-testid="weekday-0" value="0"> Mon</label>
+      <label><input type="checkbox" data-testid="weekday-1" value="1"> Tue</label>
+      <label><input type="checkbox" data-testid="weekday-2" value="2"> Wed</label>
+      <label><input type="checkbox" data-testid="weekday-3" value="3"> Thu</label>
+      <label><input type="checkbox" data-testid="weekday-4" value="4"> Fri</label>
+      <label><input type="checkbox" data-testid="weekday-5" value="5"> Sat</label>
+      <label><input type="checkbox" data-testid="weekday-6" value="6"> Sun</label>
+    </fieldset>
+    <label class="field">
+      <span>Hours from</span>
+      <input id="hour-from" type="range" min="0" max="23" step="1" data-testid="hour-from">
+    </label>
+    <label class="field">
+      <span>Hours to</span>
+      <input id="hour-to" type="range" min="1" max="24" step="1" data-testid="hour-to">
+    </label>
+    <label class="field">
+      <span>Metric</span>
+      <select id="metric" data-testid="metric">
+        <option value="mean">Mean</option>
+        <option value="median">Median</option>
+        <option value="max">Maximum</option>
+        <option value="min">Minimum</option>
+      </select>
+    </label>
+    <label class="field">
+      <span>Heatmap source</span>
+      <select id="source" data-testid="source">
+        <option value="grid">Long-term grid</option>
+        <option value="buckets">Last 14 days</option>
+      </select>
+    </label>
+  </section>
+
+  <section class="panel">
+    <h2>Players over time</h2>
+    <div id="timeseries" class="chart" data-testid="timeseries-chart"></div>
+    <div class="row">
+      <button type="button" id="reset-range" data-testid="reset-range">Reset zoom</button>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>Typical week</h2>
+    <div id="heatmap" class="chart heatmap" data-testid="heatmap-chart"></div>
+    <div id="boundaries" class="track" data-testid="boundary-track" aria-label="Block boundaries"></div>
+    <label class="field">
+      <span>Block template</span>
+      <input id="template" type="text" spellcheck="false" data-testid="template-input">
+    </label>
+    <p id="template-error" class="error" data-testid="template-error" role="alert"></p>
+    <div class="row">
+      <button type="button" id="copy-template" data-testid="copy-template">Copy template</button>
+      <button type="button" id="clear-cell" data-testid="clear-cell">Clear cell</button>
+    </div>
+  </section>
+</main>
+</body>
+</html>

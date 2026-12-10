@@ -18,23 +18,31 @@ import aiohttp
 import pytest
 
 from fluxer_client.rest import FluxerREST
-from fluxer_panel import cards, mirrors, polls, sessions, subscriptions
-from fluxer_panel.card_commands import CardLocks
-from fluxer_panel.config import Config
-from fluxer_panel.db import Database
-from fluxer_panel.dm_backoff import DmBackoff
-from fluxer_panel.dm_router import NonAdminLimiter
-from fluxer_panel.games import BotIdentity, GamesGuild
-from fluxer_panel.mirror_backfill import MirrorBackfill
-from fluxer_panel.mirror_post import MirrorPost
-from fluxer_panel.pacer import ChannelPacer
-from fluxer_panel.poll_close import PollCloser
-from fluxer_panel.poll_flow import PollFlow
-from fluxer_panel.poll_jobs import PollJobs
-from fluxer_panel.poll_post import PollPost
-from fluxer_panel.session_flow import SessionFlow
-from fluxer_panel.session_post import SessionPost
-from fluxer_panel.text import POLL_SESSION_PLAIN
+from tests import fluxer_seed
+from tests.dbutil import open_test_db
+from lamppost_fluxer.admin import admins_of
+from lamppost.domain import polls
+from lamppost.ports import Done
+from lamppost.usecases import polls as uc
+from lamppost_fluxer import bindings, mirrors
+from lamppost.domain import sessions
+from lamppost.domain import cards, subscriptions
+from lamppost.domain.locks import CardLocks
+from lamppost_fluxer.config import Config
+from lamppost.store.db import Database
+from lamppost.domain.dm_backoff import DmBackoff
+from lamppost.domain.policy import NonAdminLimiter
+from lamppost_fluxer.games import BotIdentity, GamesGuild
+from lamppost_fluxer.mirror_backfill import MirrorBackfill
+from lamppost_fluxer.mirror_post import MirrorPost
+from lamppost_fluxer.pacer import ChannelPacer
+from lamppost_fluxer.poll_close import PollCloser
+from lamppost_fluxer.poll_flow import PollFlow
+from lamppost_fluxer.poll_jobs import PollJobs
+from lamppost_fluxer.poll_post import PollPost
+from lamppost_fluxer.session_flow import SessionFlow
+from lamppost_fluxer.session_post import SessionPost
+from lamppost_fluxer.text import POLL_SESSION_PLAIN
 from tests.fakes import FakeFluxerState, make_rest_app
 
 TOKEN = "SENTINEL-TOKEN-poll-mirrors"
@@ -102,7 +110,7 @@ class World:
 def _card(conn: Any) -> tuple[int, int, int]:
     card_id = cards.create_card(conn, slug="lobby", title="Lobby", author_id=ADMIN, now=1)
     cards.set_state(conn, card_id, "live", 1)
-    cards.set_message(conn, card_id, GAMES, CARD_MSG, HASH)
+    fluxer_seed.card(conn, card_id, GAMES, CARD_MSG, HASH)
     cards.set_follow_role(conn, card_id, GUILD, ROLE)
     sub_b = subscriptions.add(conn, card_id, OTHER, FAR_B)
     assert subscriptions.set_mode_if(conn, sub_b, "redirect", "both")
@@ -119,7 +127,7 @@ def _member(state: FakeFluxerState, guild: str, user: str, *roles: str) -> None:
 
 @pytest.fixture
 async def world(tmp_path: Path, aiohttp_server: Any) -> AsyncIterator[World]:
-    database = Database.open(tmp_path / "poll_mirrors.db")
+    database = open_test_db(tmp_path / "poll_mirrors.db")
     state = FakeFluxerState(bot_user_id=BOT, next_message_id=9001)
     state.guilds.update({GUILD: {"id": GUILD}, OTHER: {"id": OTHER}})
     state.channels.update({
@@ -156,7 +164,7 @@ async def world(tmp_path: Path, aiohttp_server: Any) -> AsyncIterator[World]:
             session_flow = SessionFlow(db=database, rest=rest, config=config, locks=locks,
                                        session_post=session_post, games_guild=games_guild, pacer=pacer,
                                        identity=identity, backoff=backoff,
-                                       limiter=NonAdminLimiter(config, clock=clock), clock=clock,
+                                       limiter=NonAdminLimiter(admins_of(config), clock=clock), clock=clock,
                                        kick=lambda: None)
             flow = PollFlow(db=database, rest=rest, config=config, locks=locks, poll_post=post, backoff=backoff,
                             games_guild=games_guild, clock=clock, kick=lambda: None, session_flow=session_flow,
@@ -178,10 +186,10 @@ async def world(tmp_path: Path, aiohttp_server: Any) -> AsyncIterator[World]:
 async def open_home(world: World, options: int = 2) -> int:
     """Opens the home poll with `options` offered times, one hour apart from ONE."""
     times = [(ONE + 3600 * i, "offered") for i in range(options)]
-    poll_id = await world.flow._open_poll(world.card_id, starter_id=STARTER, presser_id=STARTER, kind="approval",
-                                          parent_poll_id=None, options=times)
-    assert poll_id is not None
-    return poll_id
+    opened = await uc.open_poll(world.flow._deps, card_id=world.card_id, starter_id=STARTER, presser_id=STARTER,
+                                kind="approval", parent_poll_id=None, options=times)
+    assert isinstance(opened, Done)
+    return opened.object_id
 
 
 async def ballot(world: World, poll_id: int, user: str) -> polls.Ballot:
@@ -195,16 +203,15 @@ async def mirror_of(world: World, poll_id: int, sub_id: int) -> mirrors.Mirror |
 
 
 async def ballot_text(world: World, poll_id: int, user: str) -> str:
-    found = await ballot(world, poll_id, user)
-    assert found.dm_channel_id is not None and found.dm_message_id is not None
-    return str(world.state.messages[(found.dm_channel_id, found.dm_message_id)]["content"])
+    dm = await fluxer_seed.dm_of(world.db, poll_id, user)
+    return str(world.state.messages[(dm.channel_id, dm.message_id)]["content"])
 
 
 async def home_ids(world: World, poll_id: int) -> tuple[str, str]:
     """The home poll's (channel id, message id)."""
     poll = await world.db.run(lambda c: polls.get(c, poll_id))
     assert poll is not None
-    return poll.channel_id, poll.message_id
+    return poll.channel_id, (await fluxer_seed.shown_message(world.db, poll.id))
 
 
 def post_count(world: World, channel: str) -> int:
@@ -333,8 +340,15 @@ async def test_the_scheduled_dm_links_the_far_voters_session_mirror_and_the_home
     home = [t for t in dm_posts(world, HOME_H1) if "scheduled" in t]
     assert len(far) == 1 and len(home) == 1
     assert session_mirror.message_id in far[0]
-    assert session.message_id not in far[0]
-    assert session.message_id in home[0]
+    assert (await session_home(world, session)) not in far[0]
+    assert (await session_home(world, session)) in home[0]
+
+
+async def session_home(world: World, session: sessions.Session) -> str:
+    """The session's home message id, from its binding."""
+    message_id = await world.db.run(lambda c: bindings.session_message(c, session.id))
+    assert message_id is not None
+    return message_id
 
 
 def await_poll_session(conn: Any, poll_id: int) -> int:
@@ -353,10 +367,11 @@ async def _dm(world: World, user: str) -> str:
 # AC3.7: a poll a both copy starts is posted in its own channel only -----------------------------------------
 
 async def test_a_poll_started_in_a_both_scope_is_mirrored_nowhere(world: World) -> None:
-    poll_id = await world.flow._open_poll(world.card_id, starter_id=STARTER, presser_id=STARTER, kind="approval",
-                                          parent_poll_id=None, options=[(ONE, "offered")],
-                                          scope_sub_id=world.sub_b)
-    assert poll_id is not None
+    opened = await uc.open_poll(world.flow._deps, card_id=world.card_id, starter_id=STARTER, presser_id=STARTER,
+                                kind="approval", parent_poll_id=None, options=[(ONE, "offered")],
+                                scope_sub_id=world.sub_b)
+    assert isinstance(opened, Done)
+    poll_id = opened.object_id
     assert await mirror_of(world, poll_id, world.sub_b) is None
     assert post_count(world, PLAY) == 0
     assert post_count(world, FAR_B) == 1
@@ -433,7 +448,7 @@ async def test_a_scheduled_poll_mirror_links_its_own_copys_session_mirror_and_ne
     last = patches[-1]
     assert f"/{OTHER}/{FAR_B}/{session_mirror.message_id}" in last
     home_channel, home_message = await home_ids(world, poll_id)
-    leaves_out(last, session.message_id, home_message, home_channel)
+    leaves_out(last, (await session_home(world, session)), home_message, home_channel)
 
 
 async def test_a_scheduled_poll_mirror_with_no_session_mirror_shows_plain_text_and_no_link(world: World) -> None:
@@ -451,7 +466,7 @@ async def test_a_scheduled_poll_mirror_with_no_session_mirror_shows_plain_text_a
     assert patches, "the poll mirror is edited once its session mirror is gone"
     assert POLL_SESSION_PLAIN in patches[-1]
     assert "/channels/" not in patches[-1]
-    assert session.message_id not in patches[-1]
+    assert (await session_home(world, session)) not in patches[-1]
 
 
 async def test_a_backfill_of_an_open_poll_beside_a_scheduled_session_links_nothing_home(world: World) -> None:
@@ -474,4 +489,27 @@ async def test_a_backfill_of_an_open_poll_beside_a_scheduled_session_links_nothi
     assert text_of_poll, "the back-fill posts the open poll's mirror"
     assert all("/channels/" not in body for body in text_of_poll)
     for body in text_of_poll:
-        leaves_out(body, session.message_id, home_message, home_channel)
+        leaves_out(body, (await session_home(world, session)), home_message, home_channel)
+
+
+async def test_a_backfill_leaves_out_an_open_poll_with_no_message_bound(world: World) -> None:
+    # A stored open poll whose message was never bound (the leftover of a failed undo) is not shown, so its mirror must not
+    # be posted: startup removes the row, and a mirror posted now would stay in the channel.
+    open_id = await open_home(world)
+    row = await mirror_of(world, open_id, world.sub_b)
+    assert row is not None
+    assert await world.mirror.delete(row)
+    _home_channel, home_message = await home_ids(world, open_id)
+    unbound = await world.db.run(lambda c: c.execute(
+        "DELETE FROM fluxer_poll_message WHERE poll_id = ? AND message_id = ?", (open_id, home_message)).rowcount == 1)
+    assert unbound
+    card = await world.db.run(lambda c: cards.get_by_id(c, world.card_id))
+    assert card is not None
+    backfill = MirrorBackfill(db=world.db, config=world.config, session_post=world.session_post,
+                              mirror_post=world.mirror)
+    world.state.requests.clear()
+    await backfill.backfill_locked(card, world.sub_b)
+    posts = [r for r in world.state.requests
+             if r.method == "POST" and r.path == f"/api/v1/channels/{FAR_B}/messages"]
+    assert posts == []
+    assert await mirror_of(world, open_id, world.sub_b) is None

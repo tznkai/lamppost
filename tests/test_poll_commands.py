@@ -18,20 +18,24 @@ from typing import Any
 import aiohttp
 import pytest
 
+from tests import fluxer_seed
 from fluxer_client import events
 from fluxer_client.rest import FluxerREST
-from fluxer_panel import cards, poll_letters, polls, text
-from fluxer_panel.card_commands import CardLocks
-from fluxer_panel.config import Config
-from fluxer_panel.db import Database
-from fluxer_panel.dm_backoff import DmBackoff
-from fluxer_panel.games import BotIdentity, GamesGuild
-from fluxer_panel.logs import FIELDS_ATTR
-from fluxer_panel.pacer import ChannelPacer
-from fluxer_panel.poll_close import PollCloser
-from fluxer_panel.poll_commands import PollCommands
-from fluxer_panel.poll_flow import PollFlow
-from fluxer_panel.poll_post import PollPost
+from tests.dbutil import open_test_db
+from lamppost.domain import poll_letters, polls
+from lamppost_fluxer import text
+from lamppost.domain import cards
+from lamppost.domain.locks import CardLocks
+from lamppost_fluxer.config import Config
+from lamppost.store.db import Database
+from lamppost.domain.dm_backoff import DmBackoff
+from lamppost_fluxer.games import BotIdentity, GamesGuild
+from lamppost.logs import FIELDS_ATTR
+from lamppost_fluxer.pacer import ChannelPacer
+from lamppost_fluxer.poll_close import PollCloser
+from lamppost_fluxer.poll_commands import PollCommands
+from lamppost_fluxer.poll_flow import PollFlow
+from lamppost_fluxer.poll_post import PollPost
 from tests.fakes import FakeFluxerState, make_rest_app
 
 TOKEN = "SENTINEL-TOKEN-poll-commands"
@@ -132,7 +136,7 @@ async def build(tmp_path: Path, aiohttp_server: Any) -> AsyncIterator[Callable[[
             server = await aiohttp_server(make_rest_app(state))
             base = str(server.make_url("/")).rstrip("/")
             rest = FluxerREST(client, f"{base}/api", TOKEN)
-            database = Database.open(tmp_path / f"commands{len(opened)}.db")
+            database = open_test_db(tmp_path / f"commands{len(opened)}.db")
             opened.append(database)
             config = config_for()
             clock = Clock()
@@ -157,9 +161,21 @@ async def build(tmp_path: Path, aiohttp_server: Any) -> AsyncIterator[Callable[[
 def _store(conn: Any, *, slug: str, title: str, starts: tuple[int, ...], users: tuple[str, ...], message: str) -> int:
     card_id = cards.create_card(conn, slug=slug, title=title, author_id=ADMIN, now=1)
     cards.set_state(conn, card_id, "live", 1)
-    poll_id = polls.create(conn, card_id=card_id, guild_id=GUILD, channel_id=CHANNEL, message_id=message,
+    poll_id = fluxer_seed.create_poll(conn, card_id=card_id, guild_id=GUILD, channel_id=CHANNEL, message_id=message,
                            starter_id=STARTER, kind="approval", parent_poll_id=None, now=NOW, closes_at=CLOSES,
                            ballot_size=6, options=[(s, "offered") for s in starts], recipients=list(users))
+    assert poll_id is not None
+    return poll_id
+
+
+def _store_unbound(conn: Any, *, slug: str, title: str, starts: tuple[int, ...], users: tuple[str, ...]) -> int:
+    """A poll stored the way a start stores it before its message is shown: the row, its options and its ballots, with
+    no message bound. No command may reach it."""
+    card_id = cards.create_card(conn, slug=slug, title=title, author_id=ADMIN, now=1)
+    cards.set_state(conn, card_id, "live", 1)
+    poll_id = polls.create(conn, card_id=card_id, guild_id=GUILD, channel_id=CHANNEL, starter_id=STARTER,
+                           kind="approval", parent_poll_id=None, now=NOW, closes_at=CLOSES, ballot_size=6,
+                           options=[(s, "offered") for s in starts], recipients=list(users))
     assert poll_id is not None
     return poll_id
 
@@ -226,9 +242,8 @@ def ballot_channel(world: World, user: str) -> str:
 
 async def ballot_text(world: World, poll_id: int, user: str) -> str:
     """The stored text of a user's ballot DM, as the fake holds it."""
-    ballot = await world.db.run(lambda c: polls.ballot(c, poll_id, user))
-    assert ballot is not None and ballot.dm_channel_id is not None and ballot.dm_message_id is not None
-    return world.state.messages[(ballot.dm_channel_id, ballot.dm_message_id)]["content"]
+    dm = await fluxer_seed.dm_of(world.db, poll_id, user)
+    return world.state.messages[(dm.channel_id, dm.message_id)]["content"]
 
 
 # AC5.1: sort ---------------------------------------------------------------------------------------------
@@ -423,6 +438,46 @@ async def test_list_for_an_admin_shows_every_open_poll(build) -> None:
     assert "Other" in lines[0] and "Lobby" in lines[1]
 
 
+async def test_a_stored_poll_with_no_message_is_not_found_by_its_number(build) -> None:
+    world = await build()
+    poll_id = await world.db.run(lambda c: _store_unbound(c, slug="hidden", title="Hidden", starts=(ONE, TWO),
+                                                          users=(STARTER, HOLDER)))
+
+    await run(world, STARTER, f"sort {poll_id} 1")
+    await run(world, HOLDER, f"vote {poll_id} a")
+    await run(world, STARTER, f"close {poll_id}")
+
+    assert replies(world) == [text.POLL_UNKNOWN] * 3
+    poll = await poll_row(world, poll_id)
+    assert (poll.state, poll.sorted_at) == ("open", None)
+
+
+async def test_a_stored_poll_with_no_message_is_not_found_by_a_message_link(build) -> None:
+    world = await build()
+    await world.db.run(lambda c: _store_unbound(c, slug="hidden", title="Hidden", starts=(ONE, TWO),
+                                                users=(STARTER, HOLDER)))
+
+    await run(world, STARTER, f"sort {LINK}")
+
+    assert last_reply(world) == text.POLL_UNKNOWN
+
+
+async def test_list_leaves_out_a_stored_poll_with_no_message_for_a_member_and_for_an_admin(build) -> None:
+    world = await build()
+    await started(world)
+    await world.db.run(lambda c: _store_unbound(c, slug="hidden", title="Hidden", starts=(ONE, TWO),
+                                                users=(STARTER, HOLDER)))
+
+    await run(world, STARTER, "list")
+    member = last_reply(world).splitlines()
+    await run(world, ADMIN, "list")
+    admin = last_reply(world).splitlines()
+
+    assert len(member) == 1 and "Lobby" in member[0]
+    assert len(admin) == 1 and "Lobby" in admin[0]
+    assert "Hidden" not in last_reply(world)
+
+
 async def test_vote_sets_the_picks_like_a_reply_and_answers_in_the_command_channel(build) -> None:
     world = await build()
     poll_id = await started(world)
@@ -566,7 +621,7 @@ async def test_a_command_logs_its_command_outcome_and_poll_id_and_never_a_user_o
 
 # A runoff's close cap: an extension cannot move it past an hour and ten minutes before its earliest time ----------
 
-RUNOFF_CLOSES = NOW + 1800                      # a runoff as the 🔁 path closes it: 30 minutes out here
+RUNOFF_CLOSES = NOW + 1800                      # a runoff as the U+1F501 path closes it: 30 minutes out here
 RUNOFF_LIMIT = ONE - 3600 - 600                 # the latest close for a runoff whose earliest time is ONE
 
 
@@ -574,13 +629,13 @@ def _runoff_tx(conn: Any) -> int:
     """A closed parent with ONE the winner, and a runoff of ONE and TWO that closes at RUNOFF_CLOSES. Returns the runoff."""
     card_id = cards.create_card(conn, slug="mc", title="Lobby", author_id=ADMIN, now=1)
     cards.set_state(conn, card_id, "live", 1)
-    parent = polls.create(conn, card_id=card_id, guild_id=GUILD, channel_id=CHANNEL, message_id=POLL_MSG, starter_id=STARTER,
+    parent = fluxer_seed.create_poll(conn, card_id=card_id, guild_id=GUILD, channel_id=CHANNEL, message_id=POLL_MSG, starter_id=STARTER,
                           kind="approval", parent_poll_id=None, now=NOW, closes_at=CLOSES, ballot_size=6,
                           options=[(ONE, "offered"), (TWO, "offered")], recipients=[STARTER])
     assert parent is not None
     winner = polls.options(conn, parent)[0].id
     assert polls.close_if_open(conn, parent, now=CLOSES, outcome="winner", winner_option_id=winner)
-    runoff = polls.create(conn, card_id=card_id, guild_id=GUILD, channel_id=CHANNEL, message_id=POLL_MSG2,
+    runoff = fluxer_seed.create_poll(conn, card_id=card_id, guild_id=GUILD, channel_id=CHANNEL, message_id=POLL_MSG2,
                           starter_id=STARTER, kind="runoff", parent_poll_id=parent, now=NOW, closes_at=RUNOFF_CLOSES,
                           ballot_size=6, options=[(ONE, "offered"), (TWO, "offered")], recipients=[STARTER, HOLDER])
     assert runoff is not None

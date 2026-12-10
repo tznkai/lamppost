@@ -17,15 +17,20 @@ import pytest
 
 from fluxer_client.rest import FluxerHTTPError
 from fluxer_client.roles import RoleCache
-from fluxer_panel import board, cards, interaction_settings, subscriptions
-from fluxer_panel.db import Database
-from fluxer_panel.games import BotIdentity, GamesGuild
-from fluxer_panel.logs import FIELDS_ATTR
-from fluxer_panel.pacer import ChannelPacer
-from fluxer_panel.poller import Poller
-from fluxer_panel.presses import FOLLOW_EMOJI, PLAY_NOW_EMOJI, POLL_EMOJI, SESSION_EMOJI, WAKE_EMOJI
-from fluxer_panel.seeding import Seeder
-from fluxer_panel.sources.registry import Sources
+from tests import fluxer_seed
+from tests.dbutil import open_test_db
+from lamppost.domain import interaction_settings
+from lamppost.domain import cards, subscriptions
+from lamppost.store.db import Database
+from lamppost_fluxer.games import BotIdentity, GamesGuild
+from lamppost.logs import FIELDS_ATTR
+from lamppost_fluxer.pacer import ChannelPacer
+from lamppost_fluxer.chat import FluxerChat
+from lamppost_fluxer.poller import Poller
+from lamppost_fluxer.presses import FOLLOW_EMOJI, PLAY_NOW_EMOJI, POLL_EMOJI, SESSION_EMOJI, WAKE_EMOJI
+from lamppost.ports import ShowOutcome, SurfaceRef
+from lamppost_fluxer.seeding import Seeder
+from lamppost_sources.registry import Sources
 from tests.fakes import FakeFluxerState, Override, make_rest_app
 from tests.test_card_commands import World, build
 
@@ -94,7 +99,7 @@ def base_roles() -> list[dict[str, Any]]:
 
 @pytest.fixture
 async def db(tmp_path: Path) -> AsyncIterator[Database]:
-    database = Database.open(tmp_path / "panel.db")
+    database = open_test_db(tmp_path / "panel.db")
     try:
         yield database
     finally:
@@ -149,7 +154,7 @@ async def live_card(db: Database, slug: str, *, follow: bool = True) -> int:
 
 
 async def card_message(db: Database, card_id: int) -> str:
-    card = await db.run(lambda c: cards.get_by_id(c, card_id))
+    card = await db.run(lambda c: fluxer_seed.view_card(c, cards.get_by_id(c, card_id)))
     assert card is not None and card.message_id is not None
     return card.message_id
 
@@ -202,7 +207,7 @@ async def test_a_home_copy_gets_wake_bell_and_play_now(world: World, db: Databas
     await db.run(lambda c: subscriptions.add(c, card_id, GUILD, HOME_COPY))
     await make_poller(world, Clock()).tick()
 
-    copy = await db.run(lambda c: subscriptions.list_for_card(c, card_id))
+    copy = await db.run(lambda c: fluxer_seed.view_copies(c, subscriptions.list_for_card(c, card_id)))
     assert copy[0].message_id is not None
     assert puts(world.state, HOME_COPY, copy[0].message_id) == [WAKE_EMOJI, FOLLOW_EMOJI, PLAY_NOW_EMOJI, SESSION_EMOJI, POLL_EMOJI]
 
@@ -212,7 +217,7 @@ async def test_a_copy_in_another_community_gets_wake_bell_and_play_now(world: Wo
     await db.run(lambda c: subscriptions.add(c, card_id, OTHER_GUILD, OTHER_COPY))
     await make_poller(world, Clock()).tick()
 
-    copy = await db.run(lambda c: subscriptions.list_for_card(c, card_id))
+    copy = await db.run(lambda c: fluxer_seed.view_copies(c, subscriptions.list_for_card(c, card_id)))
     assert copy[0].message_id is not None
     assert puts(world.state, OTHER_COPY, copy[0].message_id) == [WAKE_EMOJI, FOLLOW_EMOJI, PLAY_NOW_EMOJI]
 
@@ -225,7 +230,7 @@ async def test_reconcile_adds_only_the_missing_emoji(world: World, db: Database)
     message_id = "5001"
     world.state.messages[(GAMES, message_id)] = {"content": "card"}
     world.state.reactions[(GAMES, message_id)] = {WAKE_EMOJI: [BOT]}
-    await db.run(lambda c: cards.set_message(c, card_id, GAMES, message_id, None))
+    await db.run(lambda c: fluxer_seed.card(c, card_id, GAMES, message_id, None))
 
     await make_poller(world, Clock()).reconcile()
 
@@ -317,10 +322,16 @@ async def test_the_card_posted_before_a_failed_copy_pass_is_still_seeded(world: 
     card_id = await live_card(db, "mc")
     caplog.set_level(logging.WARNING)
 
-    async def fail(self: Poller, *args: Any, **kwargs: Any) -> None:
-        raise RuntimeError("SENTINEL")
+    real_update = FluxerChat.update
 
-    monkeypatch.setattr(Poller, "_publish_subscriptions", fail)
+    async def fail(self: FluxerChat, surface: SurfaceRef, view: Any) -> ShowOutcome:
+        # The card's own post goes ahead and queues its seeds; the failure comes right after it, in the publish.
+        outcome = await real_update(self, surface, view)
+        if surface.kind == "server":
+            raise RuntimeError("SENTINEL")
+        return outcome
+
+    monkeypatch.setattr(FluxerChat, "update", fail)
     await make_poller(world, Clock()).tick()
 
     assert puts(world.state, GAMES, await card_message(db, card_id)) == [WAKE_EMOJI, FOLLOW_EMOJI, PLAY_NOW_EMOJI, SESSION_EMOJI, POLL_EMOJI]
@@ -334,9 +345,9 @@ async def test_a_seeding_error_on_one_surface_stops_neither_the_other_surfaces_n
     await make_poller(world, Clock()).tick()          # posts both cards, the copy and the board
     caplog.set_level(logging.WARNING)
     card_messages = [await card_message(db, card_id) for card_id in card_ids]
-    copy = await db.run(lambda c: subscriptions.list_for_card(c, card_ids[0]))
+    copy = await db.run(lambda c: fluxer_seed.view_copies(c, subscriptions.list_for_card(c, card_ids[0])))
     assert copy[0].message_id is not None
-    stored_board = await db.run(board.get)
+    stored_board = await db.run(fluxer_seed.view_board)
     assert stored_board.message_id is not None
     world.state.requests.clear()
 
@@ -362,7 +373,7 @@ async def test_a_home_copy_reposted_after_a_404_edit_keeps_its_community_and_get
     await db.run(lambda c: subscriptions.add(c, card_id, GUILD, HOME_COPY))
     poller = make_poller(world, Clock())
     await poller.tick()
-    old = (await db.run(lambda c: subscriptions.list_for_card(c, card_id)))[0].message_id
+    old = (await db.run(lambda c: fluxer_seed.view_copies(c, subscriptions.list_for_card(c, card_id))))[0].message_id
     assert old is not None
     await db.run(lambda c: cards.update_fields(c, card_id, 0, title="Beta"))   # the copy's rendering changes
     world.state.overrides[f"PATCH /api/v1/channels/{HOME_COPY}/messages/{old}"] = Override(
@@ -370,7 +381,7 @@ async def test_a_home_copy_reposted_after_a_404_edit_keeps_its_community_and_get
 
     await poller.tick()
 
-    copy = (await db.run(lambda c: subscriptions.list_for_card(c, card_id)))[0]
+    copy = (await db.run(lambda c: fluxer_seed.view_copies(c, subscriptions.list_for_card(c, card_id))))[0]
     assert copy.message_id is not None and copy.message_id != old
     assert puts(world.state, HOME_COPY, copy.message_id) == [WAKE_EMOJI, FOLLOW_EMOJI, PLAY_NOW_EMOJI, SESSION_EMOJI, POLL_EMOJI]
 
@@ -385,7 +396,7 @@ async def stored_copy(world: World, db: Database, channel_id: str, guild_id: str
     world.state.messages[(channel_id, message_id)] = {"content": "copy"}
     if reacted_with:
         world.state.reactions[(channel_id, message_id)] = {emoji: [BOT] for emoji in reacted_with}
-    await db.run(lambda c: subscriptions.set_message(c, card_id, channel_id, message_id, "0" * 64))
+    await db.run(lambda c: fluxer_seed.copy(c, card_id, channel_id, message_id, "0" * 64))
     return card_id
 
 
@@ -421,34 +432,36 @@ async def test_reconcile_of_a_copy_in_another_community_adds_all_three_when_miss
     assert reacted(world.state, OTHER_COPY, message_id) == {WAKE_EMOJI, FOLLOW_EMOJI, PLAY_NOW_EMOJI}
 
 
-# A cancelled publish drops the seed jobs it queued, so a later publish on the same Poller seeds nothing stale ---------
+# A cancelled publish leaves its seed jobs queued; the next publish of that card runs them -------------------------
 
 
-async def test_a_cancelled_publish_drops_its_seed_jobs_and_a_later_publish_seeds_nothing_stale(
+async def test_a_cancelled_tick_seeds_nothing_and_the_next_tick_seeds_the_card_it_cancelled(
         world: World, db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
     card_id = await live_card(db, "mc")
     poller = make_poller(world, Clock())
-    card = await db.run(lambda c: cards.get_by_id(c, card_id))
-    assert card is not None
-    evaluated = await poller._evaluate(card)
-    assert evaluated.embed is not None
+    real_update = FluxerChat.update
 
-    async def cancel(self: Poller, *args: Any, **kwargs: Any) -> None:
-        raise asyncio.CancelledError()
+    async def cancel(self: FluxerChat, surface: SurfaceRef, view: Any) -> ShowOutcome:
+        # The card's own post goes ahead and queues its seeds; the cancel comes right after it, in the tick.
+        outcome = await real_update(self, surface, view)
+        if surface.kind == "server":
+            raise asyncio.CancelledError()
+        return outcome
 
-    assert evaluated.far_embed is not None
-    monkeypatch.setattr(Poller, "_publish_subscriptions", cancel)
+    monkeypatch.setattr(FluxerChat, "update", cancel)
     with pytest.raises(asyncio.CancelledError):
-        await poller._publish(card_id, evaluated.embed, evaluated.far_embed, {})
+        await poller.tick()
 
-    # `_post` ran and queued the card's seed job before the cancel, so the cancel branch must drop it.
-    assert card_id not in poller._to_seed
+    # The message was posted before the cancel, but its seeds only run from after_publish, which a cancelled publish
+    # never reaches, so none ran.
     assert puts(world.state, GAMES, await card_message(db, card_id)) == []
 
     monkeypatch.undo()
-    await poller._publish(card_id, evaluated.embed, evaluated.far_embed, {})
+    await poller.tick()
 
-    assert puts(world.state, GAMES, await card_message(db, card_id)) == []
+    # The next publish of the card flushes the seeds the cancelled one left queued: the card gets its full set, once.
+    assert puts(world.state, GAMES, await card_message(db, card_id)) == [
+        WAKE_EMOJI, FOLLOW_EMOJI, PLAY_NOW_EMOJI, SESSION_EMOJI, POLL_EMOJI]
 
 
 # Subscription scopes: a local copy wants its own bell and hand ---------------------------------------------------
@@ -461,7 +474,7 @@ async def scoped_copy(world: World, db: Database, message_id: str, reacted_with:
     card_id = await stored_copy(world, db, OTHER_COPY, OTHER_GUILD, message_id, reacted_with)
 
     def tx(conn: Any) -> None:
-        [sub] = subscriptions.list_for_card(conn, card_id)
+        [sub] = fluxer_seed.view_copies(conn, subscriptions.list_for_card(conn, card_id))
         subscriptions.set_mode_if(conn, sub.id, "redirect", "local")
         if role:
             cards.set_subscription_role(conn, sub.id, SUB_ROLE)
@@ -475,14 +488,14 @@ async def test_a_local_copy_with_a_stored_role_is_seeded_with_bell_and_hand(worl
     await db.run(lambda c: subscriptions.add(c, card_id, OTHER_GUILD, OTHER_COPY))
 
     def tx(conn: Any) -> None:
-        [sub] = subscriptions.list_for_card(conn, card_id)
+        [sub] = fluxer_seed.view_copies(conn, subscriptions.list_for_card(conn, card_id))
         subscriptions.set_mode_if(conn, sub.id, "redirect", "local")
         cards.set_subscription_role(conn, sub.id, SUB_ROLE)
 
     await db.run(tx)
     await make_poller(world, Clock()).tick()
 
-    copy = await db.run(lambda c: subscriptions.list_for_card(c, card_id))
+    copy = await db.run(lambda c: fluxer_seed.view_copies(c, subscriptions.list_for_card(c, card_id)))
     assert copy[0].message_id is not None
     assert puts(world.state, OTHER_COPY, copy[0].message_id) == [
         WAKE_EMOJI, FOLLOW_EMOJI, PLAY_NOW_EMOJI, SESSION_EMOJI, POLL_EMOJI]
@@ -493,13 +506,13 @@ async def test_a_local_copy_without_a_stored_role_is_seeded_without_bell(world: 
     await db.run(lambda c: subscriptions.add(c, card_id, OTHER_GUILD, OTHER_COPY))
 
     def tx(conn: Any) -> None:
-        [sub] = subscriptions.list_for_card(conn, card_id)
+        [sub] = fluxer_seed.view_copies(conn, subscriptions.list_for_card(conn, card_id))
         subscriptions.set_mode_if(conn, sub.id, "redirect", "local")
 
     await db.run(tx)
     await make_poller(world, Clock()).tick()
 
-    copy = await db.run(lambda c: subscriptions.list_for_card(c, card_id))
+    copy = await db.run(lambda c: fluxer_seed.view_copies(c, subscriptions.list_for_card(c, card_id)))
     assert copy[0].message_id is not None
     assert puts(world.state, OTHER_COPY, copy[0].message_id) == [WAKE_EMOJI, PLAY_NOW_EMOJI, SESSION_EMOJI, POLL_EMOJI]
 
@@ -509,7 +522,7 @@ async def test_after_the_role_row_is_removed_a_reconcile_adds_no_bell(world: Wor
     card_id = await scoped_copy(world, db, message_id, [WAKE_EMOJI], role=True)
 
     def clear(conn: Any) -> None:
-        [sub] = subscriptions.list_for_card(conn, card_id)
+        [sub] = fluxer_seed.view_copies(conn, subscriptions.list_for_card(conn, card_id))
         cards.clear_subscription_role(conn, sub.id)
 
     await db.run(clear)

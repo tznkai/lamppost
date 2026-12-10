@@ -18,14 +18,19 @@ import pytest
 
 from fluxer_client import events
 from fluxer_client.rest import encode_emoji
-from fluxer_panel import cards, interaction_settings, polls, sessions, subscriptions, text
-from fluxer_panel.db import Database
-from fluxer_panel.games import BotIdentity, GamesGuild
-from fluxer_panel.pacer import ChannelPacer
-from fluxer_panel.poll_post import POLL_RUNOFF_EMOJI, POLL_SCHEDULE_EMOJI
-from fluxer_panel.presses import (
+from tests import fluxer_seed
+from tests.dbutil import open_test_db
+from lamppost.domain import interaction_settings, polls
+from lamppost_fluxer import text
+from tests.session_util import shown_session
+from lamppost.domain import cards
+from lamppost.store.db import Database
+from lamppost_fluxer.games import BotIdentity, GamesGuild
+from lamppost_fluxer.pacer import ChannelPacer
+from lamppost_fluxer.poll_post import POLL_RUNOFF_EMOJI, POLL_SCHEDULE_EMOJI
+from lamppost_fluxer.presses import (
     FOLLOW_EMOJI, PLAY_NOW_EMOJI, POLL_EMOJI, SESSION_EMOJI, WAKE_EMOJI, Action, Press, Presses, Surface)
-from fluxer_panel.seeding import Seeder
+from lamppost_fluxer.seeding import Seeder
 from tests.fakes import FakeFluxerState, make_rest_app
 from tests.test_card_commands import World, build
 
@@ -59,7 +64,7 @@ def sent(world: World, method: str) -> list[str]:
 
 @pytest.fixture
 async def db(tmp_path: Path) -> AsyncIterator[Database]:
-    database = Database.open(tmp_path / "panel.db")
+    database = open_test_db(tmp_path / "panel.db")
     try:
         yield database
     finally:
@@ -101,7 +106,7 @@ async def live_card(world: World, slug: str, message: str) -> cards.Card:
     await world.run(f"!card publish {slug}")
     card = await world.card(slug)
     assert card is not None
-    await world.db.run(lambda c: cards.set_message(c, card.id, GAMES, message, None))
+    await world.db.run(lambda c: fluxer_seed.card(c, card.id, GAMES, message, None))
     world.state.messages[(GAMES, message)] = {"embeds": []}
     return card
 
@@ -110,7 +115,7 @@ async def add_copy(world: World, card: cards.Card, channel: str, guild: str, mes
     """A copy the bot has posted in `channel`, which belongs to `guild`."""
     await world.run(f"!card subscribe {card.slug} {guild} {channel}")
     world.state.messages[(channel, message)] = {"embeds": []}
-    await world.db.run(lambda c: subscriptions.set_message(c, card.id, channel, message, HASH))
+    await world.db.run(lambda c: fluxer_seed.copy(c, card.id, channel, message, HASH))
 
 
 class RecordingHandler:
@@ -265,7 +270,7 @@ async def test_a_calendar_tap_reaches_the_handler_while_on_and_nothing_while_off
 async def test_off_and_on_never_touch_a_session_message_or_its_rsvp_reactions(world: World) -> None:
     card = await live_card(world, "mc", CARD_MSG)
     await add_copy(world, card, COPY_CHANNEL, GUILD, COPY_MSG)
-    await world.db.run(lambda c: sessions.add(c, card_id=card.id, guild_id=GUILD, channel_id=COPY_CHANNEL,
+    await world.db.run(lambda c: shown_session(c, card_id=card.id, guild_id=GUILD, channel_id=COPY_CHANNEL,
                                               message_id=SESSION_MSG, starts_at=STARTS, ends_at=STARTS + 7200,
                                               proposer_id=PRESSER, now=1))
     world.state.messages[(COPY_CHANNEL, SESSION_MSG)] = {"embeds": []}
@@ -415,7 +420,7 @@ async def test_off_leaves_a_closed_poll_message_and_its_calendar_and_repeat_reac
     card = await live_card(world, "mc", CARD_MSG)
 
     def closed_winner(conn: Any) -> None:
-        poll_id = polls.create(
+        poll_id = fluxer_seed.create_poll(
             conn, card_id=card.id, guild_id=GUILD, channel_id=COPY_CHANNEL, message_id=POLL_MSG, starter_id=PRESSER,
             kind="approval", parent_poll_id=None, now=STARTS - 10_000, closes_at=STARTS - 5_000, ballot_size=6,
             options=[(STARTS, "offered")], recipients=[PRESSER])

@@ -12,16 +12,17 @@ from pathlib import Path
 import aiohttp
 import pytest
 
-from fluxer_panel import card_commands, text
-from fluxer_panel.cards import Address, ChannelLink
-from fluxer_panel.db import Database
+from tests.dbutil import open_test_db
+from lamppost_fluxer import card_commands, text
+from lamppost.domain.cards import Address, ChannelLink
+from lamppost.store.db import Database
 from tests.fakes import FakeFluxerState, Override, make_rest_app
 from tests.test_card_commands import NOT_VOICE, SENTINEL, World, build, make_mc, seed_text, seed_voice
 
 
 @pytest.fixture
 async def db(tmp_path: Path) -> AsyncIterator[Database]:
-    database = Database.open(tmp_path / "panel.db")
+    database = open_test_db(tmp_path / "panel.db")
     try:
         yield database
     finally:
@@ -247,7 +248,7 @@ async def test_a_public_flag_is_not_a_clearable_field(world: World) -> None:
 
 
 async def test_a_refused_suffix_is_logged_with_field_and_rule_only(world: World, caplog) -> None:
-    caplog.set_level(logging.INFO, logger="fluxer_panel.card_commands")
+    caplog.set_level(logging.INFO, logger="lamppost_fluxer.card_commands")
     await make_mc(world)
     await world.run(f"!card set mc voice3_suffix {SENTINEL}|")
 

@@ -4,7 +4,8 @@
 
 from __future__ import annotations
 
-from fluxer_panel.rsvp import Counts, Presence, apply, choice_for, counts, effective
+from lamppost.domain.rsvp import Counts, Presence, apply, counts, effective
+from lamppost_fluxer.rsvp_reactions import choice_for
 
 
 def P(user: str, choice: str, seq: int, implicit: bool = False) -> Presence:

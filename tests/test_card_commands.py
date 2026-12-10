@@ -19,21 +19,29 @@ import pytest
 
 from fluxer_client.events import MessageCreate
 from fluxer_client.rest import FluxerREST
-from fluxer_panel import admin, cards, polls, render, sessions, text
-from fluxer_panel.card_commands import LIST_CHUNK, CardContext, chunks, help_fields_reply
-from fluxer_panel.cards import ChannelLink
-from fluxer_panel.config import Config
-from fluxer_panel.db import Database
-from fluxer_panel.dm_backoff import DmBackoff
-from fluxer_panel.games import BotIdentity
-from fluxer_panel.logs import FIELDS_ATTR, setup_logging
-from fluxer_panel.poll_close import PollCloser
-from fluxer_panel.poll_post import PollPost
-from fluxer_panel.pacer import ChannelPacer
-from fluxer_panel.rsvp import Counts
-from fluxer_panel.session_commands import SessionCommands
-from fluxer_panel.session_post import SessionPost
-from fluxer_panel.sources.registry import build_sources
+from tests import fluxer_seed
+from tests.dbutil import open_test_db
+from lamppost.domain import polls
+from lamppost.usecases import polls as poll_uc
+from lamppost_fluxer import admin, render, text
+from lamppost.domain import sessions
+from tests.session_util import shown_session
+from lamppost.domain import cards
+from lamppost_fluxer.card_commands import LIST_CHUNK, CardContext, chunks, help_fields_reply
+from lamppost_fluxer.chat import FluxerChat
+from lamppost.domain.cards import ChannelLink
+from lamppost_fluxer.config import Config
+from lamppost.store.db import Database
+from lamppost.domain.dm_backoff import DmBackoff
+from lamppost_fluxer.games import BotIdentity, GamesGuild
+from lamppost.logs import FIELDS_ATTR, setup_logging
+from lamppost_fluxer.poll_close import PollCloser
+from lamppost_fluxer.poll_post import PollPost
+from lamppost_fluxer.pacer import ChannelPacer
+from lamppost.domain.rsvp import Counts
+from lamppost_fluxer.session_commands import SessionCommands
+from lamppost_fluxer.session_post import SessionPost
+from lamppost_sources.registry import build_sources
 from tests.fakes import FakeFluxerState, Override, make_rest_app
 
 TOKEN = "SENTINEL-TOKEN-7f3a9c"
@@ -91,7 +99,7 @@ class World:
         self.state.requests.clear()
 
     async def card(self, slug: str) -> cards.Card | None:
-        return await self.db.run(lambda c: cards.get_by_slug(c, slug))
+        return await self.db.run(lambda c: fluxer_seed.view_card(c, cards.get_by_slug(c, slug)))
 
 
 async def build(db: Database, state: FakeFluxerState, base: str, session: aiohttp.ClientSession,
@@ -100,14 +108,16 @@ async def build(db: Database, state: FakeFluxerState, base: str, session: aiohtt
                               "ADMIN_USER_IDS": "1001", **env})
     rest = FluxerREST(session, f"{base}/api", TOKEN)
     kicks: list[int] = []
-    ctx = CardContext(db=db, rest=rest, config=config, sources=build_sources(session, config),
-                      kick=lambda: kicks.append(1))
+    chat = FluxerChat(db=db, rest=rest, config=config, games_guild=GamesGuild(rest, config), seeder=None,
+                      clock=lambda: 0.0, kick=lambda: kicks.append(1))
+    ctx = CardContext(db=db, rest=rest, config=config, sources=build_sources(session, config.source_settings()),
+                      kick=lambda: kicks.append(1), chat=chat)
     return World(db=db, state=state, config=config, rest=rest, ctx=ctx, kicks=kicks)
 
 
 @pytest.fixture
 async def db(tmp_path: Path) -> AsyncIterator[Database]:
-    database = Database.open(tmp_path / "panel.db")
+    database = open_test_db(tmp_path / "panel.db")
     try:
         yield database
     finally:
@@ -201,12 +211,12 @@ async def test_new_with_a_taken_slug_is_refused_and_changes_nothing(world: World
 ])
 async def test_refused_author_or_place_changes_nothing_and_logs_denial(
         world: World, caplog: pytest.LogCaptureFixture, author: str, bot: bool, guild: str | None) -> None:
-    caplog.set_level(logging.DEBUG, logger="fluxer_panel.admin")
+    caplog.set_level(logging.DEBUG, logger="lamppost_fluxer.admin")
     await world.run("!card new x X", author=author, bot=bot, guild=guild)
 
     assert world.state.requests == []
     assert await world.db.run(lambda c: cards.list_cards(c)) == []
-    denials = [r for r in caplog.records if r.name == "fluxer_panel.admin" and r.getMessage() == "admin_denied"]
+    denials = [r for r in caplog.records if r.name == "lamppost_fluxer.admin" and r.getMessage() == "admin_denied"]
     assert len(denials) == 1
 
 
@@ -265,11 +275,11 @@ async def test_pterodactyl_ref_is_refused_when_the_manager_is_configured(ptero_w
 
 
 async def test_refused_field_is_logged_with_field_and_rule_only(world: World, caplog) -> None:
-    caplog.set_level(logging.INFO, logger="fluxer_panel.card_commands")
+    caplog.set_level(logging.INFO, logger="lamppost_fluxer.card_commands")
     await make_mc(world)
     await world.run(f"!card set mc sort {SENTINEL}")
 
-    [record] = [r for r in caplog.records if r.name == "fluxer_panel.card_commands"
+    [record] = [r for r in caplog.records if r.name == "lamppost_fluxer.card_commands"
                 and r.getMessage() == "card_field_refused"]
     assert record.panel_fields == {"field": "sort", "reason": "range", "user_id": "1001"}
 
@@ -833,7 +843,7 @@ async def _live_card_with_message(world: World) -> None:
     card = await world.card("mc")
     assert card is not None
     world.state.messages[(GUILD, "5101")] = {"content": "posted"}
-    await world.db.run(lambda c: cards.set_message(c, card.id, GUILD, "5101", None))
+    await world.db.run(lambda c: fluxer_seed.card(c, card.id, GUILD, "5101", None))
 
 
 async def test_archive_deletes_the_message_and_keeps_every_row(ptero_world: World) -> None:
@@ -941,15 +951,15 @@ async def _card_with_sessions(world: World) -> dict[str, int]:
     assert card is not None
 
     def build(conn: Any) -> dict[str, int]:
-        one = sessions.add(conn, card_id=card.id, guild_id=SESSION_GUILD, channel_id=GUILD, message_id=ONE_MSG,
+        one = shown_session(conn, card_id=card.id, guild_id=SESSION_GUILD, channel_id=GUILD, message_id=ONE_MSG,
                            starts_at=SESSION_START, ends_at=SESSION_START + SESSION_LENGTH, proposer_id=PROPOSER_ID,
                            now=1, seats=2, proposer_cap=False)
         _attend(conn, one, 2, [("1001", "going"), (GOING_ID, "going"), (WAITING_ID, "going"), (MAYBE_ID, "maybe")])
-        weekly = sessions.add(conn, card_id=card.id, guild_id=SESSION_GUILD, channel_id=GUILD, message_id=WEEKLY_MSG,
+        weekly = shown_session(conn, card_id=card.id, guild_id=SESSION_GUILD, channel_id=GUILD, message_id=WEEKLY_MSG,
                               starts_at=SESSION_START + WEEK, ends_at=SESSION_START + WEEK + SESSION_LENGTH,
                               proposer_id=PROPOSER_ID, now=1, seats=2, recurrence="weekly", proposer_cap=False)
         _attend(conn, weekly, 2, [(GOING_ID, "going")])
-        ended = sessions.add(conn, card_id=card.id, guild_id=SESSION_GUILD, channel_id=GUILD, message_id=ENDED_MSG,
+        ended = shown_session(conn, card_id=card.id, guild_id=SESSION_GUILD, channel_id=GUILD, message_id=ENDED_MSG,
                              starts_at=SESSION_START - WEEK, ends_at=SESSION_START - WEEK + SESSION_LENGTH,
                              proposer_id=PROPOSER_ID, now=1, proposer_cap=False)
         assert sessions.end_if(conn, ended, 1)
@@ -1163,21 +1173,21 @@ async def test_command_logs_never_contain_card_text(world: World, json_logs: io.
 ])
 async def test_admin_command_logs_fixed_command_vocabulary(world: World, caplog, content: str,
                                                             command: str) -> None:
-    caplog.set_level(logging.INFO, logger="fluxer_panel.card_commands")
+    caplog.set_level(logging.INFO, logger="lamppost_fluxer.card_commands")
     await world.run(content)
 
-    [record] = [r for r in caplog.records if r.name == "fluxer_panel.card_commands"
+    [record] = [r for r in caplog.records if r.name == "lamppost_fluxer.card_commands"
                 and r.getMessage() == "admin_command"]
     assert record.panel_fields["command"] == command
     assert "field" not in record.panel_fields
 
 
 async def test_clear_logs_the_field_only_when_it_is_clearable(world: World, caplog) -> None:
-    caplog.set_level(logging.INFO, logger="fluxer_panel.card_commands")
+    caplog.set_level(logging.INFO, logger="lamppost_fluxer.card_commands")
     await make_mc(world)
     await world.run("!card clear mc title")   # title is settable but not clearable
 
-    [record] = [r for r in caplog.records if r.name == "fluxer_panel.card_commands"
+    [record] = [r for r in caplog.records if r.name == "lamppost_fluxer.card_commands"
                 and r.getMessage() == "admin_command" and r.panel_fields["command"] == "card_clear"]
     assert record.panel_fields == {"command": "card_clear", "field": "unknown", "card_id": 1, "user_id": "1001"}
 
@@ -1212,7 +1222,7 @@ async def test_show_outside_preview_gives_the_session_line_the_placeholder_and_n
     def seed(conn: Any) -> int:
         card = cards.get_by_slug(conn, "mc")
         assert card is not None
-        return sessions.add(conn, card_id=card.id, guild_id="2001", channel_id="3301", message_id="5601",
+        return shown_session(conn, card_id=card.id, guild_id="2001", channel_id="3301", message_id="5601",
                             starts_at=FAR_FUTURE, ends_at=FAR_FUTURE + 3600, proposer_id="1002", now=1,
                             location_text=SESSION_LOCATION)
 
@@ -1271,7 +1281,7 @@ async def _card_with_open_poll(world: World, post: PollPost) -> int:
     world.state.messages[(POLL_CHANNEL, POLL_MESSAGE)] = {"embeds": []}
 
     def create(conn: Any) -> int:
-        poll_id = polls.create(conn, card_id=card.id, guild_id=SESSION_GUILD, channel_id=POLL_CHANNEL,
+        poll_id = fluxer_seed.create_poll(conn, card_id=card.id, guild_id=SESSION_GUILD, channel_id=POLL_CHANNEL,
                                message_id=POLL_MESSAGE, starter_id="1001", kind="approval", parent_poll_id=None,
                                now=POLL_NOW, closes_at=POLL_NOW + 86400, ballot_size=6,
                                options=[(start, "offered") for start in POLL_STARTS], recipients=list(POLL_VOTERS))
@@ -1312,10 +1322,9 @@ async def test_archive_closes_the_open_poll_with_no_winner_and_edits_its_message
     link = render.jump_link(text.POLL_LINK_LABEL, "https://fluxer.invalid", SESSION_GUILD, POLL_CHANNEL, POLL_MESSAGE)
     closed_line = text.POLL_BALLOT_CLOSED.format(link=link)
     for user in POLL_VOTERS:
-        ballot = await world.db.run(lambda c, u=user: polls.ballot(c, poll_id, u))
-        assert ballot is not None and ballot.dm_message_id is not None
+        dm_message = (await fluxer_seed.dm_of(world.db, poll_id, user)).message_id
         dm = world.state.dm_channels[user]
-        assert closed_line in world.state.messages[(dm, ballot.dm_message_id)]["content"]
+        assert closed_line in world.state.messages[(dm, dm_message)]["content"]
     assert not [r for r in world.state.requests if r.method == "PUT" and "/reactions/" in r.raw_path]
     assert world.last_reply() == text.CARD_ARCHIVED
     assert (await world.card("mc")).state == "archived"
@@ -1334,13 +1343,13 @@ async def test_archive_completes_when_the_poll_message_edit_fails(world, poll_po
 
 async def test_archive_completes_and_logs_when_closing_the_poll_raises(world, poll_post, caplog, monkeypatch) -> None:
     poll_id = await _card_with_open_poll(world, poll_post)
-    closer = world.ctx.poll_closer
-    assert closer is not None
+    assert world.ctx.poll_closer is not None
 
     async def broken_close(*_args: Any, **_kwargs: Any) -> None:
         raise RuntimeError("the close failed")
 
-    monkeypatch.setattr(closer, "close_locked", broken_close)
+    # The archive closes polls in the core plan, so the failure is injected at the core's close use case.
+    monkeypatch.setattr(poll_uc, "close_poll_locked", broken_close)
     caplog.set_level(logging.WARNING)
     await asyncio.wait_for(world.run("!card archive mc"), 5)
 

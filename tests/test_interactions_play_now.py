@@ -21,18 +21,22 @@ import pytest
 from fluxer_client import events
 from fluxer_client.rest import FluxerHTTPError, FluxerREST, ReactionUsersPage
 from fluxer_client.roles import RoleCache
-from fluxer_panel import cards, play_now, render, scope, subscriptions, text
-from fluxer_panel.logs import FIELDS_ATTR
-from fluxer_panel.card_commands import CardLocks
-from fluxer_panel.cards import ChannelLink, FollowRole
-from fluxer_panel.config import Config
-from fluxer_panel.db import Database
-from fluxer_panel.games import BotIdentity, GamesGuild
-from fluxer_panel.interactions import GamesChannelRefused, Interactions, _scope_role_in
-from fluxer_panel.pacer import ChannelPacer
-from fluxer_panel.presses import PLAY_NOW_EMOJI, WAKE_EMOJI, Action, Press, Presses, Surface
-from fluxer_panel.resolver import CardStatus, StatusKind
-from fluxer_panel.seeding import Seeder
+from tests import fluxer_seed
+from tests.dbutil import open_test_db
+from lamppost.domain import play_now
+from lamppost_fluxer import render, scope, text
+from lamppost.domain import cards, subscriptions
+from lamppost.logs import FIELDS_ATTR
+from lamppost.domain.locks import CardLocks
+from lamppost.domain.cards import ChannelLink, FollowRole
+from lamppost_fluxer.config import Config
+from lamppost.store.db import Database
+from lamppost_fluxer.games import BotIdentity, GamesGuild
+from lamppost_fluxer.interactions import GamesChannelRefused, Interactions, _scope_role_in
+from lamppost_fluxer.pacer import ChannelPacer
+from lamppost_fluxer.presses import PLAY_NOW_EMOJI, WAKE_EMOJI, Action, Press, Presses, Surface
+from lamppost.domain.resolver import CardStatus, StatusKind
+from lamppost_fluxer.seeding import Seeder
 from tests.fakes import FakeFluxerState, Override, Recorded, make_rest_app
 
 TOKEN = "SENTINEL-TOKEN-interactions-play-now"
@@ -93,17 +97,17 @@ def seed(conn) -> None:
     card = cards.create_card(conn, slug="mc", title=CARD_TITLE, author_id=ADMIN, now=1)
     assert card == CARD_ID
     cards.set_state(conn, card, "live", 1)
-    cards.set_message(conn, card, GAMES, CARD_MSG, "a" * 64)
+    fluxer_seed.card(conn, card, GAMES, CARD_MSG, "a" * 64)
     cards.set_follow_role(conn, card, GUILD, ALPHA_ROLE)
     cards.update_fields(conn, card, 1, how_to_join=JOIN)
     second = cards.create_card(conn, slug="ark", title=SECOND_TITLE, author_id=ADMIN, now=1)
     assert second == SECOND_ID
     cards.set_state(conn, second, "live", 1)
-    cards.set_message(conn, second, GAMES, SECOND_MSG, "a" * 64)
+    fluxer_seed.card(conn, second, GAMES, SECOND_MSG, "a" * 64)
     subscriptions.add(conn, card, GUILD, COPY)
-    subscriptions.set_message(conn, card, COPY, COPY_MSG, "a" * 64)
+    fluxer_seed.copy(conn, card, COPY, COPY_MSG, "a" * 64)
     subscriptions.add(conn, card, OTHER_GUILD, FAR_COPY)
-    subscriptions.set_message(conn, card, FAR_COPY, FAR_MSG, "a" * 64)
+    fluxer_seed.copy(conn, card, FAR_COPY, FAR_MSG, "a" * 64)
 
 
 @dataclass
@@ -150,7 +154,7 @@ async def harness(tmp_path: Path, session, fake) -> AsyncIterator[Callable[..., 
     async def build(*, instance_url: bool = True, status_of: Callable[[int], CardStatus | None] | None = None,
                     pacer: ChannelPacer | None = None, locks: CardLocks | None = None, **env: str) -> Harness:
         rest = FluxerREST(session, api, TOKEN)
-        database = Database.open(tmp_path / f"panel{len(opened)}.db")
+        database = open_test_db(tmp_path / f"panel{len(opened)}.db")
         opened.append(database)
         await database.run(seed)
         base = {"FLUXER_TOKEN": TOKEN, "SESSION_TIME_ZONE": "UTC", "ADMIN_USER_IDS": ADMIN, "GAMES_CHANNEL_ID": GAMES}
@@ -211,7 +215,7 @@ def dm_channel_texts(state: FakeFluxerState, user: str) -> list[str]:
 
 
 def panel_records(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
-    return [record for record in caplog.records if record.name.startswith("fluxer_panel")]
+    return [record for record in caplog.records if record.name.startswith("lamppost_fluxer")]
 
 
 def field_value(embed: dict[str, Any], name: str) -> str:
@@ -307,7 +311,7 @@ async def test_a_press_on_the_card_posts_once_in_its_target_even_with_a_copy_and
 
 
 async def test_a_failed_lfg_post_keeps_the_copy_post_and_logs_the_status_only(harness, caplog) -> None:
-    caplog.set_level(logging.INFO, logger="fluxer_panel")
+    caplog.set_level(logging.INFO, logger="lamppost_fluxer")
     h = await harness(PLAY_NOW_CHANNEL_ID=CONFIG_PLAY)
     h.state.overrides[f"POST /api/v1/channels/{CONFIG_PLAY}/messages"] = Override(403, FORBIDDEN)
     await h.presses.on_reaction(play_press(channel=COPY, message=COPY_MSG))
@@ -322,7 +326,7 @@ async def test_a_failed_lfg_post_keeps_the_copy_post_and_logs_the_status_only(ha
 
 
 async def test_a_failed_copy_post_keeps_the_lfg_post_and_logs_the_status_only(harness, caplog) -> None:
-    caplog.set_level(logging.INFO, logger="fluxer_panel")
+    caplog.set_level(logging.INFO, logger="lamppost_fluxer")
     h = await harness(PLAY_NOW_CHANNEL_ID=CONFIG_PLAY)
     h.state.overrides[f"POST /api/v1/channels/{COPY}/messages"] = Override(403, FORBIDDEN)
     await h.presses.on_reaction(play_press(channel=COPY, message=COPY_MSG))
@@ -347,7 +351,7 @@ async def test_when_both_home_posts_fail_the_press_is_unavailable_by_dm(harness)
 
 async def test_a_store_failure_on_one_of_two_copy_posts_keeps_the_other_and_tells_no_one(harness, monkeypatch,
                                                                                          caplog) -> None:
-    caplog.set_level(logging.INFO, logger="fluxer_panel")
+    caplog.set_level(logging.INFO, logger="lamppost_fluxer")
     h = await harness(PLAY_NOW_CHANNEL_ID=CONFIG_PLAY)
     real_add = play_now.add
     calls: list[int] = []
@@ -431,7 +435,7 @@ async def test_a_far_play_now_post_given_to_the_play_now_handler_is_refused_by_d
 
 
 async def test_an_unreachable_configured_channel_is_unavailable_by_dm(harness, caplog) -> None:
-    caplog.set_level(logging.INFO, logger="fluxer_panel")
+    caplog.set_level(logging.INFO, logger="lamppost_fluxer")
     h = await harness(PLAY_NOW_CHANNEL_ID=MISSING)
     await h.presses.on_reaction(press_event(PLAY_NOW_EMOJI, message=SECOND_MSG))
     assert channel_posts(h.state) == []
@@ -457,7 +461,7 @@ async def test_the_games_channel_is_refused_before_any_rest_call(harness) -> Non
 
 
 async def test_a_play_now_channel_set_to_the_games_channel_posts_nothing_there(harness, caplog) -> None:
-    caplog.set_level(logging.INFO, logger="fluxer_panel")
+    caplog.set_level(logging.INFO, logger="lamppost_fluxer")
     h = await harness()
     await set_card_play_channel(h, CARD_ID, GUILD, GAMES)
     await h.presses.on_reaction(play_press())
@@ -773,7 +777,7 @@ async def test_the_ended_message_keeps_the_last_count(harness) -> None:
 
 
 async def test_a_failed_end_edit_is_logged_and_the_reactions_are_still_removed(harness, caplog) -> None:
-    caplog.set_level(logging.INFO, logger="fluxer_panel")
+    caplog.set_level(logging.INFO, logger="lamppost_fluxer")
     h = await harness()
     h.clock.now = 100
     mid = await post_play_now(h)
@@ -884,7 +888,7 @@ async def test_a_short_page_with_has_more_continues_to_the_next_page(harness, mo
 
 
 async def test_a_cursor_that_does_not_advance_stops_the_count_and_is_logged(harness, monkeypatch, caplog) -> None:
-    caplog.set_level(logging.INFO, logger="fluxer_panel")
+    caplog.set_level(logging.INFO, logger="lamppost_fluxer")
     h = await harness()
     h.clock.now = 100
     mid = await post_play_now(h)
@@ -900,7 +904,7 @@ async def test_a_cursor_that_does_not_advance_stops_the_count_and_is_logged(harn
 
 async def test_a_page_with_no_new_user_stops_the_count_even_when_the_cursor_moves(harness, monkeypatch,
                                                                                   caplog) -> None:
-    caplog.set_level(logging.INFO, logger="fluxer_panel")
+    caplog.set_level(logging.INFO, logger="lamppost_fluxer")
     h = await harness()
     h.clock.now = 100
     mid = await post_play_now(h)
@@ -915,7 +919,7 @@ async def test_a_page_with_no_new_user_stops_the_count_even_when_the_cursor_move
 
 
 async def test_the_page_cap_stops_the_count_and_logs_the_card_id_only(harness, monkeypatch, caplog) -> None:
-    caplog.set_level(logging.INFO, logger="fluxer_panel")
+    caplog.set_level(logging.INFO, logger="lamppost_fluxer")
     h = await harness()
     h.clock.now = 100
     mid = await post_play_now(h)
@@ -936,7 +940,7 @@ async def test_the_page_cap_stops_the_count_and_logs_the_card_id_only(harness, m
 
 async def test_a_failed_recount_at_expiry_omits_the_count_and_still_ends_the_message(harness, monkeypatch,
                                                                                       caplog) -> None:
-    caplog.set_level(logging.INFO, logger="fluxer_panel")
+    caplog.set_level(logging.INFO, logger="lamppost_fluxer")
     h = await harness()
     h.clock.now = 100
     mid = await post_play_now(h)
@@ -955,7 +959,7 @@ async def test_a_failed_recount_at_expiry_omits_the_count_and_still_ends_the_mes
 
 
 async def test_a_failed_recount_at_expiry_logs_the_http_status_and_no_reason(harness, monkeypatch, caplog) -> None:
-    caplog.set_level(logging.INFO, logger="fluxer_panel")
+    caplog.set_level(logging.INFO, logger="lamppost_fluxer")
     h = await harness()
     h.clock.now = 100
     mid = await post_play_now(h)
@@ -974,7 +978,7 @@ async def test_a_failed_recount_at_expiry_logs_the_http_status_and_no_reason(har
 
 
 async def test_a_failed_me_too_recount_logs_the_http_status_and_edits_nothing(harness, monkeypatch, caplog) -> None:
-    caplog.set_level(logging.INFO, logger="fluxer_panel")
+    caplog.set_level(logging.INFO, logger="lamppost_fluxer")
     h = await harness()
     mid = await post_play_now(h)
     set_reactors(h.state, mid, [REACTOR_A])
@@ -992,7 +996,7 @@ async def test_a_failed_me_too_recount_logs_the_http_status_and_edits_nothing(ha
 
 async def test_a_transport_error_on_the_ended_edit_still_removes_reactions_and_ends_the_next_message(
         harness, monkeypatch, caplog) -> None:
-    caplog.set_level(logging.INFO, logger="fluxer_panel")
+    caplog.set_level(logging.INFO, logger="lamppost_fluxer")
     h = await harness()
     h.clock.now = 100
     first = await post_play_now(h)                                  # expires at 3700
@@ -1018,7 +1022,7 @@ async def test_a_transport_error_on_the_ended_edit_still_removes_reactions_and_e
 
 
 async def test_a_transport_error_on_the_me_too_edit_is_logged_and_not_raised(harness, monkeypatch, caplog) -> None:
-    caplog.set_level(logging.INFO, logger="fluxer_panel")
+    caplog.set_level(logging.INFO, logger="lamppost_fluxer")
     h = await harness()
     mid = await post_play_now(h)
     set_reactors(h.state, mid, [REACTOR_A])
@@ -1034,7 +1038,7 @@ async def test_a_transport_error_on_the_me_too_edit_is_logged_and_not_raised(har
 
 async def test_an_unexpected_failure_in_the_me_too_handler_is_logged_and_not_raised(harness, monkeypatch,
                                                                                     caplog) -> None:
-    caplog.set_level(logging.INFO, logger="fluxer_panel")
+    caplog.set_level(logging.INFO, logger="lamppost_fluxer")
     h = await harness()
     mid = await post_play_now(h)
 
@@ -1050,7 +1054,7 @@ async def test_an_unexpected_failure_in_the_me_too_handler_is_logged_and_not_rai
 
 async def test_a_store_failure_after_the_send_deletes_the_message_and_tells_the_presser(harness, monkeypatch,
                                                                                          caplog) -> None:
-    caplog.set_level(logging.INFO, logger="fluxer_panel")
+    caplog.set_level(logging.INFO, logger="lamppost_fluxer")
     h = await harness()
     await set_card_play_channel(h, CARD_ID, GUILD, PLAY_CH)
 
@@ -1071,7 +1075,7 @@ async def test_a_store_failure_after_the_send_deletes_the_message_and_tells_the_
 
 async def test_a_failed_discard_after_a_store_failure_is_logged_and_the_presser_still_told(
         harness, monkeypatch, caplog) -> None:
-    caplog.set_level(logging.INFO, logger="fluxer_panel")
+    caplog.set_level(logging.INFO, logger="lamppost_fluxer")
     h = await harness()
     await set_card_play_channel(h, CARD_ID, GUILD, PLAY_CH)
 

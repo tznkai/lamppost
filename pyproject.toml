@@ -5,9 +5,9 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "fluxer-activity-panel"
-version = "0.5.0"
-description = "Fluxer activity panel bot and a reusable Fluxer client"
+name = "lamppost"
+version = "0.6.0"
+description = "LampPost: game-server status, sessions and polls for Fluxer, and a reusable Fluxer client"
 readme = "README.md"
 license = "AGPL-3.0-or-later"
 license-files = ["LICENSES/AGPL-3.0-or-later.txt"]
@@ -27,10 +27,14 @@ dev = [
     "pytest-aiohttp>=1.1",
     "ruff>=0.17.2",
     "reuse>=6.2.0",
+    "Pillow>=12.3",
 ]
+draw = ["Pillow>=12.3"]
+web = ["aiohttp>=3.11"]   # documents the web applet; aiohttp is already a base dependency
+smoke = ["playwright>=1.50"]   # the hand-run browser smoke check of the web applet only
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/fluxer_client", "src/fluxer_panel"]
+packages = ["src/fluxer_client", "src/lamppost", "src/lamppost_draw", "src/lamppost_fluxer", "src/lamppost_sources", "src/lamppost_web", "src/fluxer_panel"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

@@ -22,30 +22,37 @@ import pytest
 from fluxer_client import events
 from fluxer_client.roles import RoleCache
 from fluxer_client.rest import FluxerREST
-from fluxer_panel import cards, mirrors, play_now, polls, sessions, subscriptions
-from fluxer_panel.card_commands import CardContext, CardLocks
-from fluxer_panel.config import Config
-from fluxer_panel.db import Database
-from fluxer_panel.dm_backoff import DmBackoff
-from fluxer_panel.dm_router import DmRouter, NonAdminLimiter
-from fluxer_panel.games import BotIdentity, GamesGuild
-from fluxer_panel.interactions import Interactions
-from fluxer_panel.logs import FIELDS_ATTR, ID_KEYS, JsonFormatter
-from fluxer_panel.mirror_post import MirrorPost
-from fluxer_panel.pacer import ChannelPacer
-from fluxer_panel.poll_close import PollCloser
-from fluxer_panel.poll_commands import PollCommands
-from fluxer_panel.poll_flow import PollFlow
-from fluxer_panel.poll_jobs import PollJobs
-from fluxer_panel.poll_post import PollPost
-from fluxer_panel.poller import Poller
-from fluxer_panel.presses import PLAY_NOW_EMOJI, POLL_EMOJI, SESSION_EMOJI, Presses
-from fluxer_panel.seeding import Seeder
-from fluxer_panel.session_commands import SessionCommands
-from fluxer_panel.session_flow import SessionFlow
-from fluxer_panel.session_jobs import SessionJobs
-from fluxer_panel.session_post import SessionPost
-from fluxer_panel.sources.registry import Sources
+from tests import fluxer_seed
+from tests.dbutil import open_test_db
+from lamppost_fluxer.admin import admins_of
+from lamppost.domain import play_now, polls
+from lamppost_fluxer import mirrors
+from lamppost.domain import sessions
+from lamppost.domain import cards, subscriptions
+from lamppost_fluxer.card_commands import CardContext
+from lamppost.domain.locks import CardLocks
+from lamppost_fluxer.config import Config
+from lamppost.domain.dm_backoff import DmBackoff
+from lamppost.domain.policy import NonAdminLimiter
+from lamppost_fluxer.dm_router import DmRouter
+from lamppost_fluxer.games import BotIdentity, GamesGuild
+from lamppost_fluxer.interactions import Interactions
+from lamppost.logs import FIELDS_ATTR, JsonFormatter
+from lamppost_fluxer.mirror_post import MirrorPost
+from lamppost_fluxer.pacer import ChannelPacer
+from lamppost_fluxer.poll_close import PollCloser
+from lamppost_fluxer.poll_commands import PollCommands
+from lamppost_fluxer.poll_flow import PollFlow
+from lamppost_fluxer.poll_jobs import PollJobs
+from lamppost_fluxer.poll_post import PollPost
+from lamppost_fluxer.poller import Poller
+from lamppost_fluxer.presses import PLAY_NOW_EMOJI, POLL_EMOJI, SESSION_EMOJI, Presses
+from lamppost_fluxer.seeding import Seeder
+from lamppost_fluxer.session_commands import SessionCommands
+from lamppost_fluxer.session_flow import SessionFlow
+from lamppost_fluxer.session_jobs import SessionJobs
+from lamppost_fluxer.session_post import SessionPost
+from lamppost_sources.registry import Sources
 from tests.fakes import FakeFluxerState, make_rest_app
 from tests.test_board_poller import GAMES, GAMES_MESSAGES, TOKEN, FakeClock, board_posts, card_posts
 
@@ -81,14 +88,18 @@ STORED_ROLES = {HOME_ROLE, ROLE_L, ROLE_B}
 # The channel each scope's play-now posts may mention its own role in.
 ROLE_OF_CHANNEL = {PLAY: HOME_ROLE, FAR_L: ROLE_L, FAR_B: ROLE_B}
 SCOPE_EVENT_PREFIXES = ("scope_", "mirror_", "subscription_")
-SCOPE_LOG_FIELDS = ID_KEYS | {"sub_id", "mode", "count", "reason", "card_id", "kind", "mirror_id", "status", "outcome",
+FLUXER_ID_KEYS = frozenset({"guild_id", "channel_id", "message_id", "user_id", "role_id"})
+SCOPE_LOG_FIELDS = FLUXER_ID_KEYS | {"sub_id", "mode", "count", "reason", "card_id", "kind", "mirror_id", "status", "outcome",
                               "session_id", "poll_id", "scope_sub_id", "via_sub_id"}
-OBJECT_ROWS_SQL = ("SELECT 'session', id, scope_sub_id, channel_id, message_id FROM sessions UNION ALL "
-                   "SELECT 'poll', id, scope_sub_id, channel_id, message_id FROM polls UNION ALL "
-                   "SELECT 'play_now', id, scope_sub_id, channel_id, message_id FROM play_now")
+OBJECT_ROWS_SQL = ("SELECT 'session', s.id, s.scope_sub_id, s.channel_id, b.message_id FROM sessions s "
+                   "LEFT JOIN fluxer_session_message b ON b.session_id = s.id UNION ALL "
+                   "SELECT 'poll', p.id, p.scope_sub_id, p.channel_id, b.message_id FROM polls p "
+                   "LEFT JOIN fluxer_poll_message b ON b.poll_id = p.id UNION ALL "
+                   "SELECT 'play_now', p.id, p.scope_sub_id, p.channel_id, b.message_id FROM play_now p "
+                   "LEFT JOIN fluxer_play_now_message b ON b.play_now_id = p.id")
 MIRROR_ROWS_SQL = (
     "SELECT CASE WHEN session_id IS NOT NULL THEN 'session' WHEN poll_id IS NOT NULL THEN 'poll' ELSE 'play_now' END, "
-    "COALESCE(session_id, poll_id, play_now_id), sub_id, channel_id, message_id FROM mirror_message ORDER BY id")
+    "COALESCE(session_id, poll_id, play_now_id), sub_id, channel_id, message_id FROM fluxer_mirror_message ORDER BY id")
 
 
 def keycap(n: int) -> str:
@@ -108,7 +119,7 @@ def _member(state: FakeFluxerState, guild: str, user: str, role: str) -> None:
 
 @pytest.fixture
 async def scenario(tmp_path: Path, aiohttp_server: Any) -> AsyncIterator[Scenario]:
-    database = Database.open(tmp_path / "panel.db")
+    database = open_test_db(tmp_path / "panel.db")
     state = FakeFluxerState(bot_user_id=BOT_ID, next_message_id=9001)
     state.guilds[GUILD] = {"id": GUILD}
     state.guilds[OTHER] = {"id": OTHER}
@@ -141,7 +152,7 @@ async def scenario(tmp_path: Path, aiohttp_server: Any) -> AsyncIterator[Scenari
             identity = BotIdentity(user_id=BOT_ID)
             games_guild = GamesGuild(rest, config)
             backoff = DmBackoff(config.dm_backoff_seconds, clock=clock)
-            limiter = NonAdminLimiter(config, clock=clock)
+            limiter = NonAdminLimiter(admins_of(config), clock=clock)
             seeder = Seeder(rest=rest, pacer=pacer, db=database)
             mirror_post = MirrorPost(db=database, rest=rest, config=config)
             session_post = SessionPost(db=database, rest=rest, config=config, pacer=pacer, backoff=backoff,
@@ -180,7 +191,7 @@ async def scenario(tmp_path: Path, aiohttp_server: Any) -> AsyncIterator[Scenari
             card_ctx = CardContext(db=database, rest=rest, config=config, sources=Sources(managers={}, probes={}),
                                    locks=locks, roles=RoleCache(rest), games_guild=games_guild, seeder=seeder,
                                    identity=identity, session_commands=session_commands, poll_closer=poll_closer,
-                                   play_now_ender=interactions)
+                                   play_now_ender=interactions, chat=poller.chat)
             router = DmRouter(config=config, rest=rest, card_ctx=card_ctx, limiter=limiter, session_flow=session_flow,
                               poll_flow=poll_flow, poll_commands=poll_commands.handle,
                               session_commands=session_commands.handle)
@@ -192,12 +203,12 @@ async def scenario(tmp_path: Path, aiohttp_server: Any) -> AsyncIterator[Scenari
                 cards.set_location(conn, card_id, cards.Location(text=SENTINEL_LOC))
                 cards.set_follow_role(conn, card_id, GUILD, HOME_ROLE)
                 local = subscriptions.add(conn, card_id, OTHER, LOCAL_COPY)
-                subscriptions.set_message(conn, card_id, LOCAL_COPY, LOCAL_MSG, "a" * 64)
+                fluxer_seed.copy(conn, card_id, LOCAL_COPY, LOCAL_MSG, "a" * 64)
                 assert subscriptions.set_mode_if(conn, local, "redirect", "local")
                 subscriptions.set_local_channel(conn, local, FAR_L)
                 cards.set_subscription_role(conn, local, ROLE_L)
                 both = subscriptions.add(conn, card_id, OTHER, FAR_B)
-                subscriptions.set_message(conn, card_id, FAR_B, B_MSG, "b" * 64)
+                fluxer_seed.copy(conn, card_id, FAR_B, B_MSG, "b" * 64)
                 assert subscriptions.set_mode_if(conn, both, "redirect", "both")
                 cards.set_subscription_role(conn, both, ROLE_B)
                 return card_id, local, both
@@ -299,7 +310,7 @@ async def test_home_local_and_both_scopes_stay_apart_and_their_writes_and_logs_a
 
     # The card and the copies' messages exist; the poller posts the card and the board to the games channel.
     await s.poller.tick()
-    card = await s.db.run(lambda c: cards.get_by_id(c, s.card_id))
+    card = await s.db.run(lambda c: fluxer_seed.view_card(c, cards.get_by_id(c, s.card_id)))
     assert card is not None and card.message_id is not None
     card_message = card.message_id
 

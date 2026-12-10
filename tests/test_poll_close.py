@@ -17,17 +17,22 @@ from typing import Any
 import aiohttp
 import pytest
 
+from tests import fluxer_seed
 from fluxer_client.rest import FluxerREST
-from fluxer_panel import cards, polls, text
-from fluxer_panel.card_commands import CardLocks
-from fluxer_panel.config import Config
-from fluxer_panel.db import Database
-from fluxer_panel.dm_backoff import DmBackoff
-from fluxer_panel.games import BotIdentity
-from fluxer_panel.logs import FIELDS_ATTR
-from fluxer_panel.pacer import ChannelPacer
-from fluxer_panel.poll_close import Closed, PollCloser
-from fluxer_panel.poll_post import POLL_RUNOFF_EMOJI, POLL_SCHEDULE_EMOJI, PollPost
+from tests.dbutil import open_test_db
+from lamppost.domain import polls
+from lamppost.usecases import polls as uc
+from lamppost_fluxer import text
+from lamppost.domain import cards
+from lamppost.domain.locks import CardLocks
+from lamppost_fluxer.config import Config
+from lamppost.store.db import Database
+from lamppost.domain.dm_backoff import DmBackoff
+from lamppost_fluxer.games import BotIdentity
+from lamppost.logs import FIELDS_ATTR
+from lamppost_fluxer.pacer import ChannelPacer
+from lamppost_fluxer.poll_close import Closed, PollCloser
+from lamppost_fluxer.poll_post import POLL_RUNOFF_EMOJI, POLL_SCHEDULE_EMOJI, PollPost
 from tests.fakes import FakeFluxerState, Override, make_rest_app
 
 TOKEN = "SENTINEL-TOKEN-poll-close"
@@ -76,7 +81,7 @@ class World:
 
 @pytest.fixture
 async def world(tmp_path: Path, aiohttp_server: Any) -> AsyncIterator[World]:
-    database = Database.open(tmp_path / "poll_close.db")
+    database = open_test_db(tmp_path / "poll_close.db")
     state = FakeFluxerState(bot_user_id=BOT, next_message_id=9001)
     state.messages[(CHANNEL, POLL_MSG)] = {"embeds": []}
     server = await aiohttp_server(make_rest_app(state))
@@ -108,7 +113,7 @@ def _card(conn: Any) -> int:
 async def store(world: World, *, starts: list[int], users: tuple[str, ...] = VOTERS, kind: str = "approval",
                 parent: int | None = None, message: str = POLL_MSG) -> int:
     def tx(conn: Any) -> int:
-        poll_id = polls.create(conn, card_id=world.card_id, guild_id=GUILD, channel_id=CHANNEL, message_id=message,
+        poll_id = fluxer_seed.create_poll(conn, card_id=world.card_id, guild_id=GUILD, channel_id=CHANNEL, message_id=message,
                                starter_id=ADMIN, kind=kind, parent_poll_id=parent, now=NOW, closes_at=CLOSES,
                                ballot_size=6, options=[(s, "offered") for s in starts], recipients=list(users))
         assert poll_id is not None
@@ -230,9 +235,8 @@ async def test_a_close_edits_the_poll_message_and_every_ballot_at_once_and_sends
     assert not [r for r in after if r.path == DM_OPEN]
     closed_text = text.POLL_BALLOT_CLOSED.split("{")[0]
     dm = world.state.dm_channels[VOTERS[0]]
-    ballot = await world.db.run(lambda c: polls.ballot(c, poll_id, VOTERS[0]))
-    assert ballot is not None and ballot.dm_message_id is not None
-    assert closed_text in world.state.messages[(dm, ballot.dm_message_id)]["content"]
+    dm_message = (await fluxer_seed.dm_of(world.db, poll_id, VOTERS[0])).message_id
+    assert closed_text in world.state.messages[(dm, dm_message)]["content"]
 
 
 async def test_an_approval_winner_seeds_the_calendar_and_the_repeat_button(world) -> None:
@@ -323,12 +327,12 @@ async def test_a_missing_poll_returns_none_and_makes_no_rest_call(world) -> None
     assert len(world.state.requests) == mark
 
 
-async def test_close_locked_closes_under_a_lock_its_caller_holds(world) -> None:
+async def test_close_poll_locked_closes_under_a_lock_its_caller_holds(world) -> None:
     poll_id = await store(world, starts=[ONE, TWO], users=VOTERS[:1])
     await vote(world, poll_id, VOTERS[0], [await option_of(world, poll_id, ONE)])
 
     async with world.locks.get(world.card_id):
-        closed = await world.closer.close_locked(poll_id)
+        closed = await uc.close_poll_locked(world.closer.deps, poll_id=poll_id)
 
     assert closed is not None and closed.outcome == "winner"
     assert (await stored(world, poll_id)).state == "closed"
@@ -369,10 +373,9 @@ async def test_a_404_on_the_poll_message_during_a_vote_refresh_closes_the_poll_a
     assert reactions_on(world, POLL_MSG) == set()
     removed_text = text.POLL_BALLOT_REMOVED
     for user in VOTERS:
-        ballot = await world.db.run(lambda c, u=user: polls.ballot(c, poll_id, u))
-        assert ballot is not None and ballot.dm_message_id is not None
+        dm_message = (await fluxer_seed.dm_of(world.db, poll_id, user)).message_id
         dm = world.state.dm_channels[user]
-        assert world.state.messages[(dm, ballot.dm_message_id)]["content"] == removed_text
+        assert world.state.messages[(dm, dm_message)]["content"] == removed_text
 
 
 async def test_a_404_on_a_poll_that_is_already_closed_changes_nothing(world) -> None:

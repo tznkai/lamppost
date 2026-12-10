@@ -17,14 +17,18 @@ import aiohttp
 import pytest
 
 from fluxer_client.rest import FluxerHTTPError, FluxerREST
-from fluxer_panel import cards, render, rsvp, sessions
-from fluxer_panel.config import Config
-from fluxer_panel.db import Database
-from fluxer_panel.dm_backoff import DmBackoff
-from fluxer_panel.interactions import GamesChannelRefused
-from fluxer_panel.logs import FIELDS_ATTR
-from fluxer_panel.pacer import ChannelPacer
-from fluxer_panel.session_post import SessionPost
+from tests.dbutil import open_test_db
+from lamppost_fluxer import render, rsvp_reactions
+from lamppost.domain import sessions
+from tests.session_util import shown_session
+from lamppost.domain import cards
+from lamppost_fluxer.config import Config
+from lamppost.domain.dm_backoff import DmBackoff
+from lamppost.ports import ActorRef
+from lamppost_fluxer.interactions import GamesChannelRefused
+from lamppost.logs import FIELDS_ATTR
+from lamppost_fluxer.pacer import ChannelPacer
+from lamppost_fluxer.session_post import SessionPost
 from tests.fakes import FakeFluxerState, Override, make_rest_app
 
 TOKEN = "session-post-token"
@@ -50,7 +54,7 @@ def config_for() -> Config:
 
 @pytest.fixture
 async def world(tmp_path: Path, aiohttp_server: Any) -> AsyncIterator[SimpleNamespace]:
-    database = Database.open(tmp_path / "session_post.db")
+    database = open_test_db(tmp_path / "session_post.db")
     state = FakeFluxerState(bot_user_id="1900")
     server = await aiohttp_server(make_rest_app(state))
     base = str(server.make_url("/")).rstrip("/")
@@ -67,7 +71,7 @@ async def world(tmp_path: Path, aiohttp_server: Any) -> AsyncIterator[SimpleName
 def add_card_and_session(conn, *, channel: str = CHANNEL, message: str = MSG, location: str | None = "Hall B") -> tuple[int, int]:
     card = cards.create_card(conn, slug="mc", title="Lobby", author_id=ADMIN, now=1)
     cards.set_state(conn, card, "live", 1)
-    session_id = sessions.add(conn, card_id=card, guild_id=GUILD, channel_id=channel, message_id=message,
+    session_id = shown_session(conn, card_id=card, guild_id=GUILD, channel_id=channel, message_id=message,
                               starts_at=STARTS, ends_at=STARTS + 3600, proposer_id=PROPOSER, now=1,
                               location_text=location)
     return card, session_id
@@ -83,7 +87,7 @@ def writes(world: SimpleNamespace, method: str) -> list[Any]:
 
 
 def panel_records(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
-    return [r for r in caplog.records if r.name == "fluxer_panel.session_post"]
+    return [r for r in caplog.records if r.name == "lamppost_fluxer.session_post"]
 
 
 # AC10.1: the games channel is refused before any REST call.
@@ -135,12 +139,12 @@ async def test_seed_session_adds_the_three_rsvp_reactions_in_order_to_the_stored
     puts = writes(world, "PUT")
     assert len(puts) == 3
     assert all(f"/channels/{CHANNEL}/messages/{MSG}/reactions/" in r.path for r in puts)
-    assert [next(e for e in rsvp.RSVP_EMOJI if e in r.path) for r in puts] == list(rsvp.RSVP_EMOJI)
+    assert [next(e for e in rsvp_reactions.RSVP_EMOJI if e in r.path) for r in puts] == list(rsvp_reactions.RSVP_EMOJI)
 
 
 async def test_a_failed_seed_logs_and_stops_without_raising(world: SimpleNamespace, caplog) -> None:
-    caplog.set_level(logging.DEBUG, logger="fluxer_panel.session_post")
-    world.state.overrides[f"PUT /api/v1/channels/{CHANNEL}/messages/{MSG}/reactions/{rsvp.GOING_EMOJI}/@me"] = \
+    caplog.set_level(logging.DEBUG, logger="lamppost_fluxer.session_post")
+    world.state.overrides[f"PUT /api/v1/channels/{CHANNEL}/messages/{MSG}/reactions/{rsvp_reactions.GOING_EMOJI}/@me"] = \
         Override(403, b'{"code":"MISSING_PERMISSIONS","message":"x"}')
     await world.post.seed_session(CHANNEL, MSG)
     assert len(writes(world, "PUT")) == 1
@@ -186,7 +190,7 @@ async def test_delete_unstored_removes_the_message(world: SimpleNamespace) -> No
 
 
 async def test_delete_unstored_swallows_a_failed_delete(world: SimpleNamespace, caplog) -> None:
-    caplog.set_level(logging.DEBUG, logger="fluxer_panel.session_post")
+    caplog.set_level(logging.DEBUG, logger="lamppost_fluxer.session_post")
     world.state.overrides[f"DELETE {PATCH}"] = Override(403, b'{"code":"MISSING_PERMISSIONS","message":"x"}')
     await world.post.delete_unstored(CHANNEL, MSG)
     assert [r.getMessage() for r in panel_records(caplog)] == ["session_discard_failed"]
@@ -194,7 +198,7 @@ async def test_delete_unstored_swallows_a_failed_delete(world: SimpleNamespace, 
 
 async def test_delete_unstored_refuses_the_games_channel_before_any_request_and_logs_it(
         world: SimpleNamespace, caplog) -> None:
-    caplog.set_level(logging.DEBUG, logger="fluxer_panel.session_post")
+    caplog.set_level(logging.DEBUG, logger="lamppost_fluxer.session_post")
     before = len(world.state.requests)
     await world.post.delete_unstored(GAMES, GAMES_MSG)
     assert len(world.state.requests) == before
@@ -278,7 +282,8 @@ async def test_dm_attendees_sends_one_dm_to_each_going_and_waiting_user_except_t
     session = await world.db.run(lambda conn: sessions.get(conn, session_id))
     assert session is not None
 
-    attempted = await world.post.dm_attendees(session, "dm-text", exclude=PROPOSER)
+    attempted = await world.post.dm_attendees(session, "dm-text", exclude=PROPOSER,
+                                             reason="session_cancelled")
 
     assert attempted == 2
     assert set(world.state.dm_channels) == {"1003", "1004"}
@@ -290,9 +295,10 @@ async def test_dm_attendees_attempts_a_user_who_is_in_dm_backoff(world: SimpleNa
     await _rsvp(world, session_id, [("1003", "going", None)])
     session = await world.db.run(lambda conn: sessions.get(conn, session_id))
     assert session is not None
-    world.backoff.failed("1003")
+    world.backoff.failed(ActorRef("fluxer", "1003"))
 
-    attempted = await world.post.dm_attendees(session, "dm-text", exclude=None)
+    attempted = await world.post.dm_attendees(session, "dm-text", exclude=None,
+                                             reason="session_cancelled")
 
     assert attempted == 2   # the proposer and 1003
     assert "1003" in world.state.dm_channels

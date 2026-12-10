@@ -7,7 +7,9 @@ from __future__ import annotations
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from fluxer_panel import poll_reply, session_time, text
+from lamppost.domain import poll_reply
+from lamppost_fluxer import text
+from lamppost.domain import session_time
 
 NY = ZoneInfo("America/New_York")
 NOW = datetime(2026, 11, 11, 12, 0, tzinfo=NY)  # a Wednesday
@@ -153,7 +155,7 @@ def test_poll_reasons_do_not_collide_with_session_time_reasons() -> None:
 
 
 def test_refusal_texts_start_capitalised_or_with_a_code_span() -> None:
-    # Phase 4 shows both sets as "Item N: {reason}", so each text starts the way a sentence does.
+    # The reason lists show both sets as "Item N: {reason}", so each text starts the way a sentence does.
     for source in (text.POLL_REPLY_REFUSED, text.SESSION_TIME_REFUSED):
         for reason, refusal in source.items():
             first = refusal[0]

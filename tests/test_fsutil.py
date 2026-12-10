@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 K. Chen
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Unit tests for fluxer_panel.fsutil: atomic replace and non-overwriting paths."""
+"""Unit tests for lamppost.store.fsutil: atomic replace and non-overwriting paths."""
 
 from __future__ import annotations
 
@@ -9,8 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from fluxer_panel import fsutil
-from fluxer_panel.fsutil import atomic_write, next_free_path, quarantine_target
+from lamppost.store import fsutil
+from lamppost.store.fsutil import atomic_write, next_free_path, quarantine_target
 
 
 def test_atomic_write_creates_parents_and_writes_exact_bytes(tmp_path: Path) -> None:

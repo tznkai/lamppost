@@ -16,17 +16,24 @@ import aiohttp
 import pytest
 
 from fluxer_client.roles import RoleCache
-from fluxer_panel import cards, mirrors, play_now, polls, sessions, subscriptions, text
-from fluxer_panel.db import Database
-from fluxer_panel.dm_backoff import DmBackoff
-from fluxer_panel.games import BotIdentity, GamesGuild
-from fluxer_panel.interactions import Interactions
-from fluxer_panel.pacer import ChannelPacer
-from fluxer_panel.poll_close import PollCloser
-from fluxer_panel.poll_post import PollPost
-from fluxer_panel.seeding import Seeder
-from fluxer_panel.session_commands import SessionCommands
-from fluxer_panel.session_post import SessionPost
+from tests import fluxer_seed
+from tests.binding_util import add_play_now
+from tests.dbutil import open_test_db
+from lamppost.domain import play_now, polls
+from lamppost_fluxer import mirrors, text
+from lamppost.domain import sessions
+from tests.session_util import shown_session
+from lamppost.domain import cards, subscriptions
+from lamppost.store.db import Database
+from lamppost.domain.dm_backoff import DmBackoff
+from lamppost_fluxer.games import BotIdentity, GamesGuild
+from lamppost_fluxer.interactions import Interactions
+from lamppost_fluxer.pacer import ChannelPacer
+from lamppost_fluxer.poll_close import PollCloser
+from lamppost_fluxer.poll_post import PollPost
+from lamppost_fluxer.seeding import Seeder
+from lamppost_fluxer.session_commands import SessionCommands
+from lamppost_fluxer.session_post import SessionPost
 from tests.fakes import FakeFluxerState, Override, make_rest_app
 from tests.test_card_commands import World, build
 
@@ -55,6 +62,8 @@ MIRROR_SESSION_MSG = "5121"
 MIRROR_POLL_MSG = "5122"
 MIRROR_PLAY_NOW_MSG = "5123"
 REDIRECT_CH = "2131"
+BOTH_LOCAL_CH = "2124"          # a both copy's local channel: its mirrors are here, not in its own channel
+BOTH_LOCAL_MSG = "5124"
 REDIRECT_SESSION_MSG = "5131"
 REDIRECT_POLL_MSG = "5132"
 
@@ -87,7 +96,7 @@ class Scenario:
 
 @pytest.fixture
 async def db(tmp_path: Path) -> AsyncIterator[Database]:
-    database = Database.open(tmp_path / "panel.db")
+    database = open_test_db(tmp_path / "panel.db")
     try:
         yield database
     finally:
@@ -130,18 +139,18 @@ def seed(conn: Any, state: FakeFluxerState) -> dict[str, int]:
     mirrors of the home session, the home poll and the home play-now post."""
     card_id = cards.create_card(conn, slug="mc", title="Lobby", author_id=ADMIN, now=NOW)
     cards.set_state(conn, card_id, "live", NOW)
-    cards.set_message(conn, card_id, GAMES, MAIN_MESSAGE, "c" * 64)
+    fluxer_seed.card(conn, card_id, GAMES, MAIN_MESSAGE, "c" * 64)
     local_sub = subscriptions.add(conn, card_id, GUILD, LOCAL_CH)
     assert subscriptions.set_mode_if(conn, local_sub, "redirect", "local")
     both_sub = subscriptions.add(conn, card_id, GUILD, BOTH_CH)
     assert subscriptions.set_mode_if(conn, both_sub, "redirect", "both")
-    subscriptions.set_message(conn, card_id, LOCAL_CH, LOCAL_COPY_MSG, "d" * 64)
-    subscriptions.set_message(conn, card_id, BOTH_CH, BOTH_COPY_MSG, "e" * 64)
+    fluxer_seed.copy(conn, card_id, LOCAL_CH, LOCAL_COPY_MSG, "d" * 64)
+    fluxer_seed.copy(conn, card_id, BOTH_CH, BOTH_COPY_MSG, "e" * 64)
 
-    home_session = sessions.add(conn, card_id=card_id, guild_id=GUILD, channel_id=HOME_CH,
+    home_session = shown_session(conn, card_id=card_id, guild_id=GUILD, channel_id=HOME_CH,
                                 message_id=HOME_SESSION_MSG, starts_at=STARTS, ends_at=STARTS + 3600,
                                 proposer_id=ADMIN, now=NOW, location_text="Hall A")
-    local_session = sessions.add(conn, card_id=card_id, guild_id=GUILD, channel_id=LOCAL_CH,
+    local_session = shown_session(conn, card_id=card_id, guild_id=GUILD, channel_id=LOCAL_CH,
                                  message_id=LOCAL_SESSION_MSG, starts_at=STARTS, ends_at=STARTS + 3600,
                                  proposer_id=ADMIN, now=NOW, location_text="Hall B", scope_sub_id=local_sub)
     for session_id in (home_session, local_session):
@@ -151,19 +160,19 @@ def seed(conn: Any, state: FakeFluxerState) -> dict[str, int]:
         sessions.recompute(conn, session, None, NOW)
 
     options = [(STARTS, "offered"), (STARTS + 3600, "offered")]
-    home_poll = polls.create(conn, card_id=card_id, guild_id=GUILD, channel_id=HOME_CH, message_id=HOME_POLL_MSG,
+    home_poll = fluxer_seed.create_poll(conn, card_id=card_id, guild_id=GUILD, channel_id=HOME_CH, message_id=HOME_POLL_MSG,
                              starter_id=ADMIN, kind="approval", parent_poll_id=None, now=NOW, closes_at=NOW + 86400,
                              ballot_size=6, options=options, recipients=[ATTENDEE])
-    local_poll = polls.create(conn, card_id=card_id, guild_id=GUILD, channel_id=LOCAL_CH,
+    local_poll = fluxer_seed.create_poll(conn, card_id=card_id, guild_id=GUILD, channel_id=LOCAL_CH,
                               message_id=LOCAL_POLL_MSG, starter_id=ADMIN, kind="approval", parent_poll_id=None,
                               now=NOW, closes_at=NOW + 86400, ballot_size=6, options=options, recipients=[ATTENDEE],
                               scope_sub_id=local_sub)
     assert home_poll is not None and local_poll is not None
 
-    home_play_now = play_now.add(conn, card_id=card_id, guild_id=GUILD, channel_id=PLAY_CH,
+    home_play_now = add_play_now(conn, card_id=card_id, guild_id=GUILD, channel_id=PLAY_CH,
                                  message_id=HOME_PLAY_NOW_MSG, presser_id=PLAYER, offers_wake=False, now=NOW,
                                  expires_at=NOW + 3600)
-    local_play_now = play_now.add(conn, card_id=card_id, guild_id=GUILD, channel_id=LOCAL_CH,
+    local_play_now = add_play_now(conn, card_id=card_id, guild_id=GUILD, channel_id=LOCAL_CH,
                                   message_id=LOCAL_PLAY_NOW_MSG, presser_id=PLAYER, offers_wake=False, now=NOW,
                                   expires_at=NOW + 3600, scope_sub_id=local_sub)
     mirrors.add(conn, sub_id=both_sub, channel_id=BOTH_CH, message_id=MIRROR_SESSION_MSG, kind="session",
@@ -268,6 +277,22 @@ async def test_archive_reply_names_a_mirror_the_bot_is_refused_and_says_nothing_
 
     assert world.last_reply() == text.CARD_ARCHIVED_SOME_LEFT + "\n" + text.ARCHIVE_LEFT_LINE.format(channel_id=BOTH_CH)
     assert await world.db.run(lambda c: mirrors.for_sub(c, scenario.both_sub)) == []
+
+
+async def test_archive_names_a_refused_mirror_by_the_local_channel_it_is_in_not_the_copys_own(scenario: Scenario) -> None:
+    world = scenario.world
+
+    def move_mirror_to_local(conn: Any) -> None:
+        subscriptions.set_local_channel(conn, scenario.both_sub, BOTH_LOCAL_CH)
+        mirrors.delete_for_sub(conn, scenario.both_sub)
+        mirrors.add(conn, sub_id=scenario.both_sub, channel_id=BOTH_LOCAL_CH, message_id=BOTH_LOCAL_MSG, kind="poll",
+                    object_id=scenario.home_poll, content_hash=None)
+    await world.db.run(move_mirror_to_local)
+    refuse_delete(world, BOTH_LOCAL_CH, BOTH_LOCAL_MSG)
+
+    await world.run("!card archive mc")
+
+    assert world.last_reply() == text.CARD_ARCHIVED_SOME_LEFT + "\n" + text.ARCHIVE_LEFT_LINE.format(channel_id=BOTH_LOCAL_CH)
 
 
 async def test_archive_keeps_subscriptions_modes_and_roles_as_they_were(scenario: Scenario) -> None:
@@ -386,10 +411,10 @@ async def test_archive_closes_and_cancels_the_objects_of_a_redirect_subscription
         """A redirect copy is not a scope, but a poll and a session can still carry its scope_sub_id: the archive must
         close and cancel them too."""
         redirect_sub = subscriptions.add(conn, card.id, GUILD, REDIRECT_CH)
-        session_id = sessions.add(conn, card_id=card.id, guild_id=GUILD, channel_id=REDIRECT_CH,
+        session_id = shown_session(conn, card_id=card.id, guild_id=GUILD, channel_id=REDIRECT_CH,
                                   message_id=REDIRECT_SESSION_MSG, starts_at=STARTS, ends_at=STARTS + 3600,
                                   proposer_id=ADMIN, now=NOW, location_text="Hall C", scope_sub_id=redirect_sub)
-        poll_id = polls.create(conn, card_id=card.id, guild_id=GUILD, channel_id=REDIRECT_CH,
+        poll_id = fluxer_seed.create_poll(conn, card_id=card.id, guild_id=GUILD, channel_id=REDIRECT_CH,
                                message_id=REDIRECT_POLL_MSG, starter_id=ADMIN, kind="approval", parent_poll_id=None,
                                now=NOW, closes_at=NOW + 86400, ballot_size=6,
                                options=[(STARTS, "offered"), (STARTS + 3600, "offered")], recipients=[ATTENDEE],

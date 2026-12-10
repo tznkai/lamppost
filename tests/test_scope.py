@@ -12,11 +12,14 @@ import aiohttp
 import pytest
 
 from fluxer_client.rest import FluxerREST
-from fluxer_panel import cards, scope, subscriptions
-from fluxer_panel.cards import ChannelLink
-from fluxer_panel.config import Config
-from fluxer_panel.db import Database
-from fluxer_panel.presses import Surface
+from tests import fluxer_seed
+from tests.dbutil import open_test_db
+from lamppost_fluxer import scope
+from lamppost.domain import cards, subscriptions
+from lamppost.domain.cards import ChannelLink
+from lamppost_fluxer.config import Config
+from lamppost.store.db import Database
+from lamppost_fluxer.presses import Surface
 from tests.fakes import FakeFluxerState, make_rest_app
 
 TOKEN = "SENTINEL-TOKEN-scope"
@@ -43,7 +46,7 @@ SUB_ROLE = "7002"
 
 @pytest.fixture
 async def db(tmp_path: Path) -> AsyncIterator[Database]:
-    database = Database.open(tmp_path / "panel.db")
+    database = open_test_db(tmp_path / "panel.db")
     try:
         yield database
     finally:
@@ -58,19 +61,19 @@ def config(**env: str) -> Config:
 def build_world(conn) -> dict[str, int]:
     card = cards.create_card(conn, slug="mc", title="Mine", author_id=ADMIN, now=1)
     cards.set_state(conn, card, "live", 1)
-    cards.set_message(conn, card, GAMES, CARD_MSG, "a" * 64)
+    fluxer_seed.card(conn, card, GAMES, CARD_MSG, "a" * 64)
     cards.set_follow_role(conn, card, GUILD, ALPHA_ROLE)
     cards.set_play_now_channel(conn, card, ChannelLink(GUILD, PLAY_CH, "play", True))
     copy = subscriptions.add(conn, card, GUILD, COPY)
-    subscriptions.set_message(conn, card, COPY, COPY_MSG, "a" * 64)
+    fluxer_seed.copy(conn, card, COPY, COPY_MSG, "a" * 64)
     redirect = subscriptions.add(conn, card, OTHER_GUILD, FAR_REDIRECT)
-    subscriptions.set_message(conn, card, FAR_REDIRECT, FAR_MSG, "a" * 64)
+    fluxer_seed.copy(conn, card, FAR_REDIRECT, FAR_MSG, "a" * 64)
     local = subscriptions.add(conn, card, OTHER_GUILD, FAR_LOCAL)
-    subscriptions.set_message(conn, card, FAR_LOCAL, LOCAL_MSG, "a" * 64)
+    fluxer_seed.copy(conn, card, FAR_LOCAL, LOCAL_MSG, "a" * 64)
     subscriptions.set_mode_if(conn, local, "redirect", "local")
     cards.set_subscription_role(conn, local, SUB_ROLE)
     both = subscriptions.add(conn, card, OTHER_GUILD, FAR_BOTH)
-    subscriptions.set_message(conn, card, FAR_BOTH, BOTH_MSG, "a" * 64)
+    fluxer_seed.copy(conn, card, FAR_BOTH, BOTH_MSG, "a" * 64)
     subscriptions.set_mode_if(conn, both, "redirect", "both")
     return {"card": card, "copy": copy, "redirect": redirect, "local": local, "both": both}
 

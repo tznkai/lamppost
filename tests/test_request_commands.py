@@ -12,12 +12,15 @@ from pathlib import Path
 import aiohttp
 import pytest
 
-from fluxer_panel import cards, render, wake_requests
-from fluxer_panel.card_commands import LIST_CHUNK
-from fluxer_panel.db import Database
-from fluxer_panel.logs import FIELDS_ATTR
-from fluxer_panel.request_commands import _age
-from fluxer_panel.wake import WakeRequests
+from tests.dbutil import open_test_db
+from lamppost.domain import wake_requests
+from lamppost_fluxer import render
+from lamppost.domain import cards
+from lamppost_fluxer.card_commands import LIST_CHUNK
+from lamppost.store.db import Database
+from lamppost.logs import FIELDS_ATTR
+from lamppost_fluxer.request_commands import _age
+from lamppost_fluxer.wake import WakeRequests
 from tests.fakes import FakeFluxerState, make_rest_app
 from tests.test_card_commands import World, build
 
@@ -33,7 +36,7 @@ DM_MESSAGES = f"/api/v1/channels/{DM}/messages"
 
 @pytest.fixture
 async def db(tmp_path: Path) -> AsyncIterator[Database]:
-    database = Database.open(tmp_path / "panel.db")
+    database = open_test_db(tmp_path / "panel.db")
     try:
         yield database
     finally:
@@ -211,7 +214,7 @@ async def test_request_head_without_a_wake_is_ignored(world: World, db: Database
 
 async def test_clear_logs_the_card_and_action_only(world: World, db: Database,
                                                    caplog: pytest.LogCaptureFixture) -> None:
-    caplog.set_level(logging.DEBUG, logger="fluxer_panel.request_commands")
+    caplog.set_level(logging.DEBUG, logger="lamppost_fluxer.request_commands")
     card = await seed_card(db)
     await seed_request(db, card, ALICE, NOW - 10)
 

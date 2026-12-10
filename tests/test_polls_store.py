@@ -10,14 +10,19 @@ from pathlib import Path
 
 import pytest
 
-from fluxer_panel import polls, subscriptions
-from fluxer_panel.db import Database
-from fluxer_panel.polls import MAX_OPTIONS, TooManyOptions
+from tests import fluxer_seed
+from tests.dbutil import open_test_db
+from lamppost.domain import polls
+from lamppost.usecases.polls import view_by_id
+from lamppost_fluxer import bindings, poll_view
+from lamppost.domain import subscriptions
+from lamppost.store.db import Database
+from lamppost.domain.polls import MAX_OPTIONS, TooManyOptions
 
 
 @pytest.fixture
 async def db(tmp_path: Path) -> AsyncIterator[Database]:
-    database = Database.open(tmp_path / "panel.db")
+    database = open_test_db(tmp_path / "panel.db")
     try:
         yield database
     finally:
@@ -36,10 +41,13 @@ def _create(c: sqlite3.Connection, card_id: int, *, message_id: str = "5001", re
             options: tuple[tuple[int, str], ...] = ((10, "offered"), (20, "offered")), kind: str = "approval",
             parent: int | None = None, closes_at: int = 100, ballot_size: int = 6,
             scope: int | None = None) -> int | None:
-    return polls.create(c, card_id=card_id, guild_id="3001", channel_id="3002", message_id=message_id,
-                        starter_id="1001", kind=kind, parent_poll_id=parent, now=1, closes_at=closes_at,
-                        ballot_size=ballot_size, options=list(options), recipients=list(recipients),
-                        scope_sub_id=scope)
+    """Stores a poll and binds its message, as the adapter does. None, with nothing bound, when the scope has an open poll."""
+    poll_id = polls.create(c, card_id=card_id, guild_id="3001", channel_id="3002", starter_id="1001", kind=kind,
+                           parent_poll_id=parent, now=1, closes_at=closes_at, ballot_size=ballot_size,
+                           options=list(options), recipients=list(recipients), scope_sub_id=scope)
+    if poll_id is not None:
+        bindings.set_poll_message(c, poll_id, message_id)
+    return poll_id
 
 
 async def _poll(db: Database, card_id: int, **kwargs: object) -> int:
@@ -74,8 +82,8 @@ async def test_the_index_refuses_a_second_raw_open_poll_for_a_card(db: Database)
 
     with pytest.raises(sqlite3.IntegrityError):
         await db.run(lambda c: c.execute(
-            "INSERT INTO polls (card_id, guild_id, channel_id, message_id, starter_id, kind, state, created_at, "
-            "closes_at, ballot_size) VALUES (?, '3001', '3002', '5009', '1001', 'approval', 'open', 1, 100, 6)",
+            "INSERT INTO polls (card_id, guild_id, channel_id, starter_id, kind, state, created_at, "
+            "closes_at, ballot_size) VALUES (?, '3001', '3002', '1001', 'approval', 'open', 1, 100, 6)",
             (card,)))
 
 
@@ -458,12 +466,12 @@ async def test_set_ballot_message_and_mark_dm_failed_are_stored(db: Database) ->
     card = await _card(db)
     poll_id = await _poll(db, card)
 
-    await db.run(lambda c: polls.set_ballot_message(c, poll_id, "1002", channel_id="4001", message_id="4002"))
+    await db.run(lambda c: bindings.set_ballot_message(c, poll_id, "1002", channel_id="4001", message_id="4002"))
     await db.run(lambda c: polls.mark_dm_failed(c, poll_id, "1003"))
 
-    first = await db.run(lambda c: polls.ballot(c, poll_id, "1002"))
+    dms = await db.run(lambda c: bindings.ballot_messages(c, poll_id))
     second = await db.run(lambda c: polls.ballot(c, poll_id, "1003"))
-    assert first is not None and (first.dm_channel_id, first.dm_message_id) == ("4001", "4002")
+    assert dms == {"1002": bindings.BallotMessage("4001", "4002")}
     assert second is not None and second.dm_failed is True
 
 
@@ -474,8 +482,9 @@ async def test_set_session_if_unset_is_true_once_and_only_for_a_winner(db: Datab
     assert await db.run(lambda c: polls.close_if_open(c, winner, now=5, outcome="winner",
                                                      winner_option_id=first))
     session = await db.run(lambda c: c.execute(
-        "INSERT INTO sessions (card_id, guild_id, channel_id, message_id, starts_at, ends_at, proposer_id, created_at) "
-        "VALUES (?, '3001', '3002', '9001', 10, 20, '1001', 1)", (card,)).lastrowid)
+        "INSERT INTO sessions (card_id, guild_id, channel_id, starts_at, ends_at, proposer_id, created_at) "
+        "VALUES (?, '3001', '3002', 10, 20, '1001', 1)", (card,)).lastrowid)
+    await db.run(lambda c: bindings.set_session_message(c, session, "9001"))
 
     assert await db.run(lambda c: polls.set_session_if_unset(c, winner, session)) is True
     assert await db.run(lambda c: polls.set_session_if_unset(c, winner, session)) is False
@@ -495,14 +504,15 @@ async def test_view_counts_the_ballots_and_votes_and_reads_the_session_link(db: 
     poll_id = await _poll(db, card, recipients=("1002", "1003", "1004"))
     first, second = await _option_ids(db, poll_id)
     assert await db.run(lambda c: polls.replace_picks_if_open(c, poll_id, "1002", [first], ranked=False))
-    await db.run(lambda c: polls.set_ballot_message(c, poll_id, "1002", channel_id="9100", message_id="9101"))
+    await db.run(lambda c: bindings.set_ballot_message(c, poll_id, "1002", channel_id="9100", message_id="9101"))
     assert await db.run(lambda c: polls.close_if_open(c, poll_id, now=5, outcome="winner", winner_option_id=first))
     session = await db.run(lambda c: c.execute(
-        "INSERT INTO sessions (card_id, guild_id, channel_id, message_id, starts_at, ends_at, proposer_id, created_at) "
-        "VALUES (?, '3001', '3002', '9001', 10, 20, '1001', 1)", (card,)).lastrowid)
+        "INSERT INTO sessions (card_id, guild_id, channel_id, starts_at, ends_at, proposer_id, created_at) "
+        "VALUES (?, '3001', '3002', 10, 20, '1001', 1)", (card,)).lastrowid)
+    await db.run(lambda c: bindings.set_session_message(c, session, "9001"))
     assert await db.run(lambda c: polls.set_session_if_unset(c, poll_id, session))
 
-    view = await db.run(lambda c: polls.view(c, poll_id))
+    view = await db.run(lambda c: poll_view.view(c, poll_id))
     assert view is not None
     assert view.card_title == "t"
     assert [option.id for option in view.options] == [first, second]
@@ -512,25 +522,29 @@ async def test_view_counts_the_ballots_and_votes_and_reads_the_session_link(db: 
 
 
 async def test_view_of_a_missing_poll_is_none(db: Database) -> None:
-    assert await db.run(lambda c: polls.view(c, 999)) is None
+    assert await db.run(lambda c: poll_view.view(c, 999)) is None
 
 
 async def test_view_without_a_session_has_no_link(db: Database) -> None:
     card = await _card(db)
     poll_id = await _poll(db, card)
-    view = await db.run(lambda c: polls.view(c, poll_id))
+    view = await db.run(lambda c: poll_view.view(c, poll_id))
     assert view is not None and view.session_link is None and view.reached == 0
 
 
-def test_a_provisional_view_is_unstored_and_lettered_from_its_positions() -> None:
-    view = polls.provisional_view(card_id=1, card_title="Lobby", guild_id="2001", channel_id="3001", starter_id="1001",
-                            now=100, closes_at=200, ballot_size=6, starts=[1_800_003_600, 1_800_007_200], recipients=3)
-    assert view.poll.id == 0
+async def test_a_new_poll_view_is_lettered_from_its_positions_with_no_votes_or_answers(db: Database) -> None:
+    card = await _card(db)
+    await db.run(lambda c: c.execute("UPDATE cards SET slug = 'lobby' WHERE id = ?", (card,)))   # a card read needs a slug
+    poll_id = await _poll(db, card, options=((1_800_003_600, "offered"), (1_800_007_200, "offered")),
+                          recipients=("1002", "1003", "1004"), closes_at=200)
+    view = await db.run(lambda c: view_by_id(c, poll_id))
+    assert view is not None
+    assert view.poll.id == poll_id
     assert view.poll.state == "open" and view.poll.closes_at == 200
     assert [o.position for o in view.options] == [0, 1]
     assert len({o.id for o in view.options}) == 2
     assert [o.starts_at for o in view.options] == [1_800_003_600, 1_800_007_200]
-    assert (view.recipients, view.answered, view.reached, view.votes) == (3, 0, 0, ())
+    assert (view.recipients, view.answered, view.votes) == (3, 0, ())
 
 
 # Scopes: one open poll per scope, and the origin of each ballot ---------------------------------------
@@ -562,7 +576,7 @@ async def test_create_refuses_a_second_open_poll_in_a_scope_and_accepts_another_
 async def test_create_stores_the_via_subscription_per_ballot(db: Database) -> None:
     card = await _card(db)
     sub = await _sub(db, card)
-    poll_id = await db.run(lambda c: polls.create(
+    poll_id = await db.run(lambda c: fluxer_seed.create_poll(
         c, card_id=card, guild_id="3001", channel_id="3002", message_id="5002", starter_id="1001", kind="approval",
         parent_poll_id=None, now=1, closes_at=100, ballot_size=6, options=[(10, "offered")],
         recipients=["1002", "1003"], scope_sub_id=sub, via={"1002": sub}))

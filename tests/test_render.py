@@ -17,16 +17,18 @@ from typing import get_type_hints
 
 import pytest
 
-from fluxer_panel import render, resolver, text
-from fluxer_panel.config import INSTANCE_URL_MAX
-from fluxer_panel.cards import Address, Card, ChannelLink, Location, ManagerRef, ProbeRef
-from fluxer_panel.render import CHANNEL_LINK_RE, ZWJ, channel_link
-from fluxer_panel.resolver import CardStatus, StatusKind, next_action_text, resolve
-from fluxer_panel.sources.base import PlayerCounts, PowerAction, ProbeDetails, ProbeResult
-from fluxer_panel.sources.minecraft import JavaProbe
-from fluxer_panel.sources.pterodactyl import parse_schedules, select_next
+from lamppost_fluxer import render, status_text, text
+from lamppost_fluxer.config import INSTANCE_URL_MAX
+from lamppost.domain.cards import Address, Card, ChannelLink, Location, ManagerRef, ProbeRef
+from lamppost_fluxer.render import CHANNEL_LINK_RE, ZWJ, channel_link
+from lamppost.domain.resolver import CardStatus, StatusKind, resolve
+from lamppost_fluxer.status_text import next_action_text
+from lamppost_sources.base import PlayerCounts, PowerAction, ProbeDetails, ProbeResult
+from lamppost_sources.minecraft import JavaProbe
+from lamppost_sources.pterodactyl import parse_schedules, select_next
 from tests.fake_probes import java_server
 from tests.fakes import instance_url_of_length, instance_url_of_units
+from tests.fluxer_seed import CardView
 
 INSTANCE = "https://fluxer.invalid"
 CAP_INSTANCE = instance_url_of_length(INSTANCE_URL_MAX)   # the longest instance URL the config accepts
@@ -42,14 +44,14 @@ READY_FULL = CardStatus(
 )
 
 
-def make_card(**overrides: object) -> Card:
+def make_card(**overrides: object) -> CardView:
+    """A card for the renderer. `channel_id` and `message_id` may be given: the view carries them for the tests."""
     base: dict[str, object] = {
         "id": 1, "slug": "lobby", "title": "Lobby", "description": None, "how_to_join": None,
-        "first_time": None, "sort_order": 0, "show_details": (), "state": "live", "channel_id": None,
-        "message_id": None, "created_by": "1001",
+        "first_time": None, "sort_order": 0, "show_details": (), "state": "live", "created_by": "1001",
     }
     base.update(overrides)
-    return Card(**base)  # type: ignore[arg-type]
+    return CardView(**base)  # type: ignore[arg-type]
 
 
 def fields_of(embed: dict) -> dict[str, str]:
@@ -557,7 +559,7 @@ def test_card_without_probe_never_mentions_players() -> None:
 
 # The next-action text comes from next_action_text and renders unchanged.
 def test_next_action_text_renders_unescaped_alongside_a_card(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(resolver, "USE_TIMESTAMP_MARKUP", False)  # the plain-text branch
+    monkeypatch.setattr(status_text, "USE_TIMESTAMP_MARKUP", False)  # the plain-text branch
     action = PowerAction(kind="stop", at=NOW + timedelta(hours=5))
     embed = render.render_embed(make_card(), READY_FULL, next_action_text(action, NOW), instance_url=INSTANCE)
     assert fields_of(embed)[text.FIELD_NEXT] == "Goes to sleep in 5 h"
@@ -912,7 +914,7 @@ def test_the_embed_status_field_shows_the_requested_count() -> None:
     assert fields_of(embed)[text.FIELD_STATUS] == "Asleep · Requested · 2"
 
 
-# The play-now message (Phase 6): content, embed fields and the ended version -----------------------
+# The play-now message: content, embed fields and the ended version -----------------------
 
 def play_now(card: Card | None = None, **overrides: object) -> dict:
     options: dict[str, object] = {"role_id": None, "playing": 1, "ended": False, "instance_url": INSTANCE}

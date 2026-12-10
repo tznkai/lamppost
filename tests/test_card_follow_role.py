@@ -14,13 +14,16 @@ import aiohttp
 import pytest
 
 from fluxer_client.roles import RoleCache
-from fluxer_panel import cards, subscriptions, text
-from fluxer_panel.cards import FollowRole
-from fluxer_panel.db import Database
-from fluxer_panel.games import BotIdentity, GamesGuild
-from fluxer_panel.pacer import ChannelPacer
-from fluxer_panel.presses import FOLLOW_EMOJI
-from fluxer_panel.seeding import Seeder
+from tests import fluxer_seed
+from tests.dbutil import open_test_db
+from lamppost_fluxer import text
+from lamppost.domain import cards, subscriptions
+from lamppost.domain.cards import FollowRole
+from lamppost.store.db import Database
+from lamppost_fluxer.games import BotIdentity, GamesGuild
+from lamppost_fluxer.pacer import ChannelPacer
+from lamppost_fluxer.presses import FOLLOW_EMOJI
+from lamppost_fluxer.seeding import Seeder
 from tests.fakes import FakeFluxerState, Override, make_rest_app
 from tests.test_card_commands import World, build, make_mc
 
@@ -48,7 +51,7 @@ def base_roles() -> list[dict[str, Any]]:
 
 @pytest.fixture
 async def db(tmp_path: Path) -> AsyncIterator[Database]:
-    database = Database.open(tmp_path / "panel.db")
+    database = open_test_db(tmp_path / "panel.db")
     try:
         yield database
     finally:
@@ -117,7 +120,7 @@ async def posted_draft(world: World) -> None:
     card = await world.card("mc")
     assert card is not None
     world.state.messages[(GAMES_CHANNEL, POSTED)] = {"content": "posted"}
-    await world.db.run(lambda c: cards.set_message(c, card.id, GAMES_CHANNEL, POSTED, None))
+    await world.db.run(lambda c: fluxer_seed.card(c, card.id, GAMES_CHANNEL, POSTED, None))
 
 
 async def make_live(world: World, slug: str = "mc") -> cards.Card:
@@ -137,7 +140,7 @@ async def add_copies(world: World, card_id: int) -> None:
 
         def store(c: Any, guild: str = guild, channel: str = channel, message: str = message) -> None:
             subscriptions.add(c, card_id, guild, channel)
-            subscriptions.set_message(c, card_id, channel, message, "0" * 64)
+            fluxer_seed.copy(c, card_id, channel, message, "0" * 64)
 
         await world.db.run(store)
 

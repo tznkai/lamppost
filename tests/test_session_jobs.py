@@ -21,23 +21,31 @@ import pytest
 
 from fluxer_client.roles import RoleCache
 from fluxer_client.rest import FluxerREST
-from fluxer_panel import cards, sessions, subscriptions, text
-from fluxer_panel.card_commands import CardLocks
-from fluxer_panel.cards import ManagerRef
-from fluxer_panel.config import Config
-from fluxer_panel.db import Database
-from fluxer_panel.dm_backoff import DmBackoff
-from fluxer_panel.dm_router import NonAdminLimiter
-from fluxer_panel.games import BotIdentity, GamesGuild
-from fluxer_panel.interactions import Interactions
-from fluxer_panel.logs import FIELDS_ATTR
-from fluxer_panel.pacer import ChannelPacer
-from fluxer_panel.resolver import CardStatus, StatusKind
-from fluxer_panel.seeding import Seeder
-from fluxer_panel.session_flow import SessionFlow
-from fluxer_panel.session_jobs import SessionJobs
-from fluxer_panel.session_post import SessionPost
-from fluxer_panel.sessions import Session
+from tests.dbutil import open_test_db
+from lamppost_fluxer.admin import admins_of
+from lamppost_fluxer import bindings, text
+from lamppost.domain import sessions
+from tests.session_util import home_message, session_by_message, shown_session
+from lamppost.domain import cards, subscriptions
+from lamppost.domain.locks import CardLocks
+from lamppost.domain.cards import ManagerRef
+from lamppost_fluxer.config import Config
+from lamppost.store.db import Database
+from lamppost.domain.dm_backoff import DmBackoff
+from lamppost.ports import ActorRef
+from lamppost.domain.policy import NonAdminLimiter
+from lamppost_fluxer.games import BotIdentity, GamesGuild
+from lamppost_fluxer.interactions import Interactions
+from lamppost.logs import FIELDS_ATTR
+from lamppost_fluxer.pacer import ChannelPacer
+from lamppost.domain.resolver import CardStatus, StatusKind
+from lamppost_fluxer.seeding import Seeder
+from lamppost_fluxer.session_flow import SessionFlow
+from lamppost.jobs.session_jobs import SessionJobs as CoreSessionJobs
+from lamppost_fluxer.session_chat import SessionChat, make_deps
+from lamppost_fluxer.session_jobs import SessionJobs
+from lamppost_fluxer.session_post import SessionPost
+from lamppost.domain.sessions import Session
 from tests.fakes import FakeFluxerState, Override, Recorded, make_rest_app
 
 TOKEN = "session-jobs-token"
@@ -94,7 +102,7 @@ def config_for() -> Config:
 
 @pytest.fixture
 async def world(tmp_path: Path, aiohttp_server: Any) -> AsyncIterator[World]:
-    database = Database.open(tmp_path / "session_jobs.db")
+    database = open_test_db(tmp_path / "session_jobs.db")
     state = FakeFluxerState(bot_user_id=BOT_ID)
     server = await aiohttp_server(make_rest_app(state))
     base = str(server.make_url("/")).rstrip("/")
@@ -112,7 +120,7 @@ async def world(tmp_path: Path, aiohttp_server: Any) -> AsyncIterator[World]:
             flow = SessionFlow(db=database, rest=rest, config=config, locks=locks, session_post=post,
                                games_guild=GamesGuild(rest, config), pacer=pacer,
                                identity=BotIdentity(user_id=BOT_ID), backoff=backoff,
-                               limiter=NonAdminLimiter(config, clock=clock), clock=clock)
+                               limiter=NonAdminLimiter(admins_of(config), clock=clock), clock=clock)
             jobs = SessionJobs(db=database, rest=rest, config=config, locks=locks, session_post=post,
                                session_flow=flow, status_of=statuses.get, clock=clock, backoff=backoff,
                                kick=lambda: kicks.append(1))
@@ -140,7 +148,7 @@ async def add_session(world: World, *, starts: int = S, ends: int | None = None,
     end = starts + HOUR if ends is None else ends
 
     def tx(conn: Any) -> int:
-        return sessions.add(conn, card_id=world.card_id, guild_id=GUILD, channel_id=SESSION_CH, message_id=message,
+        return shown_session(conn, card_id=world.card_id, guild_id=GUILD, channel_id=SESSION_CH, message_id=message,
                             starts_at=starts, ends_at=end, proposer_id=proposer, now=1, location_text=location,
                             seats=seats, recurrence=recurrence, proposer_cap=proposer_cap)
 
@@ -154,7 +162,7 @@ async def row(world: World, session_id: int) -> Session:
 
 
 async def row_by_message(world: World, message_id: str) -> Session:
-    found = await world.db.run(lambda c: sessions.get_by_message(c, message_id))
+    found = await world.db.run(lambda c: session_by_message(c, message_id))
     assert found is not None
     return found
 
@@ -234,7 +242,8 @@ async def test_a_session_ends_at_its_end_time_and_its_message_says_ended(world: 
     assert ended.state == "ended"
     assert ended.closed_at == S + HOUR
     [patch] = patches(world)
-    assert patch.path == f"/api/v1/channels/{SESSION_CH}/messages/{ended.message_id}"
+    message = await world.db.run(lambda c: home_message(c, ended.id))
+    assert patch.path == f"/api/v1/channels/{SESSION_CH}/messages/{message}"
     assert field_value(patch.payload, text.SESSION_FIELD_STATUS) == text.SESSION_ENDED
 
 
@@ -277,12 +286,12 @@ async def test_an_end_kicks_the_poller_once(world: World) -> None:
 
 async def test_an_ended_session_whose_message_is_gone_stays_ended_and_cancels_nothing(
         world: World, caplog: pytest.LogCaptureFixture) -> None:
-    caplog.set_level(logging.WARNING, logger="fluxer_panel.session_jobs")
+    caplog.set_level(logging.WARNING, logger="lamppost_fluxer.session_chat")
     sid = await add_session(world)
     await set_rsvps(world, sid, [(GOING, "going")])
     gone = []
     world.post.set_on_gone(lambda session_id: _record_gone(gone, session_id))   # the cancel hook, as in production
-    message = (await row(world, sid)).message_id
+    message = await world.db.run(lambda c: home_message(c, sid))
     world.state.overrides[f"PATCH /api/v1/channels/{SESSION_CH}/messages/{message}"] = Override(404, SERVER_ERROR)
     world.clock.now = S + HOUR
     await world.jobs.run()
@@ -290,7 +299,7 @@ async def test_an_ended_session_whose_message_is_gone_stays_ended_and_cancels_no
     assert (await row(world, sid)).state == "ended"
     assert gone == []                              # the hook runs only for an upcoming session
     assert dms_to(world, GOING) == []
-    failed = [r for r in caplog.records if r.name == "fluxer_panel.session_jobs"
+    failed = [r for r in caplog.records if r.name == "lamppost_fluxer.session_chat"
               and getattr(r, FIELDS_ATTR, {}).get("session_id") == sid]
     assert [r.getMessage() for r in failed] == ["session_edit_failed"]
 
@@ -334,7 +343,7 @@ async def test_a_weekly_local_session_posts_its_next_occurrence_in_the_same_scop
         sub_id = subscriptions.add(conn, world.card_id, GUILD, LOCAL_CH)
         assert subscriptions.set_mode_if(conn, sub_id, "redirect", "local")
         subscriptions.set_local_channel(conn, sub_id, LOCAL_CH)
-        session_id = sessions.add(conn, card_id=world.card_id, guild_id=GUILD, channel_id=LOCAL_CH, message_id="7900",
+        session_id = shown_session(conn, card_id=world.card_id, guild_id=GUILD, channel_id=LOCAL_CH, message_id="7900",
                                   starts_at=S, ends_at=S + HOUR, proposer_id=PROPOSER, now=1, recurrence="weekly",
                                   scope_sub_id=sub_id)
         return sub_id, session_id
@@ -421,8 +430,9 @@ async def test_concurrent_runs_post_each_occurrence_once(world: World) -> None:
     assert (await row(world, sid)).next_posted
 
 
-async def test_a_failed_store_deletes_the_posted_message_and_the_next_run_posts_once(
+async def test_a_failed_store_posts_nothing_and_the_next_run_posts_once(
         world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Store first, then show: a refused store stops before any send, so the mark and the row roll back untouched.
     sid = await add_session(world, recurrence="weekly")
     original_add = sessions.add
     failures: list[int] = []
@@ -436,15 +446,66 @@ async def test_a_failed_store_deletes_the_posted_message_and_the_next_run_posts_
     monkeypatch.setattr(sessions, "add", fail_once)
     world.clock.now = S + DAY
     await world.jobs.run()
-    assert len(posts(world)) == 1
-    assert [r.path for r in deletes(world)] == [f"{SESSION_POSTS}/{_posted_id(world)}"]
-    assert not (await row(world, sid)).next_posted          # the mark rolled back with the failed store
+    assert posts(world) == []
+    assert deletes(world) == []
+    assert not (await row(world, sid)).next_posted          # the mark was never kept
     assert await world.db.run(sessions.all_upcoming) == []  # no row for the failed occurrence
+
+    await world.jobs.run()
+    assert len(posts(world)) == 1
+    assert (await row(world, sid)).next_posted
+
+
+async def test_a_failed_binding_store_deletes_the_posted_occurrence_and_the_next_run_posts_once(
+        world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    sid = await add_session(world, recurrence="weekly")
+    original_bind = bindings.set_session_message
+    failures: list[int] = []
+
+    def fail_once(conn: Any, session_id: int, message_id: str) -> None:
+        if not failures:
+            failures.append(1)
+            raise RuntimeError("bind failed")
+        original_bind(conn, session_id, message_id)
+
+    monkeypatch.setattr(bindings, "set_session_message", fail_once)
+    world.clock.now = S + DAY
+    await world.jobs.run()
+    first = _posted_id(world)
+    assert [r.path for r in deletes(world)] == [f"{SESSION_POSTS}/{first}"]
+    assert not (await row(world, sid)).next_posted          # the mark and the row are undone
+    assert await world.db.run(sessions.all_upcoming) == []
 
     await world.jobs.run()
     assert len(posts(world)) == 2
     assert (await row(world, sid)).next_posted
     assert [s.starts_at for s in await world.db.run(sessions.all_upcoming)] == [NEXT]
+
+
+async def test_an_unbound_weekly_occurrence_is_cleared_at_startup_and_the_next_run_posts_it_once(world: World) -> None:
+    sid = await add_session(world, recurrence="weekly")
+
+    def store_without_show(conn: Any) -> int:
+        # The store half of a successor, then a crash before its show: marked and stored, never bound.
+        old = sessions.get(conn, sid)
+        assert old is not None
+        assert sessions.mark_next_posted_if(conn, sid)
+        return sessions.add(conn, card_id=world.card_id, guild_id=GUILD, channel_id=SESSION_CH, starts_at=NEXT,
+                            ends_at=NEXT + HOUR, proposer_id=PROPOSER, now=1, recurrence="weekly",
+                            series_id=old.series_id, proposer_cap=False)
+
+    orphan = await world.db.run(store_without_show)
+    assert (await world.db.run(bindings.clear_unbound_upcoming)).removed == [orphan]
+    assert not (await row(world, sid)).next_posted
+    assert await world.db.run(lambda c: sessions.get(c, orphan)) is None
+
+    world.clock.now = S + DAY
+    await world.jobs.run()
+    [sent] = posts(world)
+    assert sent.path == SESSION_POSTS
+    new = await row_by_message(world, _posted_id(world))
+    assert new.starts_at == NEXT
+    assert [s.id for s in await world.db.run(sessions.all_upcoming)] == [new.id]
 
 
 async def test_a_posted_occurrence_kicks_the_poller_once(world: World) -> None:
@@ -455,9 +516,34 @@ async def test_a_posted_occurrence_kicks_the_poller_once(world: World) -> None:
     assert world.kicks == [1]
 
 
+async def test_a_raising_shown_hook_for_one_session_leaves_the_others_to_run(
+        world: World, caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.WARNING, logger="lamppost.jobs.session_jobs")
+    first = await add_session(world, starts=S)
+    second = await add_session(world, starts=S + 2 * HOUR)
+    world.clock.now = S + 4 * HOUR            # both have ended
+    calls: list[int] = []
+
+    async def hook(step: str, session_id: int) -> None:
+        calls.append(session_id)
+        if len(calls) == 1:
+            raise RuntimeError("the hook fails for the first session")
+
+    chat = SessionChat(db=world.db, rest=world.rest, config=world.config, session_post=world.post, backoff=world.backoff)
+    deps = make_deps(db=world.db, locks=world.locks, chat=chat, config=world.config, clock=world.clock)
+    core = CoreSessionJobs(deps=deps, zone=ZONE, status_of=world.statuses.get, shown=hook)
+    await core.run(headsup=False)
+
+    assert sorted(calls) == sorted([first, second])
+    assert (await row(world, first)).state == "ended"
+    assert (await row(world, second)).state == "ended"
+    [failure] = [r for r in caplog.records if r.getMessage() == "session_job_hook_failed"]
+    assert getattr(failure, FIELDS_ATTR, {}) == {"kind": "end", "session_id": calls[0], "reason": "RuntimeError"}
+
+
 async def test_an_occurrence_of_an_archived_card_clears_the_series_and_posts_nothing(
         world: World, caplog: pytest.LogCaptureFixture) -> None:
-    caplog.set_level(logging.INFO, logger="fluxer_panel.session_jobs")
+    caplog.set_level(logging.INFO, logger="lamppost.jobs.session_jobs")
     sid = await add_session(world, recurrence="weekly")
     await world.db.run(lambda c: cards.set_state(c, world.card_id, "archived", 1))
     world.clock.now = S + DAY
@@ -474,7 +560,7 @@ async def test_the_cap_stops_the_series_and_dms_the_proposer_once(world: World) 
     for n in range(9):
         await add_session(world, starts=S + 30 * DAY + n * HOUR, proposer=f"63{n:02d}", proposer_cap=False)
     world.clock.now = S + DAY
-    world.backoff.failed(PROPOSER)            # the proposer is in DM backoff: the stop note still goes out (bypass)
+    world.backoff.failed(ActorRef("fluxer", PROPOSER))            # the proposer is in DM backoff: the stop note still goes out (bypass)
     await world.jobs.run()
     assert posts(world) == []
     assert (await row(world, sid)).recurrence is None
@@ -730,7 +816,7 @@ async def test_draft_expiry_still_runs_through_run(world: World, monkeypatch: py
 async def test_a_failing_step_does_not_stop_the_others(world: World, monkeypatch: pytest.MonkeyPatch,
                                                        caplog: pytest.LogCaptureFixture) -> None:
     sid = await add_session(world, recurrence="weekly")
-    caplog.set_level(logging.WARNING, logger="fluxer_panel.session_jobs")
+    caplog.set_level(logging.WARNING, logger="lamppost.jobs.session_jobs")
 
     def broken(conn: Any, now: int) -> list[Session]:
         raise RuntimeError("end query failed")
@@ -740,6 +826,6 @@ async def test_a_failing_step_does_not_stop_the_others(world: World, monkeypatch
     await world.jobs.run()
     assert len(posts(world)) == 1
     assert (await row(world, sid)).next_posted
-    failed = [r for r in caplog.records if r.name == "fluxer_panel.session_jobs"
+    failed = [r for r in caplog.records if r.name == "lamppost.jobs.session_jobs"
               and getattr(r, FIELDS_ATTR, {}).get("kind") == "end"]
     assert len(failed) == 1

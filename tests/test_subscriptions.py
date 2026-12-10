@@ -11,8 +11,10 @@ from pathlib import Path
 
 import pytest
 
-from fluxer_panel import cards, subscriptions
-from fluxer_panel.db import Database
+from tests import fluxer_seed
+from tests.dbutil import open_test_db
+from lamppost.domain import cards, subscriptions
+from lamppost.store.db import Database
 
 GUILD = "1001"
 CHANNELS = tuple(str(2000 + n) for n in range(1, 7))   # 2001 to 2006: six channels
@@ -25,7 +27,7 @@ OTHER_HASH = "b" * 64
 
 @pytest.fixture
 async def db(tmp_path: Path) -> AsyncIterator[Database]:
-    database = Database.open(tmp_path / "panel.db")
+    database = open_test_db(tmp_path / "panel.db")
     try:
         yield database
     finally:
@@ -38,13 +40,13 @@ async def card_id(db: Database) -> int:
 
 
 async def fetch(db: Database, card_id: int, channel_id: str) -> subscriptions.Subscription | None:
-    return await db.run(lambda c: subscriptions.get(c, card_id, channel_id))
+    return await db.run(lambda c: fluxer_seed.view_copy(c, subscriptions.get(c, card_id, channel_id)))
 
 
 async def test_add_stores_an_active_subscription_with_no_message(db: Database, card_id: int) -> None:
     sub_id = await db.run(lambda c: subscriptions.add(c, card_id, GUILD, CHANNELS[0]))
-    assert await fetch(db, card_id, CHANNELS[0]) == subscriptions.Subscription(
-        id=sub_id, card_id=card_id, guild_id=GUILD, channel_id=CHANNELS[0], message_id=None, content_hash=None,
+    assert await fetch(db, card_id, CHANNELS[0]) == fluxer_seed.CopyView(
+        id=sub_id, card_id=card_id, guild_id=GUILD, channel_id=CHANNELS[0],
         paused=False, mode="redirect", local_channel_id=None)
 
 
@@ -101,7 +103,7 @@ async def test_pause_marks_an_active_subscription_and_only_the_first_call_change
 
 async def test_resume_clears_the_pause_and_keeps_the_message_it_had(db: Database, card_id: int) -> None:
     await db.run(lambda c: subscriptions.add(c, card_id, GUILD, CHANNELS[0]))
-    await db.run(lambda c: subscriptions.set_message(c, card_id, CHANNELS[0], MESSAGE, HASH))
+    await db.run(lambda c: fluxer_seed.copy(c, card_id, CHANNELS[0], MESSAGE, HASH))
     await db.run(lambda c: subscriptions.pause(c, card_id, CHANNELS[0]))
     assert await db.run(lambda c: subscriptions.resume(c, card_id, CHANNELS[0])) is True
     assert await db.run(lambda c: subscriptions.resume(c, card_id, CHANNELS[0])) is False
@@ -109,36 +111,6 @@ async def test_resume_clears_the_pause_and_keeps_the_message_it_had(db: Database
     assert sub is not None
     assert (sub.paused, sub.message_id, sub.content_hash) == (False, MESSAGE, HASH)
     assert [s.channel_id for s in await db.run(lambda c: subscriptions.list_active(c, card_id))] == [CHANNELS[0]]
-
-
-async def test_set_hash_if_stores_the_hash_only_while_the_message_is_held(db: Database, card_id: int) -> None:
-    await db.run(lambda c: subscriptions.add(c, card_id, GUILD, CHANNELS[0]))
-    await db.run(lambda c: subscriptions.set_message(c, card_id, CHANNELS[0], MESSAGE, HASH))
-    assert await db.run(lambda c: subscriptions.set_hash_if(c, card_id, CHANNELS[0], MESSAGE, OTHER_HASH)) is True
-    assert await db.run(lambda c: subscriptions.set_hash_if(c, card_id, CHANNELS[0], OTHER_MESSAGE, HASH)) is False
-    sub = await fetch(db, card_id, CHANNELS[0])
-    assert sub is not None and sub.content_hash == OTHER_HASH
-
-
-async def test_clear_message_if_forgets_only_the_message_it_names(db: Database, card_id: int) -> None:
-    await db.run(lambda c: subscriptions.add(c, card_id, GUILD, CHANNELS[0]))
-    await db.run(lambda c: subscriptions.set_message(c, card_id, CHANNELS[0], MESSAGE, HASH))
-    assert await db.run(lambda c: subscriptions.clear_message_if(c, CHANNELS[0], OTHER_MESSAGE)) is None
-    assert await db.run(lambda c: subscriptions.clear_message_if(c, CHANNELS[0], MESSAGE)) == card_id
-    sub = await fetch(db, card_id, CHANNELS[0])
-    assert sub is not None and (sub.message_id, sub.content_hash) == (None, None)
-    # A hash write that was in flight for the forgotten message changes nothing.
-    assert await db.run(lambda c: subscriptions.set_hash_if(c, card_id, CHANNELS[0], MESSAGE, OTHER_HASH)) is False
-
-
-async def test_clear_messages_forgets_every_copy_and_keeps_the_rows(db: Database, card_id: int) -> None:
-    for channel, message in ((CHANNELS[0], MESSAGE), (CHANNELS[1], OTHER_MESSAGE)):
-        await db.run(lambda c, ch=channel: subscriptions.add(c, card_id, GUILD, ch))
-        await db.run(lambda c, ch=channel, mid=message: subscriptions.set_message(c, card_id, ch, mid, HASH))
-    await db.run(lambda c: subscriptions.clear_messages(c, card_id))
-    for channel in (CHANNELS[0], CHANNELS[1]):
-        sub = await fetch(db, card_id, channel)
-        assert sub is not None and (sub.message_id, sub.content_hash) == (None, None)
 
 
 async def test_remove_deletes_only_the_named_channel(db: Database, card_id: int) -> None:
@@ -161,25 +133,6 @@ async def test_deleting_the_card_removes_its_subscriptions(db: Database, card_id
     await db.run(lambda c: subscriptions.add(c, card_id, GUILD, CHANNELS[0]))
     await db.run(lambda c: c.execute("DELETE FROM cards WHERE id = ?", (card_id,)))
     assert await db.run(lambda c: c.execute("SELECT COUNT(*) FROM card_subscription").fetchone()[0]) == 0
-
-
-async def test_get_by_message_id_finds_the_copy_holding_that_message(db: Database, card_id: int) -> None:
-    await db.run(lambda c: subscriptions.add(c, card_id, GUILD, CHANNELS[0]))
-    await db.run(lambda c: subscriptions.set_message(c, card_id, CHANNELS[0], MESSAGE, HASH))
-
-    found = await db.run(lambda c: subscriptions.get_by_message_id(c, MESSAGE))
-
-    assert found is not None
-    assert found == subscriptions.Subscription(id=found.id, card_id=card_id, guild_id=GUILD, channel_id=CHANNELS[0],
-                                               message_id=MESSAGE, content_hash=HASH, paused=False,
-                                               mode="redirect", local_channel_id=None)
-
-
-async def test_get_by_message_id_returns_none_for_an_unknown_message(db: Database, card_id: int) -> None:
-    await db.run(lambda c: subscriptions.add(c, card_id, GUILD, CHANNELS[0]))
-    await db.run(lambda c: subscriptions.set_message(c, card_id, CHANNELS[0], MESSAGE, HASH))
-
-    assert await db.run(lambda c: subscriptions.get_by_message_id(c, OTHER_MESSAGE)) is None
 
 
 # Modes and local channels ----------------------------------------------------------------------------

@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from fluxer_panel import poll_count
+from lamppost.domain import poll_count
 
 NOW = 1_000_000
 

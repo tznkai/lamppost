@@ -25,19 +25,23 @@ import pytest
 
 from fluxer_client.rest import FluxerREST
 from fluxer_client.roles import RoleCache
-from fluxer_panel import cards, play_now
-from fluxer_panel.bot import Bot
-from fluxer_panel.card_commands import CardLocks
-from fluxer_panel.config import Config
-from fluxer_panel.db import Database
-from fluxer_panel.games import BotIdentity, GamesGuild
-from fluxer_panel.interactions import Interactions
-from fluxer_panel.logs import setup_logging
-from fluxer_panel.pacer import ChannelPacer
-from fluxer_panel.presses import FOLLOW_EMOJI, PLAY_NOW_EMOJI, WAKE_EMOJI, Presses
-from fluxer_panel.seeding import Seeder
-from fluxer_panel.sources.registry import Sources
-from fluxer_panel.wake import WakeRequests
+from tests import fluxer_seed
+from tests.dbutil import open_test_db
+from lamppost.domain import play_now
+from lamppost.domain import cards
+from lamppost_fluxer import bindings
+from lamppost_fluxer.bot import Bot
+from lamppost.domain.locks import CardLocks
+from lamppost_fluxer.config import Config
+from lamppost.store.db import Database
+from lamppost_fluxer.games import BotIdentity, GamesGuild
+from lamppost_fluxer.interactions import Interactions
+from lamppost.logs import setup_logging
+from lamppost_fluxer.pacer import ChannelPacer
+from lamppost_fluxer.presses import FOLLOW_EMOJI, PLAY_NOW_EMOJI, WAKE_EMOJI, Presses
+from lamppost_fluxer.seeding import Seeder
+from lamppost_sources.registry import Sources
+from lamppost_fluxer.wake import WakeRequests
 from tests.fakes import FakeFluxerState, Override, make_rest_app
 
 TOKEN = "SENTINEL-TOKEN-logging"
@@ -89,7 +93,7 @@ def seed(conn) -> None:
     card = cards.create_card(conn, slug="mc", title="Minecraft", author_id=ADMIN, now=1)
     assert card == CARD_ID
     cards.set_state(conn, card, "live", 1)
-    cards.set_message(conn, card, GAMES, CARD_MSG, "a" * 64)
+    fluxer_seed.card(conn, card, GAMES, CARD_MSG, "a" * 64)
     cards.set_follow_role(conn, card, GUILD, ALPHA_ROLE)
 
 
@@ -151,7 +155,7 @@ async def run(tmp_path: Path, aiohttp_server: Any, session: aiohttp.ClientSessio
     state.overrides[f"POST /api/v1/channels/{DM_FAILING}/messages"] = Override(403, FORBIDDEN)
     server = await aiohttp_server(make_rest_app(state))
     rest = FluxerREST(session, f"{str(server.make_url('/')).rstrip('/')}/api", TOKEN)
-    database = Database.open(tmp_path / "logging.db")
+    database = open_test_db(tmp_path / "logging.db")
     try:
         await database.run(seed)
         config = Config.from_env({"FLUXER_TOKEN": TOKEN, "SESSION_TIME_ZONE": "UTC", "FLUXER_INSTANCE_URL": URL, "ADMIN_USER_IDS": ADMIN,
@@ -190,7 +194,8 @@ async def run(tmp_path: Path, aiohttp_server: Any, session: aiohttp.ClientSessio
         # a me-too on the play-now post the press created
         post = await database.run(lambda c: play_now.latest_for_card(c, CARD_ID))
         assert post is not None
-        await react(PLAY_NOW_EMOJI, PRESSER_2, message=post.message_id, channel=PLAY_CH)
+        post_message = await database.run(lambda c: bindings.play_now_message(c, post.id))
+        await react(PLAY_NOW_EMOJI, PRESSER_2, message=post_message, channel=PLAY_CH)
         # ignored: a reaction that is not one of the three, and a removal of the follow emoji (never a press)
         await react(THUMBS_UP, PRESSER)
         await react(FOLLOW_EMOJI, PRESSER_2, event="MESSAGE_REACTION_REMOVE")

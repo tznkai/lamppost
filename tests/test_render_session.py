@@ -10,10 +10,10 @@ from typing import Any
 
 import pytest
 
-from fluxer_panel import render, text
-from fluxer_panel.cards import Address, ChannelLink, Location
-from fluxer_panel.rsvp import Counts
-from fluxer_panel.sessions import Session
+from lamppost_fluxer import render, text
+from lamppost.domain.cards import Address, ChannelLink, Location
+from lamppost.domain.rsvp import Counts
+from lamppost.domain.sessions import Session
 from tests.test_render import fields_of, make_card
 
 URL = "https://fluxer.invalid"
@@ -27,7 +27,7 @@ WHEN = {"name": "When", "value": f"<t:{STARTS}:F> · <t:{STARTS}:R>", "inline": 
 
 def session(**overrides: Any) -> Session:
     base: dict[str, Any] = {
-        "id": 42, "card_id": 1, "guild_id": GUILD, "channel_id": CHANNEL, "message_id": "5001",
+        "id": 42, "card_id": 1, "guild_id": GUILD, "channel_id": CHANNEL,
         "starts_at": STARTS, "ends_at": STARTS + 3600, "proposer_id": "1002", "location_text": None,
         "seats": None, "recurrence": None, "series_id": 42, "next_posted": False, "state": "upcoming",
         "closed_at": None, "moved": False, "headsup_sent": False, "created_at": 1,

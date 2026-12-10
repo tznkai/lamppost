@@ -18,15 +18,18 @@ import pytest
 from fluxer_client import events
 from fluxer_client.rest import FluxerREST
 from fluxer_client.roles import RoleCache
-from fluxer_panel import cards, mirrors, play_now, render, subscriptions, text
-from fluxer_panel.card_commands import CardLocks
-from fluxer_panel.config import Config
-from fluxer_panel.db import Database
-from fluxer_panel.games import BotIdentity, GamesGuild
-from fluxer_panel.interactions import Interactions
-from fluxer_panel.pacer import ChannelPacer
-from fluxer_panel.presses import FOLLOW_EMOJI, PLAY_NOW_EMOJI, Press, Presses, Surface
-from fluxer_panel.seeding import Seeder
+from tests import fluxer_seed
+from tests.dbutil import open_test_db
+from lamppost.domain import play_now
+from lamppost_fluxer import mirrors, render, text
+from lamppost.domain import cards, subscriptions
+from lamppost.domain.locks import CardLocks
+from lamppost_fluxer.config import Config
+from lamppost_fluxer.games import BotIdentity, GamesGuild
+from lamppost_fluxer.interactions import Interactions
+from lamppost_fluxer.pacer import ChannelPacer
+from lamppost_fluxer.presses import FOLLOW_EMOJI, PLAY_NOW_EMOJI, Press, Presses, Surface
+from lamppost_fluxer.seeding import Seeder
 from tests.fakes import FakeFluxerState, Recorded, make_rest_app
 
 TOKEN = "play-now-mirror-token"
@@ -102,7 +105,7 @@ class RecordingHandler:
 
 @pytest.fixture
 async def world(tmp_path: Path, aiohttp_server: Any) -> AsyncIterator[SimpleNamespace]:
-    database = Database.open(tmp_path / "play_now_mirrors.db")
+    database = open_test_db(tmp_path / "play_now_mirrors.db")
     state = FakeFluxerState(bot_user_id=BOT_ID, next_message_id=9001)
     state.channels.update({
         GAMES: {"id": GAMES, "guild_id": GAMES_GUILD, "type": 0},
@@ -130,19 +133,19 @@ async def world(tmp_path: Path, aiohttp_server: Any) -> AsyncIterator[SimpleName
         def build(conn: Any) -> dict[str, Any]:
             card = cards.create_card(conn, slug="mc", title=CARD_TITLE, author_id=ADMIN, now=1)
             cards.set_state(conn, card, "live", 1)
-            cards.set_message(conn, card, GAMES, CARD_MSG, HASH)
+            fluxer_seed.card(conn, card, GAMES, CARD_MSG, HASH)
             cards.set_follow_role(conn, card, GAMES_GUILD, ALPHA_ROLE)
             sub_1 = subscriptions.add(conn, card, OTHER_GUILD, F1)
             assert subscriptions.set_mode_if(conn, sub_1, "redirect", "both")
-            subscriptions.set_message(conn, card, F1, B1_COPY_MSG, HASH)
+            fluxer_seed.copy(conn, card, F1, B1_COPY_MSG, HASH)
             cards.set_subscription_role(conn, sub_1, R1)
             sub_2 = subscriptions.add(conn, card, OTHER_GUILD, F2)
             assert subscriptions.set_mode_if(conn, sub_2, "redirect", "both")
-            subscriptions.set_message(conn, card, F2, B2_COPY_MSG, HASH)
+            fluxer_seed.copy(conn, card, F2, B2_COPY_MSG, HASH)
             cards.set_subscription_role(conn, sub_2, R2)
             sub_l = subscriptions.add(conn, card, OTHER_GUILD, FL)
             assert subscriptions.set_mode_if(conn, sub_l, "redirect", "local")
-            subscriptions.set_message(conn, card, FL, L_COPY_MSG, HASH)
+            fluxer_seed.copy(conn, card, FL, L_COPY_MSG, HASH)
             return {"card": card, "sub_1": sub_1, "sub_2": sub_2, "sub_l": sub_l}
 
         ids = await database.run(build)
@@ -318,7 +321,7 @@ async def test_a_press_on_a_both_copy_posts_in_its_own_channel_only(world: Simpl
     assert len(posts_to(world.state, F1)) == 1
     assert posts_to(world.state, HOME) == []
     assert posts_to(world.state, F2) == []
-    assert await world.db.run(lambda c: c.execute("SELECT COUNT(*) FROM mirror_message").fetchone()[0]) == 0
+    assert await world.db.run(lambda c: c.execute("SELECT COUNT(*) FROM fluxer_mirror_message").fetchone()[0]) == 0
     row = await world.db.run(lambda c: play_now.live_for_scope(c, CARD_ID, world.sub_1))
     assert len(row) == 1
 

@@ -8,7 +8,9 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from fluxer_panel.config import Config, ConfigError
+from lamppost.stats.schedule import WeeklyAt
+from lamppost.stats.template import parse_template
+from lamppost_fluxer.config import Config, ConfigError
 from tests.fakes import instance_url_of_length, instance_url_of_units
 
 TOKEN = "SENTINEL-TOKEN-7f3a9c"
@@ -405,3 +407,75 @@ def test_poll_ballot_size_zero_gives_the_exact_message():
     with pytest.raises(ConfigError) as info:
         Config.from_env(env(POLL_BALLOT_SIZE="0"))
     assert str(info.value) == "POLL_BALLOT_SIZE must be an integer from 1 to 20"
+
+
+# Player statistics: the defaults come from the core constants, and a bad value names its variable only.
+
+
+def test_stats_defaults_are_applied():
+    config = Config.from_env(env())
+    assert config.stats_carry_seconds == 180
+    assert config.stats_sample_retention_seconds == 172800
+    assert config.stats_heatmap_blocks == parse_template("02:00,08:00,15:00-24:00/15m")
+    assert config.stats_weekly_at == WeeklyAt(0, dtime(9, 0))
+    assert config.stats_announce_channel_id is None
+
+
+def test_stats_announce_channel_defaults_to_the_games_channel():
+    config = Config.from_env(env(GAMES_CHANNEL_ID="4001"))
+    assert config.stats_announce_channel_id == "4001"
+
+
+def test_stats_announce_channel_can_be_set_apart_from_the_games_channel():
+    config = Config.from_env(env(GAMES_CHANNEL_ID="4001", STATS_ANNOUNCE_CHANNEL_ID="5001"))
+    assert config.stats_announce_channel_id == "5001"
+
+
+def test_stats_values_can_be_overridden():
+    config = Config.from_env(env(STATS_CARRY_SECONDS="240", STATS_SAMPLE_RETENTION_SECONDS="86400",
+                                 STATS_HEATMAP_BLOCKS="08:00,12:00,18:00-20:00/30m", STATS_WEEKLY_AT="sun 18:30"))
+    assert config.stats_carry_seconds == 240
+    assert config.stats_sample_retention_seconds == 86400
+    assert config.stats_heatmap_blocks == parse_template("08:00,12:00,18:00-20:00/30m")
+    assert config.stats_weekly_at == WeeklyAt(6, dtime(18, 30))
+
+
+def test_a_retention_at_the_floor_is_accepted():
+    config = Config.from_env(env(STATS_SAMPLE_RETENTION_SECONDS="1140"))
+    assert config.stats_sample_retention_seconds == 1140
+
+
+def test_a_retention_one_below_the_floor_is_refused_and_the_value_is_not_echoed():
+    with pytest.raises(ConfigError) as caught:
+        Config.from_env(env(STATS_SAMPLE_RETENTION_SECONDS="1139"))
+    message = str(caught.value)
+    assert message.startswith("STATS_SAMPLE_RETENTION_SECONDS")
+    assert "1139" not in message
+
+
+def test_a_larger_carry_raises_the_retention_floor():
+    config = Config.from_env(env(STATS_CARRY_SECONDS="600", STATS_SAMPLE_RETENTION_SECONDS="1560"))
+    assert config.stats_sample_retention_seconds == 1560
+    with pytest.raises(ConfigError) as caught:
+        Config.from_env(env(STATS_CARRY_SECONDS="600", STATS_SAMPLE_RETENTION_SECONDS="1559"))
+    assert str(caught.value).startswith("STATS_SAMPLE_RETENTION_SECONDS")
+
+
+@pytest.mark.parametrize(("name", "value"), [
+    ("STATS_HEATMAP_BLOCKS", "02:10"),
+    ("STATS_HEATMAP_BLOCKS", "08:00,02:00"),
+    ("STATS_HEATMAP_BLOCKS", "x"),
+    ("STATS_WEEKLY_AT", "FUNDAY 09:00"),
+    ("STATS_WEEKLY_AT", "MON 9"),
+    ("STATS_CARRY_SECONDS", "0"),
+    ("STATS_SAMPLE_RETENTION_SECONDS", "forever"),
+    ("STATS_ANNOUNCE_CHANNEL_ID", "0123"),
+    ("STATS_HEATMAP_BLOCKS", "\u0660\u0668:00"),
+    ("STATS_WEEKLY_AT", "MON \u0660\u0669:00"),
+])
+def test_bad_stats_values_name_the_variable_and_never_echo_the_value(name, value):
+    with pytest.raises(ConfigError) as caught:
+        Config.from_env(env(**{name: value}))
+    message = str(caught.value)
+    assert message.startswith(name)
+    assert value not in message

@@ -16,17 +16,21 @@ from typing import Any
 import aiohttp
 import pytest
 
+from tests import fluxer_seed
 from fluxer_client.rest import FluxerREST
-from fluxer_panel import cards, polls
-from fluxer_panel.config import Config
-from fluxer_panel.db import Database
-from fluxer_panel.dm_backoff import DmBackoff
-from fluxer_panel.games import BotIdentity
-from fluxer_panel.interactions import GamesChannelRefused
-from fluxer_panel.logs import FIELDS_ATTR
-from fluxer_panel.pacer import ChannelPacer
-from fluxer_panel.poll_post import POLL_RUNOFF_EMOJI, POLL_SCHEDULE_EMOJI, PollPost, _Dirty
-from fluxer_panel.presses import POLL_EMOJI
+from tests.dbutil import open_test_db
+from lamppost.domain import polls
+from lamppost_fluxer import bindings
+from lamppost.domain import cards
+from lamppost_fluxer.config import Config
+from lamppost.domain.dm_backoff import DmBackoff
+from lamppost.ports import ActorRef
+from lamppost_fluxer.games import BotIdentity
+from lamppost_fluxer.interactions import GamesChannelRefused
+from lamppost.logs import FIELDS_ATTR
+from lamppost_fluxer.pacer import ChannelPacer
+from lamppost_fluxer.poll_post import POLL_RUNOFF_EMOJI, POLL_SCHEDULE_EMOJI, PollPost, _Dirty
+from lamppost_fluxer.presses import POLL_EMOJI
 from tests.fakes import FakeFluxerState, Override, make_rest_app
 
 TOKEN = "poll-post-token"
@@ -53,7 +57,7 @@ def config_for() -> Config:
 
 @pytest.fixture
 async def world(tmp_path: Path, aiohttp_server: Any) -> AsyncIterator[SimpleNamespace]:
-    database = Database.open(tmp_path / "poll_post.db")
+    database = open_test_db(tmp_path / "poll_post.db")
     state = FakeFluxerState(bot_user_id=BOT, next_message_id=9001)
     server = await aiohttp_server(make_rest_app(state))
     base = str(server.make_url("/")).rstrip("/")
@@ -79,7 +83,7 @@ def _seed(conn, *, channel: str = CHANNEL, slug: str = "mc", message: str = POLL
     """A live card with one open approval poll over two offered times. Returns (card id, poll id)."""
     card = cards.create_card(conn, slug=slug, title="Lobby", author_id=ADMIN, now=1)
     cards.set_state(conn, card, "live", 1)
-    poll_id = polls.create(conn, card_id=card, guild_id=GUILD, channel_id=channel, message_id=message,
+    poll_id = fluxer_seed.create_poll(conn, card_id=card, guild_id=GUILD, channel_id=channel, message_id=message,
                            starter_id=ADMIN, kind="approval", parent_poll_id=None, now=1, closes_at=CLOSES,
                            ballot_size=6, options=[(START_A, "offered"), (START_B, "offered")],
                            recipients=list(users))
@@ -117,9 +121,8 @@ def patches_to_dm(world: SimpleNamespace, user_id: str) -> list[Any]:
 
 
 async def ballot_dm(world: SimpleNamespace, poll_id: int, user_id: str) -> tuple[str, str]:
-    ballot = await world.db.run(lambda c: polls.ballot(c, poll_id, user_id))
-    assert ballot is not None and ballot.dm_channel_id is not None and ballot.dm_message_id is not None
-    return ballot.dm_channel_id, ballot.dm_message_id
+    dm = await fluxer_seed.dm_of(world.db, poll_id, user_id)
+    return dm.channel_id, dm.message_id
 
 
 def poll_payload(text: str = "Lobby") -> dict[str, Any]:
@@ -286,12 +289,13 @@ async def test_a_dm_failure_marks_the_ballot_failed(world: SimpleNamespace) -> N
     world.state.overrides[f"POST {DM_PATH}"] = Override(403, b'{"code": "CANNOT", "message": "no"}')
     assert await world.post.send_ballot(poll_id, U1) is False
     ballot = await world.db.run(lambda c: polls.ballot(c, poll_id, U1))
-    assert ballot is not None and ballot.dm_failed is True and ballot.dm_channel_id is None
+    assert ballot is not None and ballot.dm_failed is True
+    assert U1 not in await world.db.run(lambda c: bindings.ballot_messages(c, poll_id))
 
 
 async def test_a_user_in_backoff_gets_no_request_and_is_marked_failed(world: SimpleNamespace) -> None:
     poll_id = await seed(world)
-    world.backoff.failed(U1)
+    world.backoff.failed(ActorRef("fluxer", U1))
     assert await world.post.send_ballot(poll_id, U1) is False
     assert requests(world, "POST", DM_PATH) == []
     ballot = await world.db.run(lambda c: polls.ballot(c, poll_id, U1))
@@ -362,7 +366,7 @@ def _runoff(conn) -> int:
     """A closed parent approval poll and an open runoff on the same card, with one ranked ballot each."""
     card, parent = _seed(conn, message="5000")
     polls.close_if_open(conn, parent, now=2, outcome="none", winner_option_id=None)
-    runoff = polls.create(conn, card_id=card, guild_id=GUILD, channel_id=CHANNEL, message_id=POLL_MSG,
+    runoff = fluxer_seed.create_poll(conn, card_id=card, guild_id=GUILD, channel_id=CHANNEL, message_id=POLL_MSG,
                           starter_id=ADMIN, kind="runoff", parent_poll_id=parent, now=3, closes_at=CLOSES,
                           ballot_size=6, options=[(START_A, "offered"), (START_B, "offered")],
                           recipients=[U1, U2])

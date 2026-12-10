@@ -18,16 +18,22 @@ import pytest
 
 from fluxer_client.rest import FluxerREST
 from fluxer_client.roles import RoleCache
-from fluxer_panel import cards, rsvp, sessions, text
-from fluxer_panel.card_commands import CardLocks
-from fluxer_panel.config import Config
-from fluxer_panel.db import Database
-from fluxer_panel.games import BotIdentity, GamesGuild
-from fluxer_panel.interactions import Interactions
-from fluxer_panel.logs import FIELDS_ATTR
-from fluxer_panel.pacer import ChannelPacer
-from fluxer_panel.seeding import Seeder
-from fluxer_panel.session_post import SessionPost
+from tests import fluxer_seed
+from tests.dbutil import open_test_db
+from lamppost_fluxer import text
+from lamppost.domain import sessions
+from tests.session_util import shown_session
+from lamppost.domain import rsvp
+from lamppost.domain import cards
+from lamppost.domain.locks import CardLocks
+from lamppost_fluxer.config import Config
+from lamppost.store.db import Database
+from lamppost_fluxer.games import BotIdentity, GamesGuild
+from lamppost_fluxer.interactions import Interactions
+from lamppost.logs import FIELDS_ATTR
+from lamppost_fluxer.pacer import ChannelPacer
+from lamppost_fluxer.seeding import Seeder
+from lamppost_fluxer.session_post import SessionPost
 from tests.fakes import FakeFluxerState, Recorded, make_rest_app
 
 TOKEN = "SENTINEL-TOKEN-interactions-rsvp"
@@ -64,8 +70,8 @@ class World:
 def seed(conn, *, seats: int | None = 1) -> tuple[int, int]:
     card = cards.create_card(conn, slug="mc", title="Lobby", author_id=ADMIN, now=1)
     cards.set_state(conn, card, "live", 1)
-    cards.set_message(conn, card, GAMES, CARD_MSG, "a" * 64)
-    session_id = sessions.add(conn, card_id=card, guild_id=GUILD, channel_id=SESSION_CH, message_id=SESSION_MSG,
+    fluxer_seed.card(conn, card, GAMES, CARD_MSG, "a" * 64)
+    session_id = shown_session(conn, card_id=card, guild_id=GUILD, channel_id=SESSION_CH, message_id=SESSION_MSG,
                               starts_at=STARTS, ends_at=STARTS + 3600, proposer_id=PROPOSER, now=1,
                               location_text="Hall B", seats=seats)
     return card, session_id
@@ -80,7 +86,7 @@ async def world(tmp_path: Path, aiohttp_server: Any) -> AsyncIterator[World]:
     })
     server = await aiohttp_server(make_rest_app(state))
     base = str(server.make_url("/")).rstrip("/")
-    database = Database.open(tmp_path / "rsvp.db")
+    database = open_test_db(tmp_path / "rsvp.db")
     try:
         card_id, session_id = await database.run(seed)
         async with aiohttp.ClientSession() as client:
@@ -134,7 +140,7 @@ async def add_voted_session(w: World, maybe: list[str]) -> int:
     def tx(c: Any) -> int:
         first = sessions.get(c, w.session_id)
         assert first is not None
-        return sessions.add(c, card_id=first.card_id, guild_id=GUILD, channel_id=SESSION_CH, message_id=SECOND_MSG,
+        return shown_session(c, card_id=first.card_id, guild_id=GUILD, channel_id=SESSION_CH, message_id=SECOND_MSG,
                             starts_at=STARTS + 3600, ends_at=STARTS + 7200, proposer_id=PROPOSER, now=1, maybe=maybe)
     return await w.db.run(tx)
 
@@ -285,7 +291,8 @@ async def test_every_session_request_targets_the_stored_channel_and_never_the_ga
 # The RSVP log line carries the choice and outcome, and never the user id.
 
 async def test_the_rsvp_changed_log_carries_no_user_id(world: World, caplog: pytest.LogCaptureFixture) -> None:
-    caplog.set_level(logging.DEBUG, logger="fluxer_panel.interactions")
+    # The event is logged by the core use case now, so its logger is the core's.
+    caplog.set_level(logging.DEBUG, logger="lamppost.usecases.sessions")
     await world.interactions.rsvp_changed(world.session_id, ALPHA, "going", True)
     [logged] = [r for r in caplog.records if r.getMessage() == "rsvp_changed"]
     fields = getattr(logged, FIELDS_ATTR)

@@ -14,20 +14,24 @@ import pytest
 
 from fluxer_client.rest import FluxerREST
 from fluxer_client.roles import RoleCache
-from fluxer_panel import cards, text, wake_requests
-from fluxer_panel.card_commands import CardLocks
-from fluxer_panel.cards import ManagerRef
-from fluxer_panel.config import Config
-from fluxer_panel.db import Database
-from fluxer_panel.games import BotIdentity, GamesGuild
-from fluxer_panel.interactions import Interactions
-from fluxer_panel.pacer import ChannelPacer
-from fluxer_panel.presses import Action, Press, Surface, SurfaceKind
-from fluxer_panel.resolver import CardStatus, StatusKind
-from fluxer_panel.seeding import Seeder
-from fluxer_panel.sources import pterodactyl
-from fluxer_panel.sources.registry import Sources
-from fluxer_panel.wake import WakeRequests
+from tests import fluxer_seed
+from tests.dbutil import open_test_db
+from lamppost.domain import wake_requests
+from lamppost_fluxer import text
+from lamppost.domain import cards
+from lamppost.domain.locks import CardLocks
+from lamppost.domain.cards import ManagerRef
+from lamppost_fluxer.config import Config
+from lamppost.store.db import Database
+from lamppost_fluxer.games import BotIdentity, GamesGuild
+from lamppost_fluxer.interactions import Interactions
+from lamppost_fluxer.pacer import ChannelPacer
+from lamppost_fluxer.presses import Action, Press, Surface, SurfaceKind
+from lamppost.domain.resolver import CardStatus, StatusKind
+from lamppost_fluxer.seeding import Seeder
+from lamppost_sources import pterodactyl
+from lamppost_sources.registry import Sources
+from lamppost_fluxer.wake import WakeRequests
 from tests.fakes import FakeFluxerState, Recorded, make_rest_app
 
 TOKEN = "SENTINEL-TOKEN-interactions-wake"
@@ -57,7 +61,7 @@ class RecordingWake:
 
 @pytest.fixture
 async def db(tmp_path: Path) -> AsyncIterator[Database]:
-    database = Database.open(tmp_path / "panel.db")
+    database = open_test_db(tmp_path / "panel.db")
     try:
         yield database
     finally:
@@ -188,6 +192,6 @@ async def test_a_wake_press_on_a_local_or_both_copy_opens_the_same_request_as_on
 def _live_asleep_card(conn: sqlite3.Connection) -> int:
     card_id = cards.create_card(conn, slug="mc", title=TITLE, author_id="1001", now=1)
     cards.set_state(conn, card_id, "live", 1)
-    cards.set_message(conn, card_id, CARD_CHANNEL, CARD_MESSAGE, None)
+    fluxer_seed.card(conn, card_id, CARD_CHANNEL, CARD_MESSAGE, None)
     cards.set_manager(conn, card_id, ManagerRef(pterodactyl.KIND, "abcd1234"))
     return card_id

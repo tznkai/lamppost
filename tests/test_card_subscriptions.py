@@ -15,11 +15,14 @@ from typing import Any
 import aiohttp
 import pytest
 
-from fluxer_panel import board, cards, render, subscriptions, text
-from fluxer_panel.games import GamesGuild
-from fluxer_panel.card_commands import SUBCOMMANDS
-from fluxer_panel.db import Database
-from fluxer_panel.poller import Poller
+from tests import fluxer_seed
+from tests.dbutil import open_test_db
+from lamppost_fluxer import bindings, render, text
+from lamppost.domain import cards, subscriptions
+from lamppost_fluxer.games import GamesGuild
+from lamppost_fluxer.card_commands import SUBCOMMANDS
+from lamppost.store.db import Database
+from lamppost_fluxer.poller import Poller
 from tests.fakes import FakeFluxerState, Override, Recorded, make_rest_app, settle, wait_until
 from tests.test_card_commands import World, build
 
@@ -30,6 +33,7 @@ CHANNELS = tuple(str(2000 + n) for n in range(1, 7))   # 2001 to 2006: text chan
 CAP_CHANNELS = tuple(str(2300 + n) for n in range(1, 22))   # 2301 to 2321: enough to fill the cap and go one over
 HASH = "c" * 64
 COPY = "5101"
+FALLBACK = "5301"   # a copy's fallback image message
 
 
 def channel_path(channel_id: str) -> str:
@@ -42,7 +46,7 @@ def copy_path(channel_id: str, message_id: str) -> str:
 
 @pytest.fixture
 async def db(tmp_path: Path) -> AsyncIterator[Database]:
-    database = Database.open(tmp_path / "panel.db")
+    database = open_test_db(tmp_path / "panel.db")
     try:
         yield database
     finally:
@@ -99,13 +103,13 @@ async def subscribe_by_ids(world: World, slug: str, channel: str) -> None:
 
 
 async def stored(world: World, card_id: int, channel: str) -> subscriptions.Subscription | None:
-    return await world.db.run(lambda c: subscriptions.get(c, card_id, channel))
+    return await world.db.run(lambda c: fluxer_seed.view_copy(c, subscriptions.get(c, card_id, channel)))
 
 
 async def post_copy(world: World, card: cards.Card, channel: str, message_id: str = COPY) -> None:
     """A copy the bot has posted: the fake holds the message and the store holds its id and hash."""
     world.state.messages[(channel, message_id)] = {"embeds": []}
-    await world.db.run(lambda c: subscriptions.set_message(c, card.id, channel, message_id, HASH))
+    await world.db.run(lambda c: fluxer_seed.copy(c, card.id, channel, message_id, HASH))
 
 
 def deletes(world: World) -> list[str]:
@@ -119,8 +123,8 @@ async def test_subscribe_by_two_ids_stores_an_active_subscription_and_kicks_the_
     await subscribe_by_ids(world, "mc", CHANNELS[0])
     sub = await stored(world, card.id, CHANNELS[0])
     assert sub is not None
-    assert sub == subscriptions.Subscription(
-        id=sub.id, card_id=card.id, guild_id=GUILD, channel_id=CHANNELS[0], message_id=None, content_hash=None,
+    assert sub == fluxer_seed.CopyView(
+        id=sub.id, card_id=card.id, guild_id=GUILD, channel_id=CHANNELS[0],
         paused=False, mode="redirect", local_channel_id=None)
     assert world.last_reply() == text.SUBSCRIBED
     assert world.kicks
@@ -227,7 +231,7 @@ async def test_subscribing_an_active_channel_again_says_already_subscribed(world
     await subscribe_by_ids(world, "mc", CHANNELS[0])
     await subscribe_by_ids(world, "mc", CHANNELS[0])
     assert world.last_reply() == text.SUBSCRIPTION_ALREADY
-    assert len(await world.db.run(lambda c: subscriptions.list_for_card(c, card.id))) == 1
+    assert len(await world.db.run(lambda c: fluxer_seed.view_copies(c, subscriptions.list_for_card(c, card.id)))) == 1
 
 
 async def test_subscribing_a_paused_channel_resumes_it_and_keeps_its_message(world: World) -> None:
@@ -308,6 +312,22 @@ async def test_unsubscribe_removes_the_row_and_says_so_when_the_copy_cannot_be_d
     assert world.last_reply() == text.UNSUBSCRIBED_COPY_LEFT.format(channel_id=CHANNELS[0])
 
 
+async def test_unsubscribe_deletes_the_copy_fallback_image_and_forgets_its_row(world: World) -> None:
+    card = await make_card(world)
+    await subscribe_by_ids(world, "mc", CHANNELS[0])
+    sub = await stored(world, card.id, CHANNELS[0])
+    assert sub is not None
+    await post_copy(world, card, CHANNELS[0])
+    world.state.messages[(CHANNELS[0], FALLBACK)] = {"embeds": []}
+    await world.db.run(lambda c: bindings.set_fallback(c, card.id, sub.id, CHANNELS[0], FALLBACK))
+
+    await world.run(f"!card unsubscribe mc {GUILD} {CHANNELS[0]}")
+
+    assert world.last_reply() == text.UNSUBSCRIBED
+    assert (CHANNELS[0], FALLBACK) in world.state.deleted
+    assert await world.db.run(lambda c: bindings.fallback(c, card.id, sub.id)) is None
+
+
 async def test_unsubscribe_of_a_channel_not_subscribed_says_so(world: World) -> None:
     await make_card(world)
     await world.run(f"!card unsubscribe mc {GUILD} {CHANNELS[3]}")
@@ -342,7 +362,7 @@ async def publish_with_copies(world: World, card: cards.Card, channels: tuple[st
 
     def live(conn):
         cards.set_state(conn, card.id, "live", 1)
-        cards.set_message(conn, card.id, games, MAIN_MESSAGE, HASH)
+        fluxer_seed.card(conn, card.id, games, MAIN_MESSAGE, HASH)
 
     await world.db.run(live)
     for channel in channels:
@@ -371,6 +391,23 @@ async def test_archive_deletes_every_copy_before_the_card_message_and_keeps_the_
     assert world.last_reply() == text.CARD_ARCHIVED
 
 
+async def test_archive_clears_the_fallback_of_a_copy_with_no_stored_message_and_keeps_the_copy_row(
+        world: World) -> None:
+    card = await make_card(world)
+    await subscribe_by_ids(world, "mc", CHANNELS[0])
+    sub = await stored(world, card.id, CHANNELS[0])
+    assert sub is not None and sub.message_id is None   # the archive skips this copy: it has no stored message
+    world.state.messages[(CHANNELS[0], FALLBACK)] = {"embeds": []}
+    await world.db.run(lambda c: bindings.set_fallback(c, card.id, sub.id, CHANNELS[0], FALLBACK))
+
+    await world.run("!card archive mc")
+
+    assert (CHANNELS[0], FALLBACK) in world.state.deleted
+    assert await world.db.run(lambda c: bindings.fallback(c, card.id, sub.id)) is None
+    assert await stored(world, card.id, CHANNELS[0]) is not None   # skipped, not removed: archive keeps the rows
+    assert world.last_reply() == text.CARD_ARCHIVED
+
+
 def delete_failures(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
     return [r for r in caplog.records if r.getMessage() == "delete_failed"]
 
@@ -383,7 +420,7 @@ def left_reply(*channels: str) -> str:
 
 async def test_archive_stopped_by_a_copy_that_fails_with_a_server_error_keeps_the_card_live_with_its_message(
         world: World, caplog: pytest.LogCaptureFixture) -> None:
-    caplog.set_level(logging.WARNING, logger="fluxer_panel.card_commands")
+    caplog.set_level(logging.WARNING, logger="lamppost_fluxer.card_commands")
     card = await make_card(world)
     await publish_with_copies(world, card, (CHANNELS[0],))
     delete_status(world, CHANNELS[0], copy_id(CHANNELS[0]), 500)
@@ -402,7 +439,7 @@ async def test_archive_stopped_by_a_copy_that_fails_with_a_server_error_keeps_th
 
 async def test_archive_stopped_by_a_copy_whose_delete_drops_the_connection_keeps_the_card_live(
         world: World, caplog: pytest.LogCaptureFixture) -> None:
-    caplog.set_level(logging.WARNING, logger="fluxer_panel.card_commands")
+    caplog.set_level(logging.WARNING, logger="lamppost_fluxer.card_commands")
     card = await make_card(world)
     await publish_with_copies(world, card, (CHANNELS[0],))
     world.state.drops.add(f"DELETE {copy_path(CHANNELS[0], copy_id(CHANNELS[0]))}")
@@ -417,7 +454,7 @@ async def test_archive_stopped_by_a_copy_whose_delete_drops_the_connection_keeps
 
 async def test_archive_leaves_a_copy_the_bot_is_refused_and_names_its_channel(
         world: World, caplog: pytest.LogCaptureFixture) -> None:
-    caplog.set_level(logging.WARNING, logger="fluxer_panel.card_commands")
+    caplog.set_level(logging.WARNING, logger="lamppost_fluxer.card_commands")
     card = await make_card(world)
     await publish_with_copies(world, card, (CHANNELS[0],))
     delete_status(world, CHANNELS[0], copy_id(CHANNELS[0]), 403)
@@ -436,7 +473,7 @@ async def test_archive_leaves_a_copy_the_bot_is_refused_and_names_its_channel(
 
 async def test_archive_leaves_the_card_message_the_bot_is_refused_and_names_its_channel(
         world: World, caplog: pytest.LogCaptureFixture) -> None:
-    caplog.set_level(logging.WARNING, logger="fluxer_panel.card_commands")
+    caplog.set_level(logging.WARNING, logger="lamppost_fluxer.card_commands")
     card = await make_card(world)
     await publish_with_copies(world, card, (CHANNELS[0],))
     delete_status(world, GAMES_ID, MAIN_MESSAGE, 403)
@@ -505,7 +542,7 @@ async def poller_with_board(world: World) -> Poller:
     """A poller on this world's store, Fluxer and card locks. Its games channel already holds the summary board, so a
     tick publishes only cards and copies."""
     world.state.messages[(GAMES_CHANNEL, BOARD_MESSAGE)] = {"embeds": []}
-    await world.db.run(lambda c: board.set_message(c, GAMES_CHANNEL, BOARD_MESSAGE, HASH))
+    await world.db.run(lambda c: fluxer_seed.board(c, GAMES_CHANNEL, BOARD_MESSAGE, HASH))
     return Poller(db=world.db, rest=world.rest, sources=world.ctx.sources, config=world.config,
                   locks=world.ctx.locks, clock=lambda: 0.0)
 
@@ -530,6 +567,22 @@ async def test_a_stopped_archive_leaves_the_card_live_and_the_poller_posts_the_c
     assert forgotten is not None and forgotten.message_id is None
     kept = await stored(games_world, card.id, CHANNELS[1])
     assert kept is not None and kept.message_id == copy_id(CHANNELS[1])
+
+
+async def test_a_stopped_archive_does_not_kick_for_a_copy_that_has_no_stored_message(games_world: World) -> None:
+    """A copy with no stored message is skipped: it is not deleted, forgotten or counted, so a stop that forgets nothing
+    for it does not kick the poller."""
+    card = await make_card(games_world)
+    await publish_with_copies(games_world, card, (CHANNELS[0], CHANNELS[1]), games=GAMES_CHANNEL)
+    await games_world.db.run(lambda c: bindings.clear_copy_message_if(c, CHANNELS[0], copy_id(CHANNELS[0])))
+    delete_status(games_world, CHANNELS[1], copy_id(CHANNELS[1]), 500)
+    games_world.kicks.clear()
+
+    await games_world.run("!card archive mc")
+
+    assert games_world.last_reply() == text.ARCHIVE_RETRY
+    assert games_world.kicks == []
+    assert (CHANNELS[0], copy_id(CHANNELS[0])) not in games_world.state.deleted
     assert (GAMES_CHANNEL, MAIN_MESSAGE) in games_world.state.messages
     assert (GAMES_CHANNEL, MAIN_MESSAGE) not in games_world.state.deleted
 
@@ -635,7 +688,7 @@ def test_the_help_lists_subscribe_and_unsubscribe_with_their_arguments() -> None
 
 async def test_subscribe_and_unsubscribe_are_logged_under_their_own_command_names(
         world: World, caplog: pytest.LogCaptureFixture) -> None:
-    caplog.set_level(logging.INFO, logger="fluxer_panel.card_commands")
+    caplog.set_level(logging.INFO, logger="lamppost_fluxer.card_commands")
     await make_card(world)
     await subscribe_by_ids(world, "mc", CHANNELS[0])
     await world.run(f"!card unsubscribe mc {GUILD} {CHANNELS[0]}")
@@ -699,7 +752,7 @@ async def far_world(db, fake, session) -> World:
 
 
 async def sub_rows(world: World, card_id: int) -> list[subscriptions.Subscription]:
-    return await world.db.run(lambda c: subscriptions.list_for_card(c, card_id))
+    return await world.db.run(lambda c: fluxer_seed.view_copies(c, subscriptions.list_for_card(c, card_id)))
 
 
 async def test_subscribe_local_with_a_channel_stores_the_mode_and_the_local_channel(far_world: World) -> None:

@@ -13,9 +13,14 @@ from typing import Any
 
 import pytest
 
-from fluxer_panel import cards, rsvp, sessions, subscriptions
-from fluxer_panel.db import Database
-from fluxer_panel.sessions import SessionCapReached
+from tests.dbutil import open_test_db
+from lamppost.domain import sessions
+from tests.session_util import shown_session, session_by_message
+from lamppost.domain import rsvp
+from lamppost.domain import cards, subscriptions
+from lamppost.store.db import Database
+from lamppost.domain.sessions import SessionCapReached
+from lamppost_fluxer import bindings, render
 
 NOW = 1_800_000_000
 HOUR = 3600
@@ -24,7 +29,7 @@ _MESSAGE_IDS = itertools.count(5001)
 
 @pytest.fixture
 async def db(tmp_path: Path) -> AsyncIterator[Database]:
-    database = Database.open(tmp_path / "panel.db")
+    database = open_test_db(tmp_path / "panel.db")
     try:
         yield database
     finally:
@@ -43,7 +48,7 @@ async def _add(db: Database, card_id: int, *, proposer: str = "1001", starts_in:
     message_id = str(next(_MESSAGE_IDS))
 
     def insert(c: sqlite3.Connection) -> int:
-        return sessions.add(c, card_id=card_id, guild_id="3001", channel_id="3002", message_id=message_id,
+        return shown_session(c, card_id=card_id, guild_id="3001", channel_id="3002", message_id=message_id,
                             starts_at=NOW + starts_in, ends_at=NOW + starts_in + HOUR, proposer_id=proposer,
                             now=NOW, proposer_cap=proposer_cap, series_id=series_id, **extra)
 
@@ -79,7 +84,7 @@ async def test_add_writes_the_proposers_implicit_presence_row_and_going_state(db
     session_id = await _add(db, card, proposer="1001")
 
     reactions = await db.run(lambda c: c.execute(
-        "SELECT user_id, choice, seq, implicit FROM rsvp_reaction WHERE session_id = ?", (session_id,)).fetchall())
+        "SELECT user_id, choice, seq, implicit FROM rsvp_presence WHERE session_id = ?", (session_id,)).fetchall())
     rsvps = await db.run(lambda c: c.execute(
         "SELECT user_id, choice, waitlist_pos FROM rsvps WHERE session_id = ?", (session_id,)).fetchall())
 
@@ -160,7 +165,7 @@ async def test_a_refused_add_inserts_nothing(db: Database) -> None:
         await _add(db, card, proposer="1001")
 
     assert await _count_rows(db) == before
-    reactions = await db.run(lambda c: c.execute("SELECT COUNT(*) FROM rsvp_reaction").fetchone()[0])
+    reactions = await db.run(lambda c: c.execute("SELECT COUNT(*) FROM rsvp_presence").fetchone()[0])
     assert reactions == 3
 
 
@@ -285,9 +290,10 @@ async def test_upcoming_lists_are_ordered_by_start_then_id(db: Database) -> None
 
 async def test_get_by_message_finds_the_session_by_its_message(db: Database) -> None:
     session_id = await _add(db, await _card(db))
-    message_id = (await _get(db, session_id)).message_id
+    message_id = await db.run(lambda c: bindings.session_message(c, session_id))
+    assert message_id is not None
 
-    found = await db.run(lambda c: sessions.get_by_message(c, message_id))
+    found = await db.run(lambda c: session_by_message(c, message_id))
 
     assert found is not None
     assert found.id == session_id
@@ -309,7 +315,7 @@ async def test_set_series_recurrence_touches_only_that_series(db: Database) -> N
     assert (await _get(db, other)).recurrence is None
 
 
-# Presence and RSVP store (Phase 2) ------------------------------------------------------------------
+# Presence and RSVP store ------------------------------------------------------------------
 
 async def _presence(db: Database, session_id: int) -> list[tuple[str, str, int, bool]]:
     rows = await db.run(lambda c: sessions.presence_of(c, session_id))
@@ -629,22 +635,26 @@ async def test_scope_session_view_shows_only_its_own_scope_and_links_into_its_co
     local_message = str(next(_MESSAGE_IDS))
 
     def add_local(c: sqlite3.Connection) -> int:
-        return sessions.add(c, card_id=card, guild_id="3009", channel_id="3011", message_id=local_message,
+        return shown_session(c, card_id=card, guild_id="3009", channel_id="3011", message_id=local_message,
                             starts_at=NOW + 2 * HOUR, ends_at=NOW + 3 * HOUR, proposer_id="1001", now=NOW,
                             scope_sub_id=sub_id)
 
-    await db.run(add_local)
+    local_id = await db.run(add_local)
 
-    def views(c: sqlite3.Connection) -> tuple[Any, Any]:
+    def views(c: sqlite3.Connection) -> tuple[Any, Any, Any]:
         loaded = cards.get_by_id(c, card)
         assert loaded is not None
-        return (sessions.scope_session_view(c, loaded, sub_id, NOW),
-                sessions.scope_session_view(c, loaded, sub_id + 1, NOW))
+        sub = subscriptions.get_by_id(c, sub_id)
+        assert sub is not None
+        local = sessions.scope_session_view(c, loaded, sub_id, NOW)
+        link = None if local is None else render.next_session_for_render(c, local, sub)
+        return (local, link, sessions.scope_session_view(c, loaded, sub_id + 1, NOW))
 
-    local_view, other_view = await db.run(views)
+    local_view, link, other_view = await db.run(views)
     assert local_view is not None
+    assert local_view.session_id == local_id
     assert local_view.starts_at == NOW + 2 * HOUR
-    assert local_view.jump == ("3009", "3011", local_message)
+    assert link is not None and link.jump == ("3009", "3011", local_message)
     assert other_view is None
 
 

@@ -10,8 +10,11 @@ from pathlib import Path
 
 import pytest
 
-from fluxer_panel import cards, interaction_settings
-from fluxer_panel.db import Database
+from tests.dbutil import open_test_db
+from lamppost.domain import interaction_settings
+from lamppost_fluxer import reaction_health
+from lamppost.domain import cards
+from lamppost.store.db import Database
 
 CHANNEL = "2001"
 OTHER_CHANNEL = "2002"
@@ -21,7 +24,7 @@ NOW = 1_800_000_000
 
 @pytest.fixture
 async def db(tmp_path: Path) -> AsyncIterator[Database]:
-    database = Database.open(tmp_path / "panel.db")
+    database = open_test_db(tmp_path / "panel.db")
     try:
         yield database
     finally:
@@ -55,43 +58,43 @@ async def test_set_card_off_reports_only_real_changes(db: Database, card_id: int
 
 
 async def test_a_channel_is_not_degraded_until_it_is_marked(db: Database) -> None:
-    assert await db.run(lambda c: interaction_settings.is_degraded(c, CHANNEL)) is False
+    assert await db.run(lambda c: reaction_health.is_degraded(c, CHANNEL)) is False
 
 
 async def test_mark_degraded_is_true_only_for_the_first_call(db: Database) -> None:
-    assert await db.run(lambda c: interaction_settings.mark_degraded(c, CHANNEL, NOW)) is True
-    assert await db.run(lambda c: interaction_settings.mark_degraded(c, CHANNEL, NOW + 60)) is False
-    assert await db.run(lambda c: interaction_settings.is_degraded(c, CHANNEL)) is True
-    assert await db.run(lambda c: interaction_settings.is_degraded(c, OTHER_CHANNEL)) is False
+    assert await db.run(lambda c: reaction_health.mark_degraded(c, CHANNEL, NOW)) is True
+    assert await db.run(lambda c: reaction_health.mark_degraded(c, CHANNEL, NOW + 60)) is False
+    assert await db.run(lambda c: reaction_health.is_degraded(c, CHANNEL)) is True
+    assert await db.run(lambda c: reaction_health.is_degraded(c, OTHER_CHANNEL)) is False
 
 
 async def test_claim_retry_waits_out_the_interval_and_advances_the_time(db: Database) -> None:
-    await db.run(lambda c: interaction_settings.mark_degraded(c, CHANNEL, NOW))
-    assert await db.run(lambda c: interaction_settings.claim_retry(c, CHANNEL, NOW + DAY - 1, DAY)) is False
-    assert await db.run(lambda c: interaction_settings.claim_retry(c, CHANNEL, NOW + DAY, DAY)) is True
+    await db.run(lambda c: reaction_health.mark_degraded(c, CHANNEL, NOW))
+    assert await db.run(lambda c: reaction_health.claim_retry(c, CHANNEL, NOW + DAY - 1, DAY)) is False
+    assert await db.run(lambda c: reaction_health.claim_retry(c, CHANNEL, NOW + DAY, DAY)) is True
     # The claim moved last_retry_at to NOW + DAY, so the next claim waits a full interval from there.
-    assert await db.run(lambda c: interaction_settings.claim_retry(c, CHANNEL, NOW + DAY + 1, DAY)) is False
-    assert await db.run(lambda c: interaction_settings.claim_retry(c, CHANNEL, NOW + 2 * DAY, DAY)) is True
+    assert await db.run(lambda c: reaction_health.claim_retry(c, CHANNEL, NOW + DAY + 1, DAY)) is False
+    assert await db.run(lambda c: reaction_health.claim_retry(c, CHANNEL, NOW + 2 * DAY, DAY)) is True
 
 
 async def test_claim_retry_for_a_channel_that_is_not_degraded_is_false(db: Database) -> None:
-    assert await db.run(lambda c: interaction_settings.claim_retry(c, CHANNEL, NOW + DAY, DAY)) is False
+    assert await db.run(lambda c: reaction_health.claim_retry(c, CHANNEL, NOW + DAY, DAY)) is False
 
 
 async def test_a_released_retry_can_be_claimed_at_once(db: Database) -> None:
-    await db.run(lambda c: interaction_settings.mark_degraded(c, CHANNEL, NOW))
-    assert await db.run(lambda c: interaction_settings.claim_retry(c, CHANNEL, NOW + DAY, DAY)) is True
-    assert await db.run(lambda c: interaction_settings.claim_retry(c, CHANNEL, NOW + DAY + 1, DAY)) is False
-    assert await db.run(lambda c: interaction_settings.release_retry(c, CHANNEL, NOW + DAY + 1, DAY)) is True
-    assert await db.run(lambda c: interaction_settings.claim_retry(c, CHANNEL, NOW + DAY + 2, DAY)) is True
+    await db.run(lambda c: reaction_health.mark_degraded(c, CHANNEL, NOW))
+    assert await db.run(lambda c: reaction_health.claim_retry(c, CHANNEL, NOW + DAY, DAY)) is True
+    assert await db.run(lambda c: reaction_health.claim_retry(c, CHANNEL, NOW + DAY + 1, DAY)) is False
+    assert await db.run(lambda c: reaction_health.release_retry(c, CHANNEL, NOW + DAY + 1, DAY)) is True
+    assert await db.run(lambda c: reaction_health.claim_retry(c, CHANNEL, NOW + DAY + 2, DAY)) is True
 
 
 async def test_release_retry_for_a_channel_that_is_not_degraded_is_false(db: Database) -> None:
-    assert await db.run(lambda c: interaction_settings.release_retry(c, CHANNEL, NOW, DAY)) is False
+    assert await db.run(lambda c: reaction_health.release_retry(c, CHANNEL, NOW, DAY)) is False
 
 
 async def test_clear_degraded_removes_the_row_and_reports_it(db: Database) -> None:
-    await db.run(lambda c: interaction_settings.mark_degraded(c, CHANNEL, NOW))
-    assert await db.run(lambda c: interaction_settings.clear_degraded(c, CHANNEL)) is True
-    assert await db.run(lambda c: interaction_settings.is_degraded(c, CHANNEL)) is False
-    assert await db.run(lambda c: interaction_settings.clear_degraded(c, CHANNEL)) is False
+    await db.run(lambda c: reaction_health.mark_degraded(c, CHANNEL, NOW))
+    assert await db.run(lambda c: reaction_health.clear_degraded(c, CHANNEL)) is True
+    assert await db.run(lambda c: reaction_health.is_degraded(c, CHANNEL)) is False
+    assert await db.run(lambda c: reaction_health.clear_degraded(c, CHANNEL)) is False

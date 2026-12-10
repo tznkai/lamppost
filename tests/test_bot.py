@@ -23,16 +23,19 @@ from fluxer_client.events import MessageDelete
 from fluxer_client.gateway import Gateway
 from fluxer_client.rest import FluxerREST, encode_emoji
 from fluxer_client.roles import RoleCache
-from fluxer_panel import cards, text
-from fluxer_panel.bot import Bot
-from fluxer_panel.card_commands import CardContext
-from fluxer_panel.config import Config
-from fluxer_panel.db import Database
-from fluxer_panel.games import BotIdentity, GamesGuild
-from fluxer_panel.logs import setup_logging
-from fluxer_panel.pacer import ChannelPacer
-from fluxer_panel.presses import WAKE_EMOJI, Action, Press, Presses, Surface
-from fluxer_panel.sources.registry import build_sources
+from tests import fluxer_seed
+from tests.dbutil import open_test_db
+from lamppost_fluxer import text
+from lamppost.domain import cards
+from lamppost_fluxer.bot import Bot
+from lamppost_fluxer.card_commands import CardContext
+from lamppost_fluxer.config import Config
+from lamppost.store.db import Database
+from lamppost_fluxer.games import BotIdentity, GamesGuild
+from lamppost.logs import setup_logging
+from lamppost_fluxer.pacer import ChannelPacer
+from lamppost_fluxer.presses import WAKE_EMOJI, Action, Press, Presses, Surface
+from lamppost_sources.registry import build_sources
 from tests.fakes import (
     GATEWAY_STATE,
     FakeFluxerState,
@@ -161,7 +164,7 @@ def assert_clean(text: str) -> None:
 
 async def test_ready_records_bot_user_id(fake, session, caplog) -> None:
     _, base = fake
-    caplog.set_level(logging.INFO, logger="fluxer_panel.bot")
+    caplog.set_level(logging.INFO, logger="lamppost_fluxer.bot")
     bot = make_bot(make_rest(session, base))
     await bot.on_dispatch("READY", READY)
     assert bot.user_id == "5000"
@@ -185,7 +188,7 @@ async def test_own_and_bot_messages_and_guild_messages_get_no_reply(fake, sessio
 
 async def test_reactions_are_logged_with_ids_only(fake, session, caplog) -> None:
     _, base = fake
-    caplog.set_level(logging.INFO, logger="fluxer_panel.bot")
+    caplog.set_level(logging.INFO, logger="lamppost_fluxer.bot")
     bot = make_bot(make_rest(session, base))
     await bot.on_dispatch("MESSAGE_REACTION_ADD", {
         "user_id": "1001", "channel_id": "3001", "message_id": "8001", "guild_id": "2001",
@@ -395,7 +398,7 @@ async def test_invalid_session_reidentifies_then_answers_admin_dm(aiohttp_server
 
 @pytest.fixture
 async def card_db(tmp_path):
-    database = Database.open(tmp_path / "panel.db")
+    database = open_test_db(tmp_path / "panel.db")
     try:
         yield database
     finally:
@@ -406,7 +409,7 @@ async def test_dm_card_list_is_answered_through_the_card_context(fake, session, 
     state, base = fake
     rest = make_rest(session, base)
     config = make_config("1001")
-    card_ctx = CardContext(db=card_db, rest=rest, config=config, sources=build_sources(session, config))
+    card_ctx = CardContext(db=card_db, rest=rest, config=config, sources=build_sources(session, config.source_settings()))
     bot = Bot(rest=rest, config=config, roles=RoleCache(rest), card_ctx=card_ctx)
     await bot.on_dispatch("READY", READY)
     await bot.on_dispatch("MESSAGE_CREATE", dm_message("!card list"))
@@ -443,7 +446,7 @@ def logged_fields(stream: io.StringIO, event: str) -> list[dict[str, Any]]:
 def card_bot(session: aiohttp.ClientSession, base: str, db: Database) -> Bot:
     rest = make_rest(session, base)
     config = make_config("1001")
-    card_ctx = CardContext(db=db, rest=rest, config=config, sources=build_sources(session, config))
+    card_ctx = CardContext(db=db, rest=rest, config=config, sources=build_sources(session, config.source_settings()))
     return Bot(rest=rest, config=config, roles=RoleCache(rest), card_ctx=card_ctx)
 
 
@@ -520,12 +523,12 @@ class _RecordingHandler:
 
 @pytest.fixture
 async def press_db(tmp_path):
-    database = Database.open(tmp_path / "panel.db")
+    database = open_test_db(tmp_path / "panel.db")
     try:
         def seed(conn) -> None:
             card = cards.create_card(conn, slug="mc", title="Minecraft", author_id="1001", now=1)
             cards.set_state(conn, card, "live", 1)
-            cards.set_message(conn, card, GAMES, CARD_MSG, HASH)
+            fluxer_seed.card(conn, card, GAMES, CARD_MSG, HASH)
 
         await database.run(seed)
         yield database

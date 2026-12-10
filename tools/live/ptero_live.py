@@ -26,8 +26,8 @@ from _live import (
     require_vars,
     use_redactor,
 )
-from fluxer_panel.sources.base import PowerAction, SourceError
-from fluxer_panel.sources.pterodactyl import PterodactylManager, Schedule, parse_schedules, select_next
+from lamppost_sources.base import PowerAction, SourceError
+from lamppost_sources.pterodactyl import PterodactylManager, Schedule, parse_schedules, select_next
 
 SERVER_ID = re.compile(r"[0-9a-f]{8}")
 EXPECTED_PERMISSIONS = frozenset({"schedule.read", "websocket.connect"})   # websocket.connect is forced by the Panel

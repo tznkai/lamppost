@@ -19,23 +19,30 @@ import pytest
 from fluxer_client import events
 from fluxer_client.roles import RoleCache
 from fluxer_client.rest import FluxerREST, encode_emoji
-from fluxer_panel import cards, poll_members, polls, render, sessions, subscriptions, text
-from fluxer_panel.card_commands import CardLocks
-from fluxer_panel.config import Config
-from fluxer_panel.db import Database
-from fluxer_panel.dm_backoff import DmBackoff
-from fluxer_panel.dm_router import NonAdminLimiter
-from fluxer_panel.games import BotIdentity, GamesGuild
-from fluxer_panel.interactions import Interactions
-from fluxer_panel.pacer import ChannelPacer
-from fluxer_panel.poll_close import PollCloser
-from fluxer_panel.poll_flow import RUNOFF_CLOSE_MARGIN, PollFlow
-from fluxer_panel.poll_jobs import PollJobs
-from fluxer_panel.poll_post import PollPost
-from fluxer_panel.presses import Presses
-from fluxer_panel.seeding import Seeder
-from fluxer_panel.session_flow import SessionFlow
-from fluxer_panel.session_post import SessionPost
+from tests import fluxer_seed
+from tests.dbutil import open_test_db
+from lamppost_fluxer.admin import admins_of
+from lamppost.domain import polls
+from lamppost_fluxer import poll_members, render, text
+from lamppost.domain import sessions
+from tests.session_util import shown_session
+from lamppost.domain import cards, subscriptions
+from lamppost.domain.locks import CardLocks
+from lamppost_fluxer.config import Config
+from lamppost.store.db import Database
+from lamppost.domain.dm_backoff import DmBackoff
+from lamppost.domain.policy import NonAdminLimiter
+from lamppost_fluxer.games import BotIdentity, GamesGuild
+from lamppost_fluxer.interactions import Interactions
+from lamppost_fluxer.pacer import ChannelPacer
+from lamppost_fluxer.poll_close import PollCloser
+from lamppost_fluxer.poll_flow import RUNOFF_CLOSE_MARGIN, PollFlow
+from lamppost_fluxer.poll_jobs import PollJobs
+from lamppost_fluxer.poll_post import PollPost
+from lamppost_fluxer.presses import Presses
+from lamppost_fluxer.seeding import Seeder
+from lamppost_fluxer.session_flow import SessionFlow
+from lamppost_fluxer.session_post import SessionPost
 from tests.fakes import FakeFluxerState, make_rest_app
 
 TOKEN = "SENTINEL-TOKEN-poll-schedule"
@@ -114,7 +121,7 @@ class World:
 def _card(conn: Any) -> int:
     card_id = cards.create_card(conn, slug="lobby", title="Lobby", author_id=ADMIN, now=1)
     cards.set_state(conn, card_id, "live", 1)
-    cards.set_message(conn, card_id, GAMES, CARD_MSG, HASH)
+    fluxer_seed.card(conn, card_id, GAMES, CARD_MSG, HASH)
     cards.set_follow_role(conn, card_id, GUILD, ROLE)
     return card_id
 
@@ -122,7 +129,7 @@ def _card(conn: Any) -> int:
 @pytest.fixture
 async def world(tmp_path: Path, aiohttp_server: Any, request: pytest.FixtureRequest) -> AsyncIterator[World]:
     """A test may pass `config_for` options with `@pytest.mark.parametrize("world", [{...}], indirect=True)`."""
-    database = Database.open(tmp_path / "poll_schedule.db")
+    database = open_test_db(tmp_path / "poll_schedule.db")
     state = FakeFluxerState(bot_user_id=BOT, next_message_id=9001)
     state.guilds.update({GUILD: {"id": GUILD}})
     state.channels.update({
@@ -144,7 +151,7 @@ async def world(tmp_path: Path, aiohttp_server: Any, request: pytest.FixtureRequ
             games_guild = GamesGuild(rest, config)
             locks = CardLocks()
             backoff = DmBackoff(config.dm_backoff_seconds, clock=clock)
-            limiter = NonAdminLimiter(config, clock=clock)
+            limiter = NonAdminLimiter(admins_of(config), clock=clock)
             post = PollPost(db=database, rest=rest, config=config, pacer=pacer, identity=identity, backoff=backoff,
                             edit_delay=0)
             closer = PollCloser(db=database, locks=locks, poll_post=post, clock=clock)
@@ -185,7 +192,7 @@ async def store(world: World, *, starts: list[int], users: tuple[str, ...], kind
                 parent: int | None = None, message: str = POLL_MSG, scope: int | None = None,
                 channel: str = PLAY, guild: str = GUILD) -> int:
     def tx(conn: Any) -> int:
-        poll_id = polls.create(conn, card_id=world.card_id, guild_id=guild, channel_id=channel, message_id=message,
+        poll_id = fluxer_seed.create_poll(conn, card_id=world.card_id, guild_id=guild, channel_id=channel, message_id=message,
                                starter_id=STARTER, kind=kind, parent_poll_id=parent, now=NOW, closes_at=CLOSES,
                                ballot_size=6, options=[(s, "offered") for s in starts], recipients=list(users),
                                scope_sub_id=scope)
@@ -270,7 +277,8 @@ def reaction_removals(state: FakeFluxerState, message: str = POLL_MSG) -> list[t
 async def sessions_all(world: World) -> list[tuple[int, str, int, str]]:
     def read(conn: Any) -> list[tuple[int, str, int, str]]:
         return [tuple(row) for row in conn.execute(
-            "SELECT id, proposer_id, starts_at, message_id FROM sessions ORDER BY id").fetchall()]
+            "SELECT s.id, s.proposer_id, s.starts_at, b.message_id FROM sessions s "
+            "JOIN fluxer_session_message b ON b.session_id = s.id ORDER BY s.id").fetchall()]
 
     return await world.db.run(read)
 
@@ -278,7 +286,7 @@ async def sessions_all(world: World) -> list[tuple[int, str, int, str]]:
 async def rsvp_rows(world: World, session_id: int) -> set[tuple[str, str, int]]:
     def read(conn: Any) -> set[tuple[str, str, int]]:
         return {tuple(row) for row in conn.execute(
-            "SELECT user_id, choice, implicit FROM rsvp_reaction WHERE session_id = ?", (session_id,)).fetchall()}
+            "SELECT user_id, choice, implicit FROM rsvp_presence WHERE session_id = ?", (session_id,)).fetchall()}
 
     return await world.db.run(read)
 
@@ -370,7 +378,7 @@ async def test_a_starter_at_the_session_cap_gets_the_cap_text_and_no_session(wor
 
     def fill(conn: Any) -> None:
         for index in range(3):   # MAX_PER_PROPOSER
-            sessions.add(conn, card_id=world.card_id, guild_id=GUILD, channel_id=PLAY, message_id=f"98{index:02d}",
+            shown_session(conn, card_id=world.card_id, guild_id=GUILD, channel_id=PLAY, message_id=f"98{index:02d}",
                          starts_at=ONE + index * DAY, ends_at=ONE + index * DAY + 3600, proposer_id=STARTER, now=NOW)
 
     await world.db.run(fill)
@@ -417,7 +425,7 @@ async def test_an_admin_starts_a_runoff_of_the_top_three_times_in_rank_order(wor
     assert dm_contents(world.state, VOTER_A) and dm_contents(world.state, VOTER_G)
     assert dm_contents(world.state, VOTER_B) == []
     assert dm_contents(world.state, ADMIN) == [text.POLL_RUNOFF_STARTED.format(
-        link=link_to(world, PLAY, runoff.message_id))]
+        link=link_to(world, PLAY, (await fluxer_seed.shown_message(world.db, runoff.id))))]
     assert (SESSION, BOT) in reaction_removals(world.state)
 
 
@@ -430,7 +438,7 @@ async def test_a_second_runoff_links_the_one_already_started(world: World) -> No
     await react(world, ADMIN, RUNOFF)
 
     assert dm_contents(world.state, ADMIN)[-1] == text.POLL_RUNOFF_EXISTS.format(
-        link=link_to(world, PLAY, runoff.message_id))
+        link=link_to(world, PLAY, (await fluxer_seed.shown_message(world.db, runoff.id))))
     count = await world.db.run(lambda c: c.execute("SELECT COUNT(*) FROM polls WHERE parent_poll_id = ?",
                                                    (parent,)).fetchone()[0])
     assert count == 1
@@ -530,14 +538,14 @@ async def test_a_closed_runoff_shows_its_rounds_gets_only_the_calendar_and_its_w
     closed = await stored(world, runoff_id)
     assert (closed.state, closed.outcome) == ("closed", "winner")
     assert closed.winner_option_id == await option_of(world, runoff_id, ONE)
-    path = f"/api/v1/channels/{PLAY}/messages/{runoff.message_id}"
+    path = f"/api/v1/channels/{PLAY}/messages/{(await fluxer_seed.shown_message(world.db, runoff.id))}"
     shown = str([r for r in world.state.requests if r.method == "PATCH" and r.path == path][-1].payload)
     assert "Round 1:" in shown and "Round 2:" in shown
     assert text.POLL_DROPPED.format(letter="c") in shown
     assert text.POLL_WINNER.format(letter="a", ts=ONE) in shown
-    assert set(world.state.reactions.get((PLAY, runoff.message_id), {})) == {SESSION}
+    assert set(world.state.reactions.get((PLAY, (await fluxer_seed.shown_message(world.db, runoff.id))), {})) == {SESSION}
 
-    await react(world, STARTER, SESSION, message=runoff.message_id)
+    await react(world, STARTER, SESSION, message=(await fluxer_seed.shown_message(world.db, runoff.id)))
 
     [(session_id, proposer, starts_at, _message)] = await sessions_all(world)
     assert (proposer, starts_at) == (STARTER, ONE)
@@ -645,7 +653,7 @@ async def fill_sessions(world: World, proposers: tuple[str, ...]) -> None:
     """One upcoming session per proposer, each at its own time, so the card and proposer counts are as given."""
     def fill(conn: Any) -> None:
         for index, proposer in enumerate(proposers):
-            sessions.add(conn, card_id=world.card_id, guild_id=GUILD, channel_id=PLAY, message_id=f"98{index:02d}",
+            shown_session(conn, card_id=world.card_id, guild_id=GUILD, channel_id=PLAY, message_id=f"98{index:02d}",
                          starts_at=ONE + index * DAY, ends_at=ONE + index * DAY + 3600, proposer_id=proposer, now=NOW)
 
     await world.db.run(fill)
@@ -682,11 +690,11 @@ async def test_a_runoff_reaction_on_a_closed_runoff_is_removed_and_starts_nothin
     assert (await stored(world, runoff.id)).state == "closed"
     posts_before = len(session_posts(world.state))
 
-    await react(world, STARTER, RUNOFF, message=runoff.message_id)
+    await react(world, STARTER, RUNOFF, message=(await fluxer_seed.shown_message(world.db, runoff.id)))
 
     assert await runoff_of(world, runoff.id) is None
     assert len(session_posts(world.state)) == posts_before
-    assert (RUNOFF, STARTER) in reaction_removals(world.state, runoff.message_id)
+    assert (RUNOFF, STARTER) in reaction_removals(world.state, (await fluxer_seed.shown_message(world.db, runoff.id)))
 
 
 async def test_an_admin_runoff_while_the_card_has_an_open_poll_links_that_poll_to_the_admin_only(
@@ -784,7 +792,7 @@ async def test_a_runoff_started_first_blocks_scheduling_and_the_starter_is_linke
     assert len(session_posts(world.state)) == posts_before
     assert (await stored(world, parent)).session_id is None
     assert dm_contents(world.state, STARTER)[-1] == text.POLL_SCHEDULE_RUNOFF_EXISTS.format(
-        link=link_to(world, PLAY, runoff.message_id))
+        link=link_to(world, PLAY, (await fluxer_seed.shown_message(world.db, runoff.id))))
     assert await runoff_of(world, runoff.id) is None
 
 
@@ -835,7 +843,7 @@ async def test_the_calendar_on_a_closed_runoff_still_schedules_the_runoff_winner
     await world.post.drain()
     assert (await stored(world, runoff.id)).outcome == "winner"
 
-    await react(world, STARTER, SESSION, message=runoff.message_id)
+    await react(world, STARTER, SESSION, message=(await fluxer_seed.shown_message(world.db, runoff.id)))
 
     [(_session_id, proposer, starts_at, _message)] = await sessions_all(world)
     assert (proposer, starts_at) == (STARTER, ONE)
@@ -877,7 +885,7 @@ async def test_a_runoff_that_closed_with_no_winner_still_blocks_its_parent_from_
     await world.post.drain()
     assert closed is not None and closed.outcome == "none"
     assert (await stored(world, runoff.id)).outcome == "none"
-    link = link_to(world, PLAY, runoff.message_id)
+    link = link_to(world, PLAY, (await fluxer_seed.shown_message(world.db, runoff.id)))
 
     await react(world, STARTER, SESSION)
 

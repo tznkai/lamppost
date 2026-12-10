@@ -16,11 +16,13 @@ import pytest
 
 from fluxer_client.rest import FluxerREST
 from fluxer_client.roles import RoleCache
-from fluxer_panel import cards, follow_roles, subscriptions
-from fluxer_panel.cards import Card, FollowRole
-from fluxer_panel.config import Config
-from fluxer_panel.db import Database
-from fluxer_panel.follow_roles import (
+from tests.dbutil import open_test_db
+from lamppost_fluxer import follow_roles
+from lamppost.domain import cards, subscriptions
+from lamppost.domain.cards import Card, FollowRole
+from lamppost_fluxer.config import Config
+from lamppost.store.db import Database
+from lamppost_fluxer.follow_roles import (
     EnsureResult,
     Ensured,
     FollowDeps,
@@ -34,7 +36,7 @@ from fluxer_panel.follow_roles import (
     toggle_follow,
     zero_permissions,
 )
-from fluxer_panel.games import BotIdentity
+from lamppost_fluxer.games import BotIdentity
 from tests.fakes import FakeFluxerState, Override, Recorded, make_rest_app, wait_until
 
 TOKEN = "test.token"
@@ -80,7 +82,7 @@ async def session():
 
 @pytest.fixture
 async def db(tmp_path: Path):
-    database = Database.open(tmp_path / "panel.db")
+    database = open_test_db(tmp_path / "panel.db")
     try:
         yield database
     finally:

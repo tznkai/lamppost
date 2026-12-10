@@ -11,17 +11,19 @@ from pathlib import Path
 
 import pytest
 
-import fluxer_panel.db as dbmod
-from fluxer_panel import cards
-from fluxer_panel.cards import Address, ChannelLink
-from fluxer_panel.db import Database
+import lamppost.store.db as dbmod
+from tests.dbutil import open_test_db
+from tests.migration_util import open_at
+from lamppost.domain import cards
+from lamppost.domain.cards import Address, ChannelLink
+from lamppost.store.db import Database
 
 NOW = 1_800_000_000
 
 
 @pytest.fixture
 async def db(tmp_path: Path) -> AsyncIterator[Database]:
-    database = Database.open(tmp_path / "panel.db")
+    database = open_test_db(tmp_path / "panel.db")
     try:
         yield database
     finally:
@@ -42,12 +44,9 @@ async def _get(db: Database, card_id: int) -> cards.Card:
 
 async def test_v6_slots_migrate_to_slot_one_with_no_suffix(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     path = tmp_path / "panel.db"
-    real_migrations = dbmod.load_migrations()
-    assert [version for version, _ in real_migrations] == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    assert [version for version, _ in dbmod.load_migrations()] == list(range(1, len(dbmod.load_migrations()) + 1))
 
-    monkeypatch.setattr(dbmod, "load_migrations", lambda: real_migrations[:6])
-    monkeypatch.setattr(dbmod, "LATEST_VERSION", 6)
-    Database.open(path).close()
+    open_at(path, monkeypatch, core=6).close()
     with contextlib.closing(sqlite3.connect(path)) as c:
         c.execute("PRAGMA foreign_keys = ON")
         c.execute("INSERT INTO cards (slug, title, created_by, created_at, updated_at) VALUES ('mc', 'MC', '1001', 1, 1)")
@@ -59,8 +58,7 @@ async def test_v6_slots_migrate_to_slot_one_with_no_suffix(tmp_path: Path, monke
         c.execute("INSERT INTO card_address (card_id, host, port, public) VALUES (1, 'play.invalid', 25565, 1)")
         c.commit()
 
-    monkeypatch.undo()
-    database = Database.open(path)
+    database = open_at(path, monkeypatch, core=10)
     try:
         assert path.with_name(path.name + ".pre-v7").exists()
         version = await database.run(lambda c: c.execute("PRAGMA user_version").fetchone()[0])
@@ -68,7 +66,7 @@ async def test_v6_slots_migrate_to_slot_one_with_no_suffix(tmp_path: Path, monke
     finally:
         database.close()
 
-    assert version == dbmod.LATEST_VERSION == 10
+    assert version == 10
     assert card is not None
     assert card.voices == (ChannelLink("2001", "3001", "Lobby", True), None, None)
     assert card.text_channels == (ChannelLink("2001", "3101", "builds", True), ChannelLink("2001", "3102", None, False),

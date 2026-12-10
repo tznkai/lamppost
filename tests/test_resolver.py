@@ -1,18 +1,18 @@
 # SPDX-FileCopyrightText: 2026 K. Chen
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-"""Status resolution: the manager and probe state tables, the grace and alert rules, and next-action wording."""
+"""Status resolution: the manager and probe state tables, and the grace and alert rules."""
 
 import inspect
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import UTC, datetime
 
 import pytest
 
-from fluxer_panel import resolver
-from fluxer_panel.resolver import StatusKind, next_action_text, resolve, status_label
-from fluxer_panel.sources.base import (
+from lamppost.domain import resolver
+from lamppost.domain.resolver import StatusKind, resolve
+from lamppost_fluxer.status_text import status_label
+from lamppost_sources.base import (
     PlayerCounts,
-    PowerAction,
     PowerState,
     ProbeDetails,
     ProbeFailed,
@@ -23,12 +23,6 @@ OK_3_10 = ProbeResult(counts=PlayerCounts(online=3, max=10), details=ProbeDetail
 OK_2_8 = ProbeResult(counts=PlayerCounts(online=2, max=8), details=ProbeDetails())
 FAILED = ProbeFailed(reason="timeout")
 NOW = datetime(2026, 11, 2, 12, 0, tzinfo=UTC)
-
-
-@pytest.fixture
-def plain_text(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Pin the plain-text branch, which is kept for a future switch back."""
-    monkeypatch.setattr(resolver, "USE_TIMESTAMP_MARKUP", False)
 
 
 def run(
@@ -284,71 +278,3 @@ def test_resolve_has_no_schedule_parameter() -> None:
     assert set(inspect.signature(resolve).parameters) == {
         "has_manager", "power", "has_probe", "probe", "failing_since", "alert_sent", "now", "grace",
     }
-
-
-# AC4.6: next-action labels.
-def test_default_next_action_uses_timestamp_markup() -> None:
-    at = NOW + timedelta(minutes=30)
-    assert next_action_text(PowerAction(kind="restart", at=at), NOW) == f"Restarts <t:{int(at.timestamp())}:R>"
-
-
-@pytest.mark.usefixtures("plain_text")
-@pytest.mark.parametrize(
-    ("kind", "label"),
-    [("restart", "Restarts"), ("stop", "Goes to sleep"), ("kill", "Goes to sleep"), ("start", "Wakes up")],
-)
-def test_next_action_label_per_kind(kind: str, label: str) -> None:
-    action = PowerAction(kind=kind, at=NOW + timedelta(minutes=30))
-    assert next_action_text(action, NOW) == f"{label} in 30 min"
-
-
-@pytest.mark.usefixtures("plain_text")
-@pytest.mark.parametrize(
-    ("delta", "expected"),
-    [
-        (timedelta(0), "in 1 min"),          # the minutes floor
-        (timedelta(seconds=30), "in 1 min"),
-        (timedelta(minutes=1), "in 1 min"),
-        (timedelta(minutes=2), "in 2 min"),
-        (timedelta(minutes=119, seconds=59), "in 119 min"),
-        (timedelta(hours=2), "in 2 h"),       # minutes switch to hours at two hours
-        (timedelta(hours=5), "in 5 h"),
-        (timedelta(hours=23, minutes=59), "in 23 h"),
-    ],
-)
-def test_relative_time_thresholds(delta: timedelta, expected: str) -> None:
-    action = PowerAction(kind="stop", at=NOW + delta)
-    assert next_action_text(action, NOW) == f"Goes to sleep {expected}"
-
-
-@pytest.mark.usefixtures("plain_text")
-def test_one_day_away_uses_weekday_and_time_in_action_offset() -> None:
-    at = datetime(2026, 11, 3, 12, 0, tzinfo=UTC)
-    assert next_action_text(PowerAction(kind="restart", at=at), NOW) == "Restarts Tue 12:00"
-
-
-@pytest.mark.usefixtures("plain_text")
-def test_three_days_away_uses_offset_of_next_run_at() -> None:
-    at = datetime(2026, 11, 5, 13, 0, tzinfo=timezone(timedelta(hours=1)))
-    assert next_action_text(PowerAction(kind="start", at=at), NOW) == "Wakes up Thu 13:00"
-
-
-def test_timestamp_markup_is_relative_under_a_day(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(resolver, "USE_TIMESTAMP_MARKUP", True)
-    at = NOW + timedelta(minutes=30)
-    ts = int(at.timestamp())
-    assert next_action_text(PowerAction(kind="restart", at=at), NOW) == f"Restarts <t:{ts}:R>"
-
-
-def test_timestamp_markup_is_full_format_at_one_day(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(resolver, "USE_TIMESTAMP_MARKUP", True)
-    at = NOW + timedelta(days=1)
-    ts = int(at.timestamp())
-    assert next_action_text(PowerAction(kind="start", at=at), NOW) == f"Wakes up <t:{ts}:f>"
-
-
-def test_timestamp_markup_just_under_a_day_is_relative(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(resolver, "USE_TIMESTAMP_MARKUP", True)
-    at = NOW + timedelta(days=1) - timedelta(seconds=1)
-    ts = int(at.timestamp())
-    assert next_action_text(PowerAction(kind="stop", at=at), NOW) == f"Goes to sleep <t:{ts}:R>"

@@ -7,11 +7,11 @@ from __future__ import annotations
 
 import pytest
 
-from fluxer_panel import render, text
-from fluxer_panel.cards import Address, ChannelLink, Location
-from fluxer_panel.config import INSTANCE_URL_MAX
-from fluxer_panel.resolver import CardStatus, StatusKind
-from fluxer_panel.sources.base import PlayerCounts, ProbeDetails
+from lamppost_fluxer import render, text
+from lamppost.domain.cards import Address, ChannelLink, Location
+from lamppost_fluxer.config import INSTANCE_URL_MAX
+from lamppost.domain.resolver import CardStatus, StatusKind
+from lamppost_sources.base import PlayerCounts, ProbeDetails
 from tests.fakes import instance_url_of_length, instance_url_of_units
 from tests.test_render import fields_of, make_card
 

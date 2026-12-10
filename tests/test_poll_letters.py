@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import pytest
 
-from fluxer_panel import poll_letters, polls
+from lamppost.domain import poll_letters, polls
 
 
 def test_single_letters_cover_the_alphabet() -> None:

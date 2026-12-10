@@ -1,14 +1,15 @@
 <!-- SPDX-FileCopyrightText: 2026 K. Chen -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 
-# Fluxer activity panel
+# LampPost
 
+LampPost keeps game-server status cards, sessions and polls in Fluxer.
 
 This project holds two Python packages under `src/`:
 
 - `fluxer_client`: a panel-agnostic Fluxer client with REST, gateway, role cache
   and snowflake id helpers.
-- `fluxer_panel`: the activity panel bot built on `fluxer_client`.
+- `lamppost_fluxer`: the LampPost bot built on `fluxer_client`.
 
 Configuration comes from environment variables. See `.env.example` for the names. The code
 never loads `.env`; the operator sources it in the shell.
@@ -21,10 +22,12 @@ Outside of this section of the README, including the rest of this file, this pro
 
 ## Bot setup
 
-The operator does these steps in the Fluxer community the panel serves:
+The operator does these steps in the Fluxer community LampPost serves:
 
 1. Give the bot these permissions. Manage Roles creates follow roles and adds or removes a member's follow role.
    Manage Messages removes a member's reaction after a press. Add Reactions lets the bot seed the buttons.
+   Attach Files (`ATTACH_FILES`) lets the bot post the weekly heatmap image. Without it, no heatmap image shows in that
+   channel (see Player statistics).
    Fluxer has no "Mention Roles" permission: a follow role is pinged only while it is mentionable.
 2. Place the bot's top role above every follow role it changes. A role at or above the bot is refused. Fluxer
    answers that refusal with the same 403 as a missing permission, so the bot checks the hierarchy before it acts.
@@ -121,15 +124,132 @@ Polls (see Polls under Cards). Every one has a default, so none is required. A b
 
 `POLL_INTERVAL_SECONDS` is the poller's tick, not a poll setting.
 
+### Player statistics
+
+Each live server with a probe is sampled after each evaluation. Samples are swept into 15-minute buckets, which are
+kept for 14 days, and each finished bucket is folded into a weekly grid of weekday and quarter-hour slots that is kept
+for good. The weekly report reads that grid. These variables tune it:
+
+- `STATS_CARRY_SECONDS` (default `180`): how long a player count holds after its sample. A failed sample never extends
+  it, and time past the hold is a gap, not zero players.
+- `STATS_SAMPLE_RETENTION_SECONDS` (default `172800`, 48 hours): how long raw samples are kept. It must be at least
+  900 + 60 + `STATS_CARRY_SECONDS` (the bucket, the sweep grace and the carry), so `1140` with the default carry. A smaller
+  value, or one that is not a positive integer, is refused at start-up with exit 2.
+- `STATS_HEATMAP_BLOCKS` (default `02:00,08:00,15:00-24:00/15m`): the blocks of the weekly heatmap, as comma-separated
+  quarter-hour boundaries or `HH:MM-HH:MM/<N>m` ranges, strictly increasing. A range may start at `00:00` and end at
+  `24:00`; midnight adds no boundary, and a plain `00:00` is refused.
+- `STATS_WEEKLY_AT` (default `MON 09:00`): the local weekday and time of the weekly report, as a three-letter day and
+  `HH:MM`. Each week's report is claimed once, so a restart never posts it twice.
+- `STATS_ANNOUNCE_CHANNEL_ID` (default: `GAMES_CHANNEL_ID`): where the weekly announcement goes. The announcement is sent
+  only when a report was shown.
+
+Time zone: grid cells fold into the weekday and slot of the zone in force at the time, using `SESSION_TIME_ZONE`.
+Changing that zone does not re-fold the cells already in the grid.
+
+Weekly heatmap: each week the bot draws a PNG heatmap of the average player count by weekday and time block, and
+uploads it to every card and active copy. The heatmap needs Pillow, the optional extra: `pip install 'lamppost[draw]'`.
+The bot runs without it: the heatmap and its announcement are skipped, and `heatmap_unavailable` is logged once.
+The weekly edit is refused when the bot lacks Attach Files in that channel (`ATTACH_FILES`), or when Fluxer rejects
+the file. Then the surface gets one fallback image message in its own channel, and the previous week's fallback is
+deleted. The fallback is an upload too, so in a channel without Attach Files it is refused as well and no image shows
+there. The admins get one DM per week that says how many channels got a fallback image and how many could not show the
+image at all, with a reminder to check Attach Files. A card or copy that is posted again carries the stored image. In a
+channel that refuses the upload it is posted without the image, and a copy is not paused for that refusal. When the
+heatmap is on the cards, the announcement is a short message that mentions nobody, sent to
+`STATS_ANNOUNCE_CHANNEL_ID`.
+
 Hand-run tools only (`tools/live/`, see `CLAUDE.md`): `LIVE_GUILD_ID`, `LIVE_CHANNEL_ID`,
 `LIVE_USER_ID`, `LIVE_ROLE_ID`, `LIVE_HIGH_ROLE_ID`, `LIVE_PTERO_SERVERS`, `LIVE_PROBES`,
 `LIVE_VOICE_CHANNEL_ID` and `LIVE_OTHER_GUILD_ID`. The
 bot never reads them. `.env.example` lists them all.
 
+### Web applet
+
+`python -m lamppost_web` serves a read-only statistics view of the bot's database, as a single page in the browser.
+
+What it shows:
+
+- A server picker, listing each server by its title and kind.
+- "Players over time": the last 14 days of 15-minute buckets for the chosen servers, shown as the mean, median, minimum
+  or maximum.
+- "Typical week": a weekday-by-time heatmap of the player counts, from the long-term grid or from the last 14 days.
+  The page can filter the servers by kind and the weekdays by hour window. The block editor re-blocks the day, and the
+  "copy template" button gives a `STATS_HEATMAP_BLOCKS` value for the blocks it shows.
+- The page's controls cross-filter the chart and the heatmap, and a brush or a slider zooms the time axis. The view is
+  kept in the URL hash, so a link restores it.
+
+It shows titles only. The API returns each server's id, title and kind, and never a host, an address, a port or a
+player name.
+
+Install and run it:
+
+```
+pip install 'lamppost[web]'
+DATA_DIR=/var/lib/lamppost SESSION_TIME_ZONE=Europe/London python -m lamppost_web
+```
+
+Running it is what "on" means. There is no setting in the bot for it, and the page is served only while the process runs.
+Stop the process to turn it off.
+
+Variables. The applet reads the bot's own variables, with the same defaults, and never needs `FLUXER_TOKEN`:
+
+- `DATA_DIR` (default `data`) and `DB_PATH` (default `DATA_DIR/panel.db`): the database to read.
+- `SESSION_TIME_ZONE` (required, as for the bot): an IANA zone name. The grid is folded and shown in this zone.
+- `STATS_HEATMAP_BLOCKS` (default `02:00,08:00,15:00-24:00/15m`): the default blocks, and the value "copy template"
+  is written against.
+- `POLL_INTERVAL_SECONDS` (default `60`): the bot's poll interval. The applet only reports it through the API.
+- `LOG_LEVEL` (default `INFO`).
+- `WEB_BIND` (default `127.0.0.1`): the address to listen on, an IP address or `localhost`.
+- `WEB_PORT` (default `8086`): the port, from 1 to 65535.
+
+A bad value exits 2 and the message names the variable, never its value. `.env.example` lists the same variables.
+
+Access control. The applet has no login of its own. Put forward authentication in front of it, such as a reverse proxy
+that checks the user before it passes the request on. It binds to `127.0.0.1` by default. A `WEB_BIND` on any other
+address makes the page reachable without that check, so only do that behind the proxy.
+
+Read-only. The database is opened with `mode=ro` and `PRAGMA query_only`, and the applet never writes to it. It never
+creates the database file: a missing database is refused. Because the bot's database is in WAL mode, a read-only open can create the
+`-wal` and `-shm` side files in `DATA_DIR`. Run the applet as the bot's OS user, or as a user that can write to
+`DATA_DIR`. Side files owned by another user can block the bot from writing.
+
+Exit codes and log events. The process writes JSON logs to stdout.
+
+- `2`: a configuration error, or any command-line argument. The message goes to stderr and names the variable. No log
+  event is written.
+- `1`: the address could not be bound (in use, or not permitted). The log has `web_bind_failed`, and no address.
+- `3`: the database refused the applet, and the file is left as it is. The log has one of these events:
+  `web_database_missing` (no file at the path), `web_database_unavailable` (the file is not a readable SQLite
+  database), or `web_schema_mismatch` (the core schema version in the database is not the one this build was made for;
+  the record's `code` is the version found). For a mismatch, run the applet from the same LampPost version as the bot.
+- Each request writes one `web_request` log record with its status and duration only. The request paths and queries are
+  not logged, and the aiohttp access log is off.
+- While it runs, every request checks the schema again. A mismatch, a database error or any other error gives that request
+  a 503 (`schema_mismatch`, `database_unavailable`) or a 500 (`request_failed`), with one log event (`web_schema_mismatch`
+  with the `code` found, `web_database_error` or `web_request_failed`) whose `reason` is the exception's type name. The
+  aiohttp library's own log records are rewritten to `web_protocol_error`, so a malformed request writes no client address
+  and no request bytes.
+
+Smoke check. `tools/live/web_smoke.py` is a hand-run browser check of the page under its strict policy. It seeds a
+temporary data directory with synthetic servers and 15 days of samples, starts the applet on localhost, and drives
+headless Chromium through the explorer: the load, a CSP positive control, the filters, the slider zoom, the brush, a
+heatmap cell, the hash restore (dates, weekdays and hours included), the copy-template button, the status line of a
+failed request and a heatmap of a grid with no data. It prints one PASS or FAIL line per check, and it fails on any
+console error, page error or policy violation, apart from the CSP reports that its own checks cause on purpose. It does not read a `.env` file, and CI never runs it. To run it:
+
+```
+uv pip install --python .venv/bin/python -e '.[smoke]'
+.venv/bin/playwright install chromium
+.venv/bin/python tools/live/web_smoke.py
+```
+
+The exit codes are 0 when every check passes, 1 when a check fails or the run errors, and 2 when Playwright or Chromium is
+missing.
+
 ## Commands
 
-- `python -m fluxer_panel run` (the default) connects to Fluxer and runs the bot.
-- `python -m fluxer_panel purge` runs one retention purge, writes the status file and exits.
+- `python -m lamppost_fluxer run` (the default) connects to Fluxer and runs the bot.
+- `python -m lamppost_fluxer purge` runs one retention purge, writes the status file and exits.
   It needs the same configuration as the bot (`FLUXER_TOKEN`, the instance URL and
   `ADMIN_USER_IDS` are all required), but it never connects to Fluxer. It exits 0 when the
   purge succeeded, 1 when it failed (the log has `purge_failed`), 2 on a configuration error
@@ -360,11 +480,13 @@ message. The board is laid out for the desktop and web clients. Phones show the 
                                             mode=local or both runs its own sessions and polls there
 !card unsubscribe <slug> <channel>         deletes that copy and stops posting there
 !card interactions on|off [slug]           turns the reaction taps off or on, for every card or for one
+!card stats adopt <new> <old>              moves an archived card's player statistics into a live card
 !card help                                 the subcommands and the field names
 !card help fields                          each field, its format and its limits
 ```
 
-The last argument takes the rest of the line, so no quoting is needed. `!card help` and
+The last argument takes the rest of the line, so no quoting is needed. `!card stats adopt <new> <old>` adds an archived card's player statistics to a live card and then deletes the
+archived card's own statistics, so each archived card can be adopted once. The new card must not be archived. `!card help` and
 `!card help fields` are the replies to read when you forget a format or a limit.
 
 ### Wake requests
@@ -583,11 +705,11 @@ Every reply names the field and the rule, never the value you sent. Replies use 
 
 ## Adding a host manager or probe
 
-Plugins are modules in `src/fluxer_panel/sources/`.
+Plugins are modules in `src/lamppost_sources/`.
 
-1. Write a module that implements a protocol from `sources/base.py`: `HostManager` (`kind`,
+1. Write a module that implements a protocol from `lamppost_sources/base.py`: `HostManager` (`kind`,
    `validate_ref`, `power_state`, `next_power_action`) or `Probe` (`kind`, `probe`).
-2. Add one line to `MANAGER_PLUGINS` or `PROBES` in `sources/registry.py`. A manager plugin is
+2. Add one line to `MANAGER_PLUGINS` or `PROBES` in `lamppost_sources/registry.py`. A manager plugin is
    `ManagerPlugin(create, ref_hint)`: `create` returns `None` when its settings are absent, and `ref_hint` is the
    ref's shape for the card help (for example `<8-character server id>`). A manager module therefore also exposes a
    `REF_HINT` string. A blank hint is refused.
@@ -605,6 +727,9 @@ uv venv -p 3.12 .venv
 uv pip install --python .venv/bin/python -e '.[dev]'
 ```
 
+The weekly heatmap uses Pillow, the `draw` extra. A wheel install takes it with `pip install 'lamppost[draw]'`. The bot
+runs without it; only the heatmap is skipped.
+
 Run the three checks:
 
 ```sh
@@ -615,17 +740,17 @@ Run the three checks:
 
 ## Exit 3: database refused
 
-The panel opens its SQLite database before it connects to Fluxer. If the database
+LampPost opens its SQLite database before it connects to Fluxer. If the database
 cannot be used safely, it exits with code 3 and logs one of these events. Nothing is
 connected and the file is not written to except as described.
 
 - **`db_quarantined` or `db_quarantine_pending`**: the database was corrupt (or failed
-  its integrity check). The panel moved `panel.db` (and any `-wal`, `-shm` or `-journal` files) to
-  `panel.db.corrupt`, or `.corrupt.1` and so on on repeat. The panel refuses every
+  its integrity check). LampPost moved `panel.db` (and any `-wal`, `-shm` or `-journal` files) to
+  `panel.db.corrupt`, or `.corrupt.1` and so on on repeat. LampPost refuses every
   start until the operator acts. Either restore `panel.db` from `panel.db.corrupt` if
   that file is recoverable, from a `panel.db.pre-v<N>` backup, or from an external
   backup; or move the `panel.db.corrupt*` files out of the data directory. Starting
-  with an empty database is always a deliberate operator choice: the panel never
+  with an empty database is always a deliberate operator choice: LampPost never
   creates one on its own while quarantined files are present.
 - **`db_schema_newer`**: the database was written by a newer version of the code (its
   schema version is higher than this build knows). The file is left unchanged. Deploy
@@ -633,7 +758,7 @@ connected and the file is not written to except as described.
   the newer release should be redeployed).
 - **`db_unavailable`**: the database, or the data directory it lives in, cannot be read or
   written by this process, or the database could not be used. The file was not touched.
-  The panel checks that it can write the database before it connects, so this covers:
+  LampPost checks that it can write the database before it connects, so this covers:
   - the data directory is not readable, writable and searchable by this process. The panel
     needs to read it to look for quarantined files, and to write and search it to create
     `panel.db`, `panel.db-wal` and `panel.db-shm`. This includes a missing database in a
@@ -645,19 +770,53 @@ connected and the file is not written to except as described.
   - another connection holding the write lock for longer than 5 seconds. Stop the other
     process, then start again.
   - a `panel.db-journal` file next to `panel.db`. This is a pre-WAL rollback journal left
-    behind by an interrupted transaction, and the panel refuses to read past it. The panel
+    behind by an interrupted transaction, and LampPost refuses to read past it. LampPost
     does not roll it back itself. Open the database once with a read-write SQLite client (for
     example the `sqlite3` shell, where it is installed, running `PRAGMA user_version;`). That
     open rolls the journal back and removes it. Do not delete the journal by hand.
 
-The panel does not prevent a second instance from running against the same database.
-Running two panels against one database is unsupported.
+LampPost does not prevent a second instance from running against the same database.
+Running two LampPost bots against one database is unsupported.
 
 Exit 1 with a `fatal_error` event means something else failed while opening the database,
 such as the data directory could not be created (for example, its parent is a regular file).
 That is not a refusal and does not quarantine anything.
 
 ## Release notes
+
+### v0.6.0
+
+- The project was called Fluxer Activity Panel up to v0.5.0. It is now renamed LampPost. Its distribution and package
+  names are `lamppost` and `lamppost_fluxer`. Existing cards, sessions, polls and settings carry over, and no
+  configuration change is required.
+- Player statistics. Each evaluation of a server with a probe records a player sample. The samples become 15-minute
+  buckets and a long-term weekday grid (see Player statistics). Once a week, at `STATS_WEEKLY_AT`, every card and
+  active copy gets a heatmap image of its typical week, and one "weekly stats updated" message goes to
+  `STATS_ANNOUNCE_CHANNEL_ID` (the games channel by default), mentioning nobody. The image needs Pillow, the optional
+  `lamppost[draw]` extra; without it the weekly image is skipped and everything else works. The bot needs Attach Files
+  (`ATTACH_FILES`) for the image. `!card stats adopt <new> <old>` moves an archived server's grid into a re-added one.
+- New optional variables: `STATS_CARRY_SECONDS`, `STATS_SAMPLE_RETENTION_SECONDS`, `STATS_HEATMAP_BLOCKS`,
+  `STATS_WEEKLY_AT` and `STATS_ANNOUNCE_CHANNEL_ID`. Their defaults work as they are.
+- Web applet. `python -m lamppost_web` (the optional `lamppost[web]` extra) serves a read-only page of the statistics
+  as its own process, bound to `127.0.0.1:8086` by default (`WEB_BIND`, `WEB_PORT`). It has no login, so put forward
+  auth in front of it if it is reachable by others (see Web applet).
+- Back up the database before upgrading. The bot also writes a `.pre-v11` copy beside the database before it applies
+  the migrations. The core schema moves to 16, and the Fluxer message ids move into the bot's own tables (component
+  `fluxer`, version 5). v0.5.0 refuses the upgraded database (exit 3, reason `schema_newer`) and leaves the file
+  unchanged, so a downgrade means restoring the `.pre-v11` backup.
+- Log changes: the poll event `poll_reaction` is now `poll_action`, and `subscription_paused` logs the channel as
+  `place_id`.
+
+#### Upgrading from Fluxer Activity Panel
+
+- The package and distribution names are now `lamppost_fluxer` and `lamppost`. `python -m fluxer_panel` still works
+  and logs `deprecated_entry_point` once. `python -m lamppost_fluxer` is the new entry point, so update any service
+  command to use it.
+- Environment variable names, `DATA_DIR`, `panel.db` and `purge-status.json` are unchanged. The bot still opens the
+  same database and writes the same status file, so the data does not move.
+- The public repository is renamed from `fluxer-activity-panel` to `lamppost`. Update an existing clone with
+  `git remote set-url origin <new-repository-url>`.
+- The gateway identify name is now `lamppost`, which is how the bot describes itself to Fluxer.
 
 ### v0.5.0
 

@@ -17,23 +17,33 @@ import pytest
 
 from fluxer_client import events
 from fluxer_client.roles import RoleCache
-from fluxer_panel import card_commands, cards, mirrors, play_now, polls, rsvp, sessions, subscriptions, text
-from fluxer_panel.db import Database
-from fluxer_panel.dm_backoff import DmBackoff
-from fluxer_panel.dm_router import NonAdminLimiter
-from fluxer_panel.games import BotIdentity, GamesGuild
-from fluxer_panel.interactions import Interactions
-from fluxer_panel.mirror_backfill import MirrorBackfill
-from fluxer_panel.mirror_post import MirrorPost
-from fluxer_panel.pacer import ChannelPacer
-from fluxer_panel.poll_close import PollCloser
-from fluxer_panel.poll_flow import PollFlow
-from fluxer_panel.poll_post import PollPost
-from fluxer_panel.presses import FOLLOW_EMOJI, PLAY_NOW_EMOJI, POLL_EMOJI, SESSION_EMOJI, WAKE_EMOJI, Presses
-from fluxer_panel.seeding import Seeder
-from fluxer_panel.session_commands import SessionCommands
-from fluxer_panel.session_flow import SessionFlow
-from fluxer_panel.session_post import SessionPost
+from tests import fluxer_seed
+from tests.binding_util import add_play_now
+from tests.dbutil import open_test_db
+from lamppost_fluxer.admin import admins_of
+from lamppost.domain import polls
+from lamppost.ports import Done
+from lamppost.usecases import polls as uc
+from lamppost_fluxer import bindings, card_commands, mirrors, text, rsvp_reactions, poll_view
+from lamppost.domain import sessions
+from tests.session_util import shown_session
+from lamppost.domain import cards, subscriptions
+from lamppost.store.db import Database
+from lamppost.domain.dm_backoff import DmBackoff
+from lamppost.domain.policy import NonAdminLimiter
+from lamppost_fluxer.games import BotIdentity, GamesGuild
+from lamppost_fluxer.interactions import Interactions
+from lamppost_fluxer.mirror_backfill import MirrorBackfill
+from lamppost_fluxer.mirror_post import MirrorPost
+from lamppost_fluxer.pacer import ChannelPacer
+from lamppost_fluxer.poll_close import PollCloser
+from lamppost_fluxer.poll_flow import PollFlow
+from lamppost_fluxer.poll_post import PollPost
+from lamppost_fluxer.presses import FOLLOW_EMOJI, PLAY_NOW_EMOJI, POLL_EMOJI, SESSION_EMOJI, WAKE_EMOJI, Presses
+from lamppost_fluxer.seeding import Seeder
+from lamppost_fluxer.session_commands import SessionCommands
+from lamppost_fluxer.session_flow import SessionFlow
+from lamppost_fluxer.session_post import SessionPost
 from tests.fakes import FakeFluxerState, Override, make_rest_app, wait_until
 from tests.test_card_commands import DM_MESSAGES, World, build
 
@@ -83,7 +93,7 @@ async def never(_seconds: float) -> None:
 
 @pytest.fixture
 async def db(tmp_path: Path) -> AsyncIterator[Database]:
-    database = Database.open(tmp_path / "panel.db")
+    database = open_test_db(tmp_path / "panel.db")
     try:
         yield database
     finally:
@@ -191,12 +201,12 @@ def dm_texts(world: World, user_id: str) -> list[str]:
 
 async def seed_scope(world: World, card_id: int, sub_id: int) -> dict[str, int]:
     """Rows the scope owns: an upcoming session with one attendee going, an open poll, a live play-now post, and one
-    mirror of a home session. Each is set up through the Phase 1 stores."""
+    mirror of a home session. Each is set up through the session and poll stores."""
     def seed(conn: Any) -> dict[str, int]:
-        home = sessions.add(conn, card_id=card_id, guild_id=GAMES, channel_id=GAMES_CH, message_id=HOME_MSG,
+        home = shown_session(conn, card_id=card_id, guild_id=GAMES, channel_id=GAMES_CH, message_id=HOME_MSG,
                             starts_at=STARTS, ends_at=STARTS + 3600, proposer_id=ADMIN, now=NOW,
                             location_text="Hall A")
-        scope_session = sessions.add(conn, card_id=card_id, guild_id=FAR, channel_id=FAR_COPY,
+        scope_session = shown_session(conn, card_id=card_id, guild_id=FAR, channel_id=FAR_COPY,
                                      message_id=SCOPE_SESSION_MSG, starts_at=STARTS, ends_at=STARTS + 3600,
                                      proposer_id=ADMIN, now=NOW, location_text="Hall B", scope_sub_id=sub_id)
         for session_id in (home, scope_session):
@@ -205,17 +215,17 @@ async def seed_scope(world: World, card_id: int, sub_id: int) -> dict[str, int]:
             sessions.add_presence(conn, row, ADMIN, "going", NOW)
             sessions.add_presence(conn, row, ATTENDEE, "going", NOW)
             sessions.recompute(conn, row, None, NOW)
-        poll = polls.create(conn, card_id=card_id, guild_id=FAR, channel_id=FAR_COPY, message_id=SCOPE_POLL_MSG,
+        poll = fluxer_seed.create_poll(conn, card_id=card_id, guild_id=FAR, channel_id=FAR_COPY, message_id=SCOPE_POLL_MSG,
                             starter_id=ADMIN, kind="approval", parent_poll_id=None, now=NOW, closes_at=NOW + 86400,
                             ballot_size=6, options=[(STARTS, "offered"), (STARTS + 3600, "offered")],
                             recipients=[ATTENDEE], scope_sub_id=sub_id)
         assert poll is not None
-        live = play_now.add(conn, card_id=card_id, guild_id=FAR, channel_id=FAR_PLAY, message_id=PLAY_NOW_MSG,
+        live = add_play_now(conn, card_id=card_id, guild_id=FAR, channel_id=FAR_PLAY, message_id=PLAY_NOW_MSG,
                             presser_id=PLAYER, offers_wake=False, now=NOW, expires_at=NOW + 3600,
                             scope_sub_id=sub_id)
         mirrors.add(conn, sub_id=sub_id, channel_id=FAR_COPY, message_id=MIRROR_MSG, kind="session",
                     object_id=home, content_hash=None)
-        subscriptions.set_message(conn, card_id, FAR_COPY, COPY_MSG, "c" * 64)
+        fluxer_seed.copy(conn, card_id, FAR_COPY, COPY_MSG, "c" * 64)
         return {"home": home, "scope_session": scope_session, "poll": poll, "play_now": live}
     return await world.db.run(seed)
 
@@ -408,7 +418,7 @@ async def test_leaving_local_for_redirect_ends_the_scope_and_keeps_the_role(mode
     assert home is not None and home.state == "upcoming"
     poll = await modes_world.db.run(lambda c: polls.get(c, ids["poll"]))
     assert poll is not None and (poll.state, poll.outcome) == ("closed", "none")
-    assert await modes_world.db.run(lambda c: play_now.get_live_by_message(c, PLAY_NOW_MSG)) is None
+    assert await modes_world.db.run(lambda c: bindings.live_play_now_for_message(c, PLAY_NOW_MSG)) is None
     assert await modes_world.db.run(lambda c: mirrors.get_by_message_id(c, MIRROR_MSG)) is None
     assert (FAR_COPY, MIRROR_MSG) in modes_world.state.deleted
     assert dm_texts(modes_world, ATTENDEE)          # the attendee of the cancelled session is told
@@ -461,7 +471,7 @@ async def test_unsubscribe_cleans_the_scope_deletes_its_history_and_keeps_the_ro
     assert (FAR_COPY, COPY_MSG) in modes_world.state.deleted
     assert await modes_world.db.run(lambda c: sessions.get(c, ids["scope_session"])) is None
     assert await modes_world.db.run(lambda c: polls.get(c, ids["poll"])) is None
-    assert await modes_world.db.run(lambda c: play_now.get_live_by_message(c, PLAY_NOW_MSG)) is None
+    assert await modes_world.db.run(lambda c: bindings.live_play_now_for_message(c, PLAY_NOW_MSG)) is None
     assert await sub_of(modes_world, card.id) is None
     assert await modes_world.db.run(lambda c: sessions.get(c, ids["home"])) is not None   # home rows untouched
     assert deletes_to(modes_world, "/roles") == []
@@ -518,10 +528,10 @@ async def seed_home(world: World, card_id: int) -> tuple[int, int]:
     """An upcoming home session and an open home poll: the objects a both copy's back-fill mirrors. The poll's one
     recipient must get no ballot from the back-fill. Returns (session id, poll id)."""
     def seed(conn: Any) -> tuple[int, int]:
-        session_id = sessions.add(conn, card_id=card_id, guild_id=GAMES, channel_id=GAMES_CH, message_id=HOME_MSG,
+        session_id = shown_session(conn, card_id=card_id, guild_id=GAMES, channel_id=GAMES_CH, message_id=HOME_MSG,
                                   starts_at=STARTS, ends_at=STARTS + 3600, proposer_id=ADMIN, now=NOW,
                                   location_text="Hall A")
-        poll_id = polls.create(conn, card_id=card_id, guild_id=GAMES, channel_id=GAMES_CH, message_id=HOME_POLL_MSG,
+        poll_id = fluxer_seed.create_poll(conn, card_id=card_id, guild_id=GAMES, channel_id=GAMES_CH, message_id=HOME_POLL_MSG,
                                starter_id=ADMIN, kind="approval", parent_poll_id=None, now=NOW,
                                closes_at=NOW + 86400, ballot_size=6, options=[(STARTS, "offered"),
                                                                              (STARTS + 3600, "offered")],
@@ -590,8 +600,8 @@ async def test_back_fill_reactions_run_after_the_card_lock_is_released(modes_wor
     await modes_world.run(f"!card subscribe mc {FAR} {FAR_COPY} mode=local")
     session_id, _ = await seed_home(modes_world, card.id)
     state = modes_world.state
-    mirror_message = str(state.next_message_id)      # the back-fill's first post: the session mirror
-    key = f"PUT /api/v1/channels/{FAR_COPY}/messages/{mirror_message}/reactions/{rsvp.GOING_EMOJI}/@me"
+    fluxer_mirror_message = str(state.next_message_id)      # the back-fill's first post: the session mirror
+    key = f"PUT /api/v1/channels/{FAR_COPY}/messages/{fluxer_mirror_message}/reactions/{rsvp_reactions.GOING_EMOJI}/@me"
     state.gates[key] = asyncio.Event()
     subscribe = asyncio.create_task(modes_world.run(f"!card subscribe mc {FAR} {FAR_COPY} mode=both"))
     try:
@@ -605,7 +615,7 @@ async def test_back_fill_reactions_run_after_the_card_lock_is_released(modes_wor
     sub = await sub_of(modes_world, card.id)
     assert sub is not None
     session_mirror = await modes_world.db.run(lambda c: mirrors.get(c, "session", session_id, sub.id))
-    assert session_mirror is not None and session_mirror.message_id == mirror_message
+    assert session_mirror is not None and session_mirror.message_id == fluxer_mirror_message
 
 
 async def test_both_to_local_to_both_posts_the_session_mirror_again(modes_world: World) -> None:
@@ -642,7 +652,7 @@ async def test_interactions_on_seeds_a_local_copy_with_its_mode_set(modes_world:
     await modes_world.run(f"!card subscribe mc {FAR} {FAR_COPY} mode=local")
     sub = await sub_of(modes_world, card.id)
     assert sub is not None
-    await modes_world.db.run(lambda c: subscriptions.set_message(c, card.id, FAR_COPY, COPY_MSG, "a" * 64))
+    await modes_world.db.run(lambda c: fluxer_seed.copy(c, card.id, FAR_COPY, COPY_MSG, "a" * 64))
     await modes_world.run("!card interactions off")
     modes_world.state.requests.clear()
 
@@ -659,7 +669,7 @@ async def test_a_redirect_copy_loses_its_bell_when_its_role_step_fails_on_switch
     sub = await sub_of(modes_world, card.id)
     assert sub is not None and sub.mode == "redirect"
     await modes_world.db.run(lambda c: cards.set_follow_role(c, card.id, GAMES, "7300"))
-    await modes_world.db.run(lambda c: subscriptions.set_message(c, card.id, FAR_COPY, COPY_MSG, "b" * 64))
+    await modes_world.db.run(lambda c: fluxer_seed.copy(c, card.id, FAR_COPY, COPY_MSG, "b" * 64))
     modes_world.state.reactions[(FAR_COPY, COPY_MSG)] = {FOLLOW_EMOJI: [BOT]}
     modes_world.state.overrides[f"POST {ROLES}"] = Override(403, FORBIDDEN)
 
@@ -704,8 +714,8 @@ async def test_a_channel_change_on_a_both_copy_moves_its_mirrors_to_the_new_chan
 async def test_the_moved_mirrors_reactions_run_after_the_card_lock_is_released(modes_world: World) -> None:
     card, _sub, _session_id = await enter_both_with_home_objects(modes_world)
     state = modes_world.state
-    mirror_message = str(state.next_message_id)      # the move's first post: the session mirror in the new channel
-    key = f"PUT /api/v1/channels/{FAR_LOCAL}/messages/{mirror_message}/reactions/{rsvp.GOING_EMOJI}/@me"
+    fluxer_mirror_message = str(state.next_message_id)      # the move's first post: the session mirror in the new channel
+    key = f"PUT /api/v1/channels/{FAR_LOCAL}/messages/{fluxer_mirror_message}/reactions/{rsvp_reactions.GOING_EMOJI}/@me"
     state.gates[key] = asyncio.Event()
     change = asyncio.create_task(modes_world.run(f"!card subscribe mc {FAR} {FAR_COPY} channel={FAR_LOCAL}"))
     try:
@@ -745,6 +755,50 @@ async def test_a_mirror_refused_on_the_move_is_named_in_the_reply(modes_world: W
     assert f"<#{FAR_COPY}>" in reply.payload["content"]
     new = await modes_world.db.run(lambda c: mirrors.get(c, "session", session_id, sub.id))
     assert new is not None and new.channel_id == FAR_LOCAL
+
+
+async def moved_mirror_refused(world: World) -> None:
+    """A both copy whose mirror now sits in its local channel (FAR_LOCAL, not its own FAR_COPY), and that channel refuses
+    the mirror's delete with a 403."""
+    _card, sub, session_id = await enter_both_with_home_objects(world)
+    await world.run(f"!card subscribe mc {FAR} {FAR_COPY} channel={FAR_LOCAL}")
+    moved = await world.db.run(lambda c: mirrors.get(c, "session", session_id, sub.id))
+    assert moved is not None and moved.channel_id == FAR_LOCAL
+    world.state.overrides[f"DELETE /api/v1/channels/{FAR_LOCAL}/messages/{moved.message_id}"] = Override(403, FORBIDDEN)
+
+
+def last_reply(world: World) -> str:
+    return world.state.requests_to(DM_MESSAGES)[-1].payload["content"]
+
+
+async def test_a_refused_mirror_is_named_by_its_local_channel_when_a_both_copy_goes_redirect(modes_world: World) -> None:
+    await moved_mirror_refused(modes_world)
+
+    await modes_world.run(f"!card subscribe mc {FAR} {FAR_COPY} mode=redirect")
+
+    reply = last_reply(modes_world)
+    assert card_commands._mirrors_left_line((FAR_LOCAL,)) in reply
+    assert card_commands._mirrors_left_line((FAR_COPY,)) not in reply
+
+
+async def test_a_refused_mirror_is_named_by_its_local_channel_when_a_both_copy_goes_local(modes_world: World) -> None:
+    await moved_mirror_refused(modes_world)
+
+    await modes_world.run(f"!card subscribe mc {FAR} {FAR_COPY} mode=local")
+
+    reply = last_reply(modes_world)
+    assert card_commands._mirrors_left_line((FAR_LOCAL,)) in reply
+    assert card_commands._mirrors_left_line((FAR_COPY,)) not in reply
+
+
+async def test_a_refused_mirror_is_named_by_its_local_channel_when_a_both_copy_is_unsubscribed(modes_world: World) -> None:
+    await moved_mirror_refused(modes_world)
+
+    await modes_world.run(f"!card unsubscribe mc {FAR} {FAR_COPY}")
+
+    reply = last_reply(modes_world)
+    assert card_commands._mirrors_left_line((FAR_LOCAL,)) in reply
+    assert card_commands._mirrors_left_line((FAR_COPY,)) not in reply
 
 
 # A far vote and a far RSVP made through a both copy keep their home roster and tally when the copy goes local ---
@@ -791,7 +845,7 @@ async def flows(db: Database, session: aiohttp.ClientSession, aiohttp_server: An
                                mirrors=mirror)
     session_flow = SessionFlow(db=db, rest=world.rest, config=world.config, locks=locks, session_post=session_post,
                                games_guild=games_guild, pacer=pacer, identity=identity, backoff=backoff,
-                               limiter=NonAdminLimiter(world.config, clock=clock), clock=clock, kick=lambda: None)
+                               limiter=NonAdminLimiter(admins_of(world.config), clock=clock), clock=clock, kick=lambda: None)
     poll_post = PollPost(db=db, rest=world.rest, config=world.config, pacer=ChannelPacer(max_calls=1000),
                          identity=identity, backoff=backoff, edit_delay=0, sleep=never, mirror_post=mirror)
     poll_flow = PollFlow(db=db, rest=world.rest, config=world.config, locks=locks, poll_post=poll_post,
@@ -837,32 +891,34 @@ async def test_a_far_vote_and_a_far_rsvp_through_a_both_copy_survive_its_move_to
     sub = await sub_of(world, card.id)
     assert sub is not None and sub.mode == "both"
 
-    poll_id = await flows.poll_flow._open_poll(card.id, starter_id=ADMIN, presser_id=ADMIN, kind="approval",
-                                               parent_poll_id=None,
-                                               options=[(STARTS, "offered"), (STARTS + 3600, "offered")])
-    assert poll_id is not None
+    opened = await uc.open_poll(flows.poll_flow._deps, card_id=card.id, starter_id=ADMIN, presser_id=ADMIN,
+                                kind="approval", parent_poll_id=None,
+                                options=[(STARTS, "offered"), (STARTS + 3600, "offered")])
+    assert isinstance(opened, Done)
+    poll_id = opened.object_id
     published = await flows.session_flow.publish(card.id, ADMIN, STARTS)
     assert published.session_id is not None, published.reply
     session_id = published.session_id
     poll = await world.db.run(lambda c: polls.get(c, poll_id))
     session = await world.db.run(lambda c: sessions.get(c, session_id))
-    assert poll is not None and session is not None and session.message_id is not None
+    assert poll is not None and session is not None
+    assert await world.db.run(lambda c: bindings.session_message(c, session_id)) is not None
     poll_mirror = await world.db.run(lambda c: mirrors.get(c, "poll", poll_id, sub.id))
     session_mirror = await world.db.run(lambda c: mirrors.get(c, "session", session_id, sub.id))
     assert poll_mirror is not None and session_mirror is not None
-    open_desc = embed_text(world, HOME_PLAY, poll.message_id)
+    open_desc = embed_text(world, HOME_PLAY, (await fluxer_seed.shown_message(world.db, poll.id)))
 
     # The far voter answers the ballot by DM, and reacts going on B's session mirror.
     await flows.poll_flow.vote(FAR_VOTER, poll_id, "a", reply_channel_id=state.dm_channels[FAR_VOTER])
     await flows.poll_post.flush(poll_id)
-    voted_desc = embed_text(world, HOME_PLAY, poll.message_id)
+    voted_desc = embed_text(world, HOME_PLAY, (await fluxer_seed.shown_message(world.db, poll.id)))
     assert voted_desc != open_desc, "the far vote shows in the home poll"
-    state.reactions[(FAR_COPY, session_mirror.message_id)] = {rsvp.GOING_EMOJI: [FAR_VOTER]}
+    state.reactions[(FAR_COPY, session_mirror.message_id)] = {rsvp_reactions.GOING_EMOJI: [FAR_VOTER]}
     await flows.presses.on_reaction(events.ReactionAdd(
         user_id=FAR_VOTER, channel_id=FAR_COPY, message_id=session_mirror.message_id, guild_id=FAR,
-        emoji=events.Emoji(name=rsvp.GOING_EMOJI, id=None), member_role_ids=None))
+        emoji=events.Emoji(name=rsvp_reactions.GOING_EMOJI, id=None), member_role_ids=None))
     assert await world.db.run(lambda c: sessions.presence_via(c, session_id, FAR_VOTER)) == sub.id
-    home_before = embed_text(world, HOME_PLAY, session.message_id)
+    home_before = embed_text(world, HOME_PLAY, (await world.db.run(lambda c: bindings.session_message(c, session_id))))
 
     # The copy goes from both to local through the real command.
     world.clear_requests()
@@ -879,17 +935,17 @@ async def test_a_far_vote_and_a_far_rsvp_through_a_both_copy_survive_its_move_to
     assert still is not None and still.state == "open"
     flows.poll_post.changed(poll_id)
     await flows.poll_post.flush(poll_id)
-    view = await world.db.run(lambda c: polls.view(c, poll_id))
+    view = await world.db.run(lambda c: poll_view.view(c, poll_id))
     assert view is not None and view.answered == 1
     assert await world.db.run(lambda c: polls.picks(c, poll_id, FAR_VOTER)) != []
-    assert embed_text(world, HOME_PLAY, poll.message_id) == voted_desc
+    assert embed_text(world, HOME_PLAY, (await fluxer_seed.shown_message(world.db, poll.id))) == voted_desc
     # (b) the far voter is still going with origin B, and the home session message shows the same count
     rows = await world.db.run(lambda c: sessions.rsvps_of(c, session_id))
     assert rows.get(FAR_VOTER, (None, None))[0] == "going"
     assert await world.db.run(lambda c: sessions.presence_via(c, session_id, FAR_VOTER)) == sub.id
     counts = await world.db.run(lambda c: sessions.counts_of(c, session_id))
     assert counts.going == 2
-    assert embed_text(world, HOME_PLAY, session.message_id) == home_before
+    assert embed_text(world, HOME_PLAY, (await world.db.run(lambda c: bindings.session_message(c, session_id)))) == home_before
     # (d) a startup reconcile keeps the far RSVP, whose origin mirror is gone
     await flows.interactions.reconcile_sessions()
     rows = await world.db.run(lambda c: sessions.rsvps_of(c, session_id))

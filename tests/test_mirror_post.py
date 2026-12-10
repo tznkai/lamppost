@@ -17,14 +17,16 @@ import aiohttp
 import pytest
 
 from fluxer_client.rest import FluxerREST
-from fluxer_panel import cards, mirrors, sessions, subscriptions
-from fluxer_panel.cards import Card
-from fluxer_panel.config import Config
-from fluxer_panel.db import Database
-from fluxer_panel.games_guard import GamesChannelRefused
-from fluxer_panel.logs import FIELDS_ATTR
-from fluxer_panel.mirror_post import MirrorPost
-from fluxer_panel.subscriptions import Subscription
+from tests.dbutil import open_test_db
+from lamppost_fluxer import mirrors
+from tests.session_util import shown_session
+from lamppost.domain import cards, subscriptions
+from lamppost.domain.cards import Card
+from lamppost_fluxer.config import Config
+from lamppost.domain.games_guard import GamesChannelRefused
+from lamppost.logs import FIELDS_ATTR
+from lamppost_fluxer.mirror_post import MirrorPost
+from lamppost.domain.subscriptions import Subscription
 from tests.fakes import FakeFluxerState, Override, make_rest_app
 
 TOKEN = "mirror-post-token"
@@ -51,7 +53,7 @@ def config_for() -> Config:
 
 @pytest.fixture
 async def world(tmp_path: Path, aiohttp_server: Any) -> AsyncIterator[SimpleNamespace]:
-    database = Database.open(tmp_path / "mirror_post.db")
+    database = open_test_db(tmp_path / "mirror_post.db")
     state = FakeFluxerState(bot_user_id="1900", next_message_id=9001)
     server = await aiohttp_server(make_rest_app(state))
     base = str(server.make_url("/")).rstrip("/")
@@ -68,7 +70,7 @@ async def world(tmp_path: Path, aiohttp_server: Any) -> AsyncIterator[SimpleName
                 assert subscriptions.set_mode_if(conn, sub_b, "redirect", "both")
                 sub_l = subscriptions.add(conn, card_id, GUILD, CHANNEL_L)
                 assert subscriptions.set_mode_if(conn, sub_l, "redirect", "local")
-                session_id = sessions.add(conn, card_id=card_id, guild_id=GUILD, channel_id=HOME_CHANNEL,
+                session_id = shown_session(conn, card_id=card_id, guild_id=GUILD, channel_id=HOME_CHANNEL,
                                           message_id="5001", starts_at=1000, ends_at=2000, proposer_id="1101",
                                           now=1)
                 return {"card": card_id, "sub_a": sub_a, "sub_b": sub_b, "sub_l": sub_l, "session": session_id}
@@ -255,7 +257,7 @@ async def test_no_log_record_carries_a_user_id(world: SimpleNamespace, caplog: p
     world.state.overrides[f"PATCH /api/v1/channels/{CHANNEL_A}/messages/{message_id}"] = Override(
         403, b'{"code": "MISSING_ACCESS", "message": "no"}')
     await post_for(world, world.sub_a, CHANNEL_A, CHANGED)
-    records = [record for record in caplog.records if record.name.startswith("fluxer_panel")]
+    records = [record for record in caplog.records if record.name.startswith("lamppost_fluxer")]
     assert records, "the failure must have been logged"
     for record in records:
         assert "user_id" not in getattr(record, FIELDS_ATTR, {})

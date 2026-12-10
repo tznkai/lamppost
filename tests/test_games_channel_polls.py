@@ -20,27 +20,33 @@ import pytest
 from fluxer_client import events
 from fluxer_client.roles import RoleCache
 from fluxer_client.rest import FluxerREST
-from fluxer_panel import cards, polls, sessions, text
-from fluxer_panel.card_commands import CardLocks
-from fluxer_panel.config import Config
-from fluxer_panel.db import Database
-from fluxer_panel.dm_backoff import DmBackoff
-from fluxer_panel.dm_router import DmRouter, NonAdminLimiter
-from fluxer_panel.games import BotIdentity, GamesGuild
-from fluxer_panel.interactions import Interactions
-from fluxer_panel.logs import FIELDS_ATTR, JsonFormatter
-from fluxer_panel.pacer import ChannelPacer
-from fluxer_panel.poll_close import PollCloser
-from fluxer_panel.poll_commands import PollCommands
-from fluxer_panel.poll_flow import PollFlow
-from fluxer_panel.poll_jobs import PollJobs
-from fluxer_panel.poll_post import PollPost
-from fluxer_panel.poller import Poller
-from fluxer_panel.presses import POLL_EMOJI, RUNOFF_EMOJI, SESSION_EMOJI, Presses
-from fluxer_panel.seeding import Seeder
-from fluxer_panel.session_flow import SessionFlow
-from fluxer_panel.session_post import SessionPost
-from fluxer_panel.sources.registry import Sources
+from tests import fluxer_seed
+from tests.dbutil import open_test_db
+from lamppost_fluxer.admin import admins_of
+from lamppost.domain import polls
+from lamppost_fluxer import text
+from lamppost.domain import sessions
+from lamppost.domain import cards
+from lamppost.domain.locks import CardLocks
+from lamppost_fluxer.config import Config
+from lamppost.domain.dm_backoff import DmBackoff
+from lamppost.domain.policy import NonAdminLimiter
+from lamppost_fluxer.dm_router import DmRouter
+from lamppost_fluxer.games import BotIdentity, GamesGuild
+from lamppost_fluxer.interactions import Interactions
+from lamppost.logs import FIELDS_ATTR, JsonFormatter
+from lamppost_fluxer.pacer import ChannelPacer
+from lamppost_fluxer.poll_close import PollCloser
+from lamppost_fluxer.poll_commands import PollCommands
+from lamppost_fluxer.poll_flow import PollFlow
+from lamppost_fluxer.poll_jobs import PollJobs
+from lamppost_fluxer.poll_post import PollPost
+from lamppost_fluxer.poller import Poller
+from lamppost_fluxer.presses import POLL_EMOJI, RUNOFF_EMOJI, SESSION_EMOJI, Presses
+from lamppost_fluxer.seeding import Seeder
+from lamppost_fluxer.session_flow import SessionFlow
+from lamppost_fluxer.session_post import SessionPost
+from lamppost_sources.registry import Sources
 from tests.fakes import FakeFluxerState, make_rest_app
 from tests.test_board_poller import GAMES, GAMES_MESSAGES, TOKEN, FakeClock, board_posts, card_posts
 
@@ -77,7 +83,7 @@ class Scenario:
 
 @pytest.fixture
 async def scenario(tmp_path: Path, aiohttp_server: Any) -> AsyncIterator[Scenario]:
-    database = Database.open(tmp_path / "panel.db")
+    database = open_test_db(tmp_path / "panel.db")
     state = FakeFluxerState(bot_user_id=BOT_ID)
     state.guilds[GUILD] = {"id": GUILD}
     state.channels[GAMES] = {"id": GAMES, "name": "games", "type": 0, "guild_id": GUILD}
@@ -101,7 +107,7 @@ async def scenario(tmp_path: Path, aiohttp_server: Any) -> AsyncIterator[Scenari
             identity = BotIdentity(user_id=BOT_ID)
             games_guild = GamesGuild(rest, config)
             backoff = DmBackoff(config.dm_backoff_seconds, clock=clock)
-            limiter = NonAdminLimiter(config, clock=clock)
+            limiter = NonAdminLimiter(admins_of(config), clock=clock)
             seeder = Seeder(rest=rest, pacer=pacer, db=database)
             session_post = SessionPost(db=database, rest=rest, config=config, pacer=pacer, backoff=backoff)
             session_flow = SessionFlow(db=database, rest=rest, config=config, locks=locks,
@@ -187,7 +193,7 @@ def records_named(captured: pytest.LogCaptureFixture, name: str) -> list[logging
 
 
 def poll_message_ids(conn: Any) -> set[str]:
-    return {row[0] for row in conn.execute("SELECT message_id FROM polls")}
+    return {row[0] for row in conn.execute("SELECT message_id FROM fluxer_poll_message")}
 
 
 def picks_of(conn: Any, poll_id: int, user: str) -> list[tuple[int, int | None]]:
@@ -209,7 +215,7 @@ async def test_a_full_poll_scenario_never_touches_the_games_channel_and_logs_no_
 
     # 1. The card and the board are posted to the games channel.
     await s.poller.tick()
-    card = await s.db.run(lambda c: cards.get_by_id(c, s.card_id))
+    card = await s.db.run(lambda c: fluxer_seed.view_card(c, cards.get_by_id(c, s.card_id)))
     assert card is not None and card.message_id is not None
     card_message = card.message_id
 
@@ -220,7 +226,7 @@ async def test_a_full_poll_scenario_never_touches_the_games_channel_and_logs_no_
     poll = await s.db.run(lambda c: polls.open_for_card(c, s.card_id))
     assert poll is not None, "the 🗳️ press should open a poll"
     assert poll.id == 1 and poll.channel_id == PLAY and poll.closes_at == NOW + DAY
-    poll_id, poll_message = poll.id, poll.message_id
+    poll_id, poll_message = poll.id, (await fluxer_seed.shown_message(s.db, poll.id))
     assert set(s.state.dm_channels) == {STARTER, *HOLDERS}, "ballots go to the starter and the holders only"
     for uid in (STARTER, *HOLDERS):
         assert await s.db.run(lambda c, u=uid: polls.ballot(c, poll_id, u)) is not None
@@ -286,7 +292,7 @@ async def test_a_full_poll_scenario_never_touches_the_games_channel_and_logs_no_
     # 7. The starter presses 📅 on the closed runoff: a session in the session channel. The starter and each voter for
     #    Friday get one DM link each.
     before = {uid: dm_count(s, uid) for uid in (STARTER, *HOLDERS)}
-    await s.presses.on_reaction(reaction(STARTER, PLAY, runoff.message_id, SESSION_EMOJI, guild=GUILD))
+    await s.presses.on_reaction(reaction(STARTER, PLAY, (await fluxer_seed.shown_message(s.db, runoff.id)), SESSION_EMOJI, guild=GUILD))
     await s.poll_post.drain()
     scheduled = await s.db.run(lambda c: polls.get(c, runoff.id))
     assert scheduled is not None and scheduled.session_id is not None
@@ -304,7 +310,7 @@ async def test_a_full_poll_scenario_never_touches_the_games_channel_and_logs_no_
     assert len(card_posts(s.state)) == 1 and len(board_posts(s.state)) == 1
 
     poll_messages = await s.db.run(lambda c: poll_message_ids(c))
-    assert {poll_message, runoff.message_id} <= poll_messages
+    assert {poll_message, (await fluxer_seed.shown_message(s.db, runoff.id))} <= poll_messages
     games_edits = [r for r in s.state.requests
                    if r.method == "PATCH" and r.path.startswith(f"/api/v1/channels/{GAMES}/messages/")]
     for request in games_edits:

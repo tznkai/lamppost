@@ -16,19 +16,26 @@ from typing import Any
 import aiohttp
 import pytest
 
+from tests import fluxer_seed
 from fluxer_client.rest import FluxerREST
-from fluxer_panel import cards, polls, render, text
-from fluxer_panel.card_commands import CardLocks
-from fluxer_panel.config import Config
-from fluxer_panel.db import Database
-from fluxer_panel.dm_backoff import DmBackoff
-from fluxer_panel.games import BotIdentity
-from fluxer_panel.logs import FIELDS_ATTR
-from fluxer_panel.pacer import ChannelPacer
-from fluxer_panel.poll_close import PollCloser
-from fluxer_panel.poll_jobs import PollJobs
-from fluxer_panel.poll_post import POLL_RUNOFF_EMOJI, POLL_SCHEDULE_EMOJI, PollPost
-from tests.fakes import FakeFluxerState, Recorded, make_rest_app
+from tests.dbutil import open_test_db
+from lamppost.domain import polls
+from lamppost.usecases import polls as uc
+from lamppost_fluxer import notify, render, text
+from lamppost.domain import cards
+from lamppost.domain.locks import CardLocks
+from lamppost_fluxer.config import Config
+from lamppost.store.db import Database
+from lamppost.domain.dm_backoff import DmBackoff
+from lamppost.ports import ActorRef
+from lamppost_fluxer.games import BotIdentity
+from lamppost.logs import FIELDS_ATTR
+from lamppost_fluxer.pacer import ChannelPacer
+from lamppost_fluxer.poll_close import PollCloser
+from lamppost_fluxer.poll_deps import make_deps
+from lamppost_fluxer.poll_jobs import PollJobs
+from lamppost_fluxer.poll_post import POLL_RUNOFF_EMOJI, POLL_SCHEDULE_EMOJI, PollPost
+from tests.fakes import FakeFluxerState, Override, Recorded, make_rest_app
 
 TOKEN = "SENTINEL-TOKEN-poll-jobs"
 URL = "https://fluxer.invalid"
@@ -94,7 +101,7 @@ def jobs_for(world: World, config: Config) -> PollJobs:
 
 @pytest.fixture
 async def world(tmp_path: Path, aiohttp_server: Any) -> AsyncIterator[World]:
-    database = Database.open(tmp_path / "poll_jobs.db")
+    database = open_test_db(tmp_path / "poll_jobs.db")
     state = FakeFluxerState(bot_user_id=BOT, next_message_id=9001)
     state.messages[(CHANNEL, POLL_MSG)] = {"embeds": []}
     server = await aiohttp_server(make_rest_app(state))
@@ -131,7 +138,7 @@ def _card(conn: Any) -> int:
 async def store(world: World, *, starts: list[int], users: tuple[str, ...] = VOTERS, kind: str = "approval",
                 parent: int | None = None, message: str = POLL_MSG, card_id: int | None = None) -> int:
     def tx(conn: Any) -> int:
-        poll_id = polls.create(conn, card_id=card_id or world.card_id, guild_id=GUILD, channel_id=CHANNEL,
+        poll_id = fluxer_seed.create_poll(conn, card_id=card_id or world.card_id, guild_id=GUILD, channel_id=CHANNEL,
                                message_id=message, starter_id=ADMIN, kind=kind, parent_poll_id=parent, now=NOW,
                                closes_at=CLOSES, ballot_size=6, options=[(s, "offered") for s in starts],
                                recipients=list(users))
@@ -345,11 +352,34 @@ async def test_a_recipient_whose_ballot_dm_failed_is_reminded_too(world: World) 
     assert reminders_to(world, VOTERS[2], poll_id) == 1
 
 
+async def test_a_failed_dm_through_notify_blocks_the_user_for_a_poll_start_and_a_reminder_alike(world: World) -> None:
+    """One user is one backoff key: the key a failed `notify.dm_user` starts is the key the poll start and the reminder
+    check. A start refuses with the backoff reason, and the reminder is skipped and left unmarked."""
+    poll_id = await store(world, starts=[ONE])
+    await send_ballots(world, poll_id)
+    world.clock.now = HALFWAY
+    dm_open = "POST /api/v1/users/@me/channels"
+    world.state.overrides[dm_open] = Override(403, b'{"code": "CANNOT", "message": "no"}')
+    assert await notify.dm_user(world.rest, VOTERS[1], "hello", backoff=world.backoff) is None
+    del world.state.overrides[dm_open]
+    assert notify.actor_of(VOTERS[1]) == ActorRef(world.post.name, VOTERS[1])
+
+    deps = make_deps(db=world.db, locks=CardLocks(), chat=world.post, clock=world.clock, backoff=world.backoff)
+    refused = await uc.start_poll(deps, actor=ActorRef(world.post.name, VOTERS[1]), card_id=world.card_id,
+                                  scope_sub_id=None, starts=[ONE])
+    assert refused == uc.Refused("backoff")
+
+    await world.jobs.run()
+    assert reminders_to(world, VOTERS[1], poll_id) == 0
+    assert (await ballot_of(world, poll_id, VOTERS[1])).reminded is False
+    assert reminders_to(world, VOTERS[2], poll_id) == 1
+
+
 async def test_a_recipient_in_backoff_is_skipped_unmarked_and_reminded_once_the_backoff_ends(world: World) -> None:
     poll_id = await store(world, starts=[ONE])
     await send_ballots(world, poll_id)
     world.clock.now = HALFWAY
-    world.backoff.failed(VOTERS[1])                # blocked until HALFWAY + BACKOFF_SECONDS, before the close
+    world.backoff.failed(ActorRef("fluxer", VOTERS[1]))                # blocked until HALFWAY + BACKOFF_SECONDS, before the close
 
     await world.jobs.run()
     assert reminders_to(world, VOTERS[1], poll_id) == 0
@@ -364,21 +394,21 @@ async def test_a_recipient_in_backoff_is_skipped_unmarked_and_reminded_once_the_
 
 async def test_a_reminder_whose_text_cannot_be_built_is_not_marked_and_other_polls_still_remind(
         world: World, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
-    caplog.set_level(logging.WARNING, logger="fluxer_panel.poll_jobs")
+    caplog.set_level(logging.WARNING, logger="lamppost.jobs.poll_jobs")
     second_card = await world.db.run(_second_card)
     first = await store(world, starts=[ONE])
     second = await store(world, starts=[ONE], card_id=second_card, message=SECOND_MSG)
     world.state.messages[(CHANNEL, SECOND_MSG)] = {"embeds": []}
     await send_ballots(world, first)
     await send_ballots(world, second)
-    real_content = world.jobs._reminder_content
+    real_text = world.post.reminder_text
 
-    def content_for(view: polls.PollView, jump: tuple[str, str, str] | None) -> str:
-        if view.poll.id == first:
+    async def text_for(poll_id: int, user_id: str) -> str | None:
+        if poll_id == first:
             raise RuntimeError("text failed")
-        return real_content(view, jump)
+        return await real_text(poll_id, user_id)
 
-    monkeypatch.setattr(world.jobs, "_reminder_content", content_for)
+    monkeypatch.setattr(world.post, "reminder_text", text_for)
     world.clock.now = HALFWAY
     await world.jobs.run()
 
@@ -401,7 +431,7 @@ async def test_with_reminders_off_no_reminder_is_sent(world: World) -> None:
 
 async def test_the_reminder_log_names_the_poll_and_count_and_never_a_user(
         world: World, caplog: pytest.LogCaptureFixture) -> None:
-    caplog.set_level(logging.INFO, logger="fluxer_panel.poll_jobs")
+    caplog.set_level(logging.INFO, logger="lamppost.jobs.poll_jobs")
     poll_id = await store(world, starts=[ONE])
     await send_ballots(world, poll_id)
 
@@ -411,7 +441,7 @@ async def test_the_reminder_log_names_the_poll_and_count_and_never_a_user(
     [logged] = events(caplog, "poll_reminded")
     assert logged == {"poll_id": poll_id, "count": len(VOTERS)}
     for record in caplog.records:
-        if record.name.startswith("fluxer_panel.poll_jobs"):
+        if record.name.startswith("lamppost.jobs.poll_jobs"):
             assert not set(getattr(record, FIELDS_ATTR, {}).values()) & set(VOTERS)
 
 
@@ -450,7 +480,7 @@ async def test_due_gives_no_wake_up_for_a_reminder_that_cannot_be_sent_yet(world
     poll_id = await store(world, starts=[ONE])
     await send_ballots(world, poll_id, VOTERS[:1])
     world.clock.now = HALFWAY
-    world.backoff.failed(VOTERS[0])
+    world.backoff.failed(ActorRef("fluxer", VOTERS[0]))
 
     await world.jobs.run()
 
@@ -461,13 +491,13 @@ async def test_due_gives_no_wake_up_for_a_reminder_that_cannot_be_sent_yet(world
 
 async def test_a_failing_reminder_step_does_not_stop_the_close_and_is_logged(
         world: World, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
-    caplog.set_level(logging.WARNING, logger="fluxer_panel.poll_jobs")
+    caplog.set_level(logging.WARNING, logger="lamppost.jobs.poll_jobs")
     poll_id = await store(world, starts=[ONE])
 
     async def _remind() -> None:
         raise RuntimeError("reminders failed")
 
-    monkeypatch.setattr(world.jobs, "_remind", _remind)
+    monkeypatch.setattr(world.jobs._jobs, "_remind", _remind)   # the core job's reminder step
     world.clock.now = CLOSES
     await world.jobs.run()
 
@@ -478,19 +508,19 @@ async def test_a_failing_reminder_step_does_not_stop_the_close_and_is_logged(
 
 async def test_one_failing_close_does_not_stop_the_other_due_polls(
         world: World, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
-    caplog.set_level(logging.WARNING, logger="fluxer_panel.poll_jobs")
+    caplog.set_level(logging.WARNING, logger="lamppost.jobs.poll_jobs")
     second_card = await world.db.run(_second_card)
     first = await store(world, starts=[ONE])
     second = await store(world, starts=[ONE], card_id=second_card, message=SECOND_MSG)
     world.state.messages[(CHANNEL, SECOND_MSG)] = {"embeds": []}
-    real_close = world.closer.close
+    real_close = uc.close_poll
 
-    async def close_first_fails(poll_id: int, **kwargs: Any) -> Any:
+    async def close_first_fails(deps: Any, *, poll_id: int, **kwargs: Any) -> Any:
         if poll_id == first:
             raise RuntimeError("close failed")
-        return await real_close(poll_id, **kwargs)
+        return await real_close(deps, poll_id=poll_id, **kwargs)
 
-    monkeypatch.setattr(world.closer, "close", close_first_fails)
+    monkeypatch.setattr(uc, "close_poll", close_first_fails)   # the core job closes through this function
     world.clock.now = CLOSES
     await world.jobs.run()
 

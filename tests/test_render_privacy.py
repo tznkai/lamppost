@@ -19,18 +19,23 @@ import aiohttp
 import pytest
 
 from fluxer_client.rest import FluxerREST
-from fluxer_panel import board, cards, play_now, render, wake_requests
-from fluxer_panel.card_commands import CardLocks
-from fluxer_panel.cards import ChannelLink
-from fluxer_panel.config import Config
-from fluxer_panel.db import Database
-from fluxer_panel.poller import Poller
-from fluxer_panel.polls import Poll, PollOption, PollView, Vote
-from fluxer_panel.resolver import CardStatus, StatusKind
-from fluxer_panel.rsvp import Counts
-from fluxer_panel.sessions import Session
-from fluxer_panel.sources.base import PlayerCounts
-from fluxer_panel.sources.registry import Sources
+from tests import fluxer_seed
+from tests.binding_util import add_play_now
+from tests.dbutil import open_test_db
+from lamppost.domain import play_now, wake_requests
+from lamppost_fluxer import render
+from lamppost.domain import cards
+from lamppost.domain.locks import CardLocks
+from lamppost.domain.cards import ChannelLink
+from lamppost_fluxer.config import Config
+from lamppost.store.db import Database
+from lamppost_fluxer.poller import Poller
+from lamppost.domain.polls import Poll, PollOption, PollView, Vote
+from lamppost.domain.resolver import CardStatus, StatusKind
+from lamppost.domain.rsvp import Counts
+from lamppost.domain.sessions import Session
+from lamppost_sources.base import PlayerCounts
+from lamppost_sources.registry import Sources
 from tests.fakes import FakeFluxerState, make_rest_app
 
 REQUESTER = "424242"        # a person with an open wake request
@@ -76,15 +81,15 @@ def seed(conn) -> int:
     cards.set_follow_role(conn, card, GUILD, ROLE)
     cards.set_play_now_channel(conn, card, ChannelLink(GUILD, PLAY_CH, None, True))
     assert wake_requests.add_open(conn, card, REQUESTER, 1) is True
-    play_now.add(conn, card_id=card, guild_id=GUILD, channel_id=PLAY_CH, message_id=PLAY_NOW_MSG,
+    add_play_now(conn, card_id=card, guild_id=GUILD, channel_id=PLAY_CH, message_id=PLAY_NOW_MSG,
                  presser_id=PRESSER, offers_wake=True, now=1, expires_at=10**9)
-    board.set_message(conn, GAMES, BOARD_MSG, "0" * 64)
+    fluxer_seed.board(conn, GAMES, BOARD_MSG, "0" * 64)
     return card
 
 
 @pytest.fixture
 async def db(tmp_path: Path) -> AsyncIterator[Database]:
-    database = Database.open(tmp_path / "render.db")
+    database = open_test_db(tmp_path / "render.db")
     try:
         yield database
     finally:
@@ -104,7 +109,7 @@ def member(user_id: str, roles: list[str]) -> dict[str, Any]:
 
 def poll_view() -> PollView:
     """A poll whose voters are the sentinel ids, so a rendering that read a voter would show it."""
-    poll = Poll(id=7, card_id=1, guild_id=GUILD, channel_id=GAMES, message_id="5020", starter_id=ADMIN, kind="approval",
+    poll = Poll(id=7, card_id=1, guild_id=GUILD, channel_id=GAMES, starter_id=ADMIN, kind="approval",
                 parent_poll_id=None, state="open", created_at=1, closes_at=1_800_086_400, closed_at=None, ballot_size=6,
                 pending_ballot_size=None, sorted_at=None, outcome=None, winner_option_id=None, session_id=None)
     options = (PollOption(1, 7, 0, 1_800_003_600, "offered"), PollOption(2, 7, 1, 1_800_007_200, "offered"))
@@ -146,7 +151,7 @@ async def test_every_rendering_with_the_sentinel_data_is_free_of_ids_and_names(d
         "outside_text": render.outside_text(card, asleep, NEXT, next_session=session_line),
         "play_now_message": render.play_now_message(card, role_id=ROLE, playing=3, ended=False, instance_url=URL),
         "session_message": render.session_message(
-            card, Session(id=42, card_id=card.id, guild_id=GUILD, channel_id=GAMES, message_id="5010",
+            card, Session(id=42, card_id=card.id, guild_id=GUILD, channel_id=GAMES,
                           starts_at=1_800_000_000, ends_at=1_800_003_600, proposer_id=REQUESTER,
                           location_text=None, seats=None, recurrence=None, series_id=42, next_posted=False,
                           state="upcoming", closed_at=None, moved=False, headsup_sent=False, created_at=1),

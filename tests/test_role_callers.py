@@ -10,7 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src"
-PANEL = SRC / "fluxer_panel"
+PANEL = SRC / "lamppost_fluxer"
 ROLE_METHODS = {"add_member_role", "remove_member_role", "create_role", "set_role_mentionable"}
 MEMBER_ROLE_METHODS = {"add_member_role", "remove_member_role"}
 DELETE_NAMES = {"delete_role", "remove_role"}

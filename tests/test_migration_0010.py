@@ -12,9 +12,12 @@ from typing import Any
 
 import pytest
 
-import fluxer_panel.db as dbmod
-from fluxer_panel import cards, sessions
-from fluxer_panel.db import Database, DatabaseRefused
+import lamppost.store.db as dbmod
+from tests.dbutil import open_test_db
+from tests.migration_util import open_at
+from lamppost.domain import sessions
+from lamppost.domain import cards
+from lamppost.store.db import Database, DatabaseRefused
 
 NEW_TABLES = ("subscription_follow_role", "mirror_message")
 HASH = "a" * 64
@@ -22,7 +25,7 @@ HASH = "a" * 64
 
 @pytest.fixture
 async def db(tmp_path: Path) -> AsyncIterator[Database]:
-    database = Database.open(tmp_path / "panel.db")
+    database = open_test_db(tmp_path / "panel.db")
     try:
         yield database
     finally:
@@ -31,11 +34,7 @@ async def db(tmp_path: Path) -> AsyncIterator[Database]:
 
 def _seed_v9(path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Create a v9 file with two cards, subscriptions, a session, a poll, a ballot, an RSVP and a play-now post."""
-    real_migrations = dbmod.load_migrations()
-    monkeypatch.setattr(dbmod, "load_migrations", lambda: real_migrations[:9])
-    monkeypatch.setattr(dbmod, "LATEST_VERSION", 9)
-    Database.open(path).close()
-    monkeypatch.undo()
+    open_at(path, monkeypatch, core=9).close()
     with contextlib.closing(sqlite3.connect(path)) as c:
         c.execute("PRAGMA foreign_keys = ON")
         c.execute("INSERT INTO cards (title, created_by, created_at, updated_at) VALUES ('One', '1001', 1, 1)")
@@ -62,8 +61,7 @@ def _seed_v9(path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 def _migrate(path: Path, monkeypatch: pytest.MonkeyPatch) -> Database:
     _seed_v9(path, monkeypatch)
-    monkeypatch.undo()
-    return Database.open(path)
+    return open_at(path, monkeypatch, core=10)
 
 
 # Migration 0010 from a v9 database -------------------------------------------------------------------
@@ -72,7 +70,7 @@ async def test_v9_database_becomes_v10_with_redirect_subscriptions_and_home_scop
                                                                                   monkeypatch: pytest.MonkeyPatch) -> None:
     path = tmp_path / "panel.db"
     real_migrations = dbmod.load_migrations()
-    assert [version for version, _ in real_migrations] == list(range(1, 11))
+    assert [version for version, _ in real_migrations] == list(range(1, len(real_migrations) + 1))
 
     database = _migrate(path, monkeypatch)
     try:
@@ -101,7 +99,7 @@ async def test_v9_database_becomes_v10_with_redirect_subscriptions_and_home_scop
     finally:
         database.close()
 
-    assert state["version"] == dbmod.LATEST_VERSION == 10
+    assert state["version"] == 10
     assert state["subs"] == [
         (1, 1, "4001", "3001", None, None, 0, "redirect", None),
         (2, 1, "4002", "3002", None, None, 1, "redirect", None),
@@ -123,15 +121,21 @@ async def test_v10_subscription_table_keeps_its_snowflake_checks(db: Database) -
                                          "VALUES (1, '12a', '2001', 0)"))
 
 
-async def test_v10_rsvp_via_message_id_keeps_its_snowflake_check(db: Database) -> None:
+async def test_the_origin_message_id_keeps_its_snowflake_check(db: Database) -> None:
+    """The RSVP origin's message id is the adapter's `fluxer_rsvp_origin` (core 15 moved it out of the presence table),
+    and its snowflake check still refuses a value that is not a snowflake."""
     def seed(c: sqlite3.Connection) -> int:
         card_id = cards.create_card(c, slug="mc", title="Lobby", author_id="1001", now=1)
-        return sessions.add(c, card_id=card_id, guild_id="3001", channel_id="3002", message_id="5010", starts_at=100,
-                            ends_at=200, proposer_id="1001", now=1)
+        session_id = sessions.add(c, card_id=card_id, guild_id="3001", channel_id="3002", starts_at=100,
+                                  ends_at=200, proposer_id="1001", now=1)
+        c.execute("INSERT INTO rsvp_presence (session_id, user_id, choice, added_at, seq, implicit) "
+                  "VALUES (?, '1002', 'going', 1, 2, 0)", (session_id,))
+        return session_id
     session_id = await db.run(seed)
     for bad in ("", "12a", "1" * 26):
         def write(c: sqlite3.Connection, value: str = bad) -> None:
-            c.execute("UPDATE rsvp_reaction SET via_message_id = ? WHERE session_id = ?", (value, session_id))
+            c.execute("INSERT INTO fluxer_rsvp_origin (session_id, user_id, choice, via_message_id) "
+                      "VALUES (?, '1002', 'going', ?)", (session_id, value))
         with pytest.raises(sqlite3.IntegrityError, match="CHECK constraint failed"):
             await db.run(write)
 
@@ -228,7 +232,7 @@ async def test_subscription_ids_are_never_reused(tmp_path: Path, monkeypatch: py
 async def test_a_v10_file_is_refused_by_a_v9_build_and_left_unchanged(tmp_path: Path,
                                                                       monkeypatch: pytest.MonkeyPatch) -> None:
     path = tmp_path / "panel.db"
-    Database.open(path).close()
+    open_at(path, monkeypatch, core=10).close()
     before_bytes = path.read_bytes()
     before_mtime = path.stat().st_mtime_ns
 
@@ -237,7 +241,7 @@ async def test_a_v10_file_is_refused_by_a_v9_build_and_left_unchanged(tmp_path: 
     monkeypatch.setattr(dbmod, "LATEST_VERSION", 9)
 
     with pytest.raises(DatabaseRefused) as info:
-        Database.open(path)
+        Database.open(path, ())
 
     assert info.value.reason == "schema_newer"
     assert path.read_bytes() == before_bytes

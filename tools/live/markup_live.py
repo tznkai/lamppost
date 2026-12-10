@@ -18,9 +18,11 @@ import aiohttp
 from _live import Live, LiveRefused, Redactor, Results, endpoint_secrets, live, load_env, main, out, wait_for_enter
 from fluxer_client.ids import is_snowflake
 from fluxer_client.rest import FluxerHTTPError, FluxerREST
-from fluxer_panel import cards, render
-from fluxer_panel.resolver import CardStatus, StatusKind
-from fluxer_panel.sources.base import PlayerCounts
+from lamppost_fluxer import render
+from lamppost_fluxer.bindings import CardMessage
+from lamppost.domain import cards
+from lamppost.domain.resolver import CardStatus, StatusKind
+from lamppost_sources.base import PlayerCounts
 
 NO_MENTIONS: dict[str, list[str]] = {"parse": []}
 EDIT_BURST = 20
@@ -146,15 +148,17 @@ def jump_check_embeds(instance: str, guild: str, channel: str, target: str) -> l
 
 
 def placeholder_card(number: int, channel: str) -> cards.Card:
+    """A placeholder card. Where its message is posted is given to the renderer apart, as the poller does."""
     return cards.Card(id=number, slug=f"sample-{number}", title=f"Card {number}", description=None, how_to_join=None,
-                      first_time=None, sort_order=number, show_details=(), state="live", channel_id=channel,
-                      message_id=SAMPLE_MESSAGE_ID, created_by=channel)
+                      first_time=None, sort_order=number, show_details=(), state="live", created_by=channel)
 
 
 def board_sample_payload(instance: str, guild: str, channel: str) -> dict[str, Any]:
     """The board for six placeholder cards with fake statuses, built by the same render function the poller uses."""
     entries = [(placeholder_card(number, channel), status) for number, status in enumerate(SAMPLE_STATUSES, start=1)]
-    return render.board_message(entries, games_channel_id=channel, games_guild_id=guild, instance_url=instance)
+    posted = {card.id: CardMessage(channel, SAMPLE_MESSAGE_ID, None) for card, _ in entries}
+    return render.board_message(entries, games_channel_id=channel, games_guild_id=guild, instance_url=instance,
+                                messages=posted)
 
 
 async def check_jump_links(ctx: Ctx) -> None:

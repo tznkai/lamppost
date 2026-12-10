@@ -10,9 +10,12 @@ from pathlib import Path
 
 import pytest
 
-from fluxer_panel import cards, wake_requests
-from fluxer_panel.db import Database
-from fluxer_panel.wake_requests import AdminDm
+from tests.dbutil import open_test_db
+from lamppost.domain import wake_requests
+from lamppost.domain import cards
+from lamppost.store.db import Database
+from lamppost_fluxer import bindings
+from lamppost_fluxer.bindings import AdminDm
 
 ALICE = "1101"
 BOB = "1102"
@@ -25,7 +28,7 @@ CHANNEL = "2001"
 
 @pytest.fixture
 async def db(tmp_path: Path) -> AsyncIterator[Database]:
-    database = Database.open(tmp_path / "panel.db")
+    database = open_test_db(tmp_path / "panel.db")
     try:
         yield database
     finally:
@@ -110,22 +113,22 @@ async def test_open_summaries_report_the_oldest_open_row_per_card(db: Database, 
 async def test_put_dm_inserts_then_updates_the_same_admin_row(db: Database, card_id: int) -> None:
     first = AdminDm(card_id, ADMIN_A, "request", CHANNEL, MESSAGE, 100)
     second = AdminDm(card_id, ADMIN_A, "signal", CHANNEL, OTHER_MESSAGE, 200)
-    await db.run(lambda c: wake_requests.put_dm(c, first))
-    await db.run(lambda c: wake_requests.put_dm(c, second))
-    assert await db.run(lambda c: wake_requests.get_dms(c, card_id)) == [second]
+    await db.run(lambda c: bindings.put_wake_dm(c, first))
+    await db.run(lambda c: bindings.put_wake_dm(c, second))
+    assert await db.run(lambda c: bindings.wake_dms(c, card_id)) == [second]
 
 
 async def test_get_dms_lists_admins_in_id_order(db: Database, card_id: int) -> None:
-    await db.run(lambda c: wake_requests.put_dm(c, AdminDm(card_id, ADMIN_B, "request", CHANNEL, MESSAGE, 100)))
-    await db.run(lambda c: wake_requests.put_dm(c, AdminDm(card_id, ADMIN_A, "request", CHANNEL, OTHER_MESSAGE, 100)))
-    listed = await db.run(lambda c: wake_requests.get_dms(c, card_id))
+    await db.run(lambda c: bindings.put_wake_dm(c, AdminDm(card_id, ADMIN_B, "request", CHANNEL, MESSAGE, 100)))
+    await db.run(lambda c: bindings.put_wake_dm(c, AdminDm(card_id, ADMIN_A, "request", CHANNEL, OTHER_MESSAGE, 100)))
+    listed = await db.run(lambda c: bindings.wake_dms(c, card_id))
     assert [dm.admin_id for dm in listed] == [ADMIN_A, ADMIN_B]
 
 
 async def test_drop_dms_removes_only_that_cards_rows(db: Database, card_id: int) -> None:
     other = await db.run(lambda c: cards.create_card(c, slug="ark", title="Ark", author_id="1001", now=1))
-    await db.run(lambda c: wake_requests.put_dm(c, AdminDm(card_id, ADMIN_A, "request", CHANNEL, MESSAGE, 100)))
-    await db.run(lambda c: wake_requests.put_dm(c, AdminDm(other, ADMIN_A, "request", CHANNEL, MESSAGE, 100)))
-    await db.run(lambda c: wake_requests.drop_dms(c, card_id))
-    assert await db.run(lambda c: wake_requests.get_dms(c, card_id)) == []
-    assert len(await db.run(lambda c: wake_requests.get_dms(c, other))) == 1
+    await db.run(lambda c: bindings.put_wake_dm(c, AdminDm(card_id, ADMIN_A, "request", CHANNEL, MESSAGE, 100)))
+    await db.run(lambda c: bindings.put_wake_dm(c, AdminDm(other, ADMIN_A, "request", CHANNEL, MESSAGE, 100)))
+    await db.run(lambda c: bindings.drop_wake_dms(c, card_id))
+    assert await db.run(lambda c: bindings.wake_dms(c, card_id)) == []
+    assert len(await db.run(lambda c: bindings.wake_dms(c, other))) == 1

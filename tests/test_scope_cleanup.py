@@ -16,26 +16,36 @@ from typing import Any
 import aiohttp
 import pytest
 
+from tests import fluxer_seed
 from fluxer_client.rest import FluxerREST
 from fluxer_client.roles import RoleCache
-from fluxer_panel import cards, mirrors, play_now, polls, scope_cleanup, sessions, subscriptions
-from fluxer_panel.card_commands import CardContext, CardLocks
-from fluxer_panel.config import Config
-from fluxer_panel.db import Database
-from fluxer_panel.dm_backoff import DmBackoff
-from fluxer_panel.dm_router import NonAdminLimiter
-from fluxer_panel.games import BotIdentity, GamesGuild
-from fluxer_panel.interactions import Interactions
-from fluxer_panel.logs import FIELDS_ATTR
-from fluxer_panel.pacer import ChannelPacer
-from fluxer_panel.poll_close import PollCloser
-from fluxer_panel.poll_post import PollPost
-from fluxer_panel.seeding import Seeder
-from fluxer_panel.session_commands import SessionCommands
-from fluxer_panel.session_flow import SessionFlow
-from fluxer_panel.session_jobs import SessionJobs
-from fluxer_panel.session_post import SessionPost
-from fluxer_panel.sources.registry import build_sources
+from tests.binding_util import add_play_now
+from tests.dbutil import open_test_db
+from lamppost_fluxer.admin import admins_of
+from lamppost.domain import play_now, polls
+from lamppost_fluxer import mirrors, scope_cleanup
+from lamppost_fluxer.chat import FluxerChat
+from lamppost.domain import sessions
+from tests.session_util import shown_session
+from lamppost.domain import cards, subscriptions
+from lamppost_fluxer.card_commands import CardContext
+from lamppost.domain.locks import CardLocks
+from lamppost_fluxer.config import Config
+from lamppost.store.db import Database
+from lamppost.domain.dm_backoff import DmBackoff
+from lamppost.domain.policy import NonAdminLimiter
+from lamppost_fluxer.games import BotIdentity, GamesGuild
+from lamppost_fluxer.interactions import Interactions
+from lamppost.logs import FIELDS_ATTR
+from lamppost_fluxer.pacer import ChannelPacer
+from lamppost_fluxer.poll_close import PollCloser
+from lamppost_fluxer.poll_post import PollPost
+from lamppost_fluxer.seeding import Seeder
+from lamppost_fluxer.session_commands import SessionCommands
+from lamppost_fluxer.session_flow import SessionFlow
+from lamppost_fluxer.session_jobs import SessionJobs
+from lamppost_fluxer.session_post import SessionPost
+from lamppost_sources.registry import build_sources
 from tests.fakes import FakeFluxerState, Override, make_rest_app
 
 TOKEN = "scope-cleanup-token"
@@ -61,6 +71,8 @@ PLAY_NOW_MSG = "5301"
 MIRROR_OK = "5401"
 MIRROR_FORBIDDEN = "5402"
 MIRROR_PLAY_NOW = "5403"
+MIRROR_LOCAL = "5404"
+LOCAL_CH = "2104"               # a both copy's local channel, not its own channel
 LOCATION = "Hall B"
 FORBIDDEN_DELETE = f"DELETE /api/v1/channels/{FAR_CH}/messages/{MIRROR_FORBIDDEN}"
 
@@ -97,7 +109,7 @@ class World:
 
 @pytest.fixture
 async def world(tmp_path: Path, aiohttp_server: Any) -> AsyncIterator[World]:
-    database = Database.open(tmp_path / "scope_cleanup.db")
+    database = open_test_db(tmp_path / "scope_cleanup.db")
     state = FakeFluxerState(bot_user_id=BOT)
     for channel, message in ((HOME_CH, HOME_SESSION_MSG), (FAR_CH, SCOPE_SESSION_MSG), (HOME_CH, HOME_POLL_MSG),
                              (FAR_CH, SCOPE_POLL_MSG), (PLAY_CH, PLAY_NOW_MSG), (FAR_CH, MIRROR_OK),
@@ -124,9 +136,11 @@ async def world(tmp_path: Path, aiohttp_server: Any) -> AsyncIterator[World]:
                                         games_guild=GamesGuild(rest, config),
                                         seeder=Seeder(rest=rest, pacer=pacer, db=database), pacer=pacer,
                                         identity=BotIdentity(user_id=BOT), roles=RoleCache(rest), clock=clock)
-            ctx = CardContext(db=database, rest=rest, config=config, sources=build_sources(client, config),
+            chat = FluxerChat(db=database, rest=rest, config=config, games_guild=GamesGuild(rest, config),
+                              seeder=None, clock=clock, kick=lambda: None)
+            ctx = CardContext(db=database, rest=rest, config=config, sources=build_sources(client, config.source_settings()),
                               locks=locks, session_commands=commands, poll_closer=closer,
-                              play_now_ender=interactions)
+                              play_now_ender=interactions, chat=chat)
             try:
                 ids = await database.run(seed)
                 yield World(db=database, state=state, ctx=ctx, locks=locks, interactions=interactions,
@@ -145,10 +159,10 @@ def seed(conn: Any) -> dict[str, int]:
     sub_id = subscriptions.add(conn, card_id, FAR_GUILD, FAR_CH)
     assert subscriptions.set_mode_if(conn, sub_id, "redirect", "local")
 
-    home_session = sessions.add(conn, card_id=card_id, guild_id=HOME_GUILD, channel_id=HOME_CH,
+    home_session = shown_session(conn, card_id=card_id, guild_id=HOME_GUILD, channel_id=HOME_CH,
                                 message_id=HOME_SESSION_MSG, starts_at=STARTS, ends_at=STARTS + 3600,
                                 proposer_id=PROPOSER, now=NOW, location_text="Hall A")
-    scope_session = sessions.add(conn, card_id=card_id, guild_id=FAR_GUILD, channel_id=FAR_CH,
+    scope_session = shown_session(conn, card_id=card_id, guild_id=FAR_GUILD, channel_id=FAR_CH,
                                  message_id=SCOPE_SESSION_MSG, starts_at=STARTS, ends_at=STARTS + 3600,
                                  proposer_id=PROPOSER, now=NOW, location_text=LOCATION, scope_sub_id=sub_id)
     for session_id in (home_session, scope_session):
@@ -158,18 +172,18 @@ def seed(conn: Any) -> dict[str, int]:
         sessions.add_presence(conn, session, ATTENDEE, "going", NOW)
         sessions.recompute(conn, session, None, NOW)
 
-    home_poll = polls.create(conn, card_id=card_id, guild_id=HOME_GUILD, channel_id=HOME_CH,
+    home_poll = fluxer_seed.create_poll(conn, card_id=card_id, guild_id=HOME_GUILD, channel_id=HOME_CH,
                              message_id=HOME_POLL_MSG, starter_id=ADMIN, kind="approval", parent_poll_id=None,
                              now=NOW, closes_at=NOW + 86400, ballot_size=6,
                              options=[(STARTS, "offered"), (STARTS + 3600, "offered")], recipients=[ATTENDEE])
-    scope_poll = polls.create(conn, card_id=card_id, guild_id=FAR_GUILD, channel_id=FAR_CH,
+    scope_poll = fluxer_seed.create_poll(conn, card_id=card_id, guild_id=FAR_GUILD, channel_id=FAR_CH,
                               message_id=SCOPE_POLL_MSG, starter_id=ADMIN, kind="approval", parent_poll_id=None,
                               now=NOW, closes_at=NOW + 86400, ballot_size=6,
                               options=[(STARTS, "offered"), (STARTS + 3600, "offered")], recipients=[ATTENDEE],
                               scope_sub_id=sub_id)
     assert home_poll is not None and scope_poll is not None
 
-    play_now_id = play_now.add(conn, card_id=card_id, guild_id=HOME_GUILD, channel_id=PLAY_CH,
+    play_now_id = add_play_now(conn, card_id=card_id, guild_id=HOME_GUILD, channel_id=PLAY_CH,
                                message_id=PLAY_NOW_MSG, presser_id=PLAYER, offers_wake=False, now=NOW,
                                expires_at=NOW + 3600, scope_sub_id=sub_id)
     mirrors.add(conn, sub_id=sub_id, channel_id=FAR_CH, message_id=MIRROR_OK, kind="session",
@@ -259,7 +273,7 @@ async def test_end_scope_clears_the_reactions_of_a_play_now_mirror_whose_delete_
 
     ended = await end_scope(world)
 
-    assert (FAR_CH, MIRROR_PLAY_NOW) in ended.reactions
+    assert (FAR_CH, MIRROR_PLAY_NOW) in ended.clears
     assert requests(world, "DELETE", f"/{MIRROR_PLAY_NOW}/reactions")
 
 
@@ -271,6 +285,25 @@ async def test_end_scope_deletes_the_mirrors_and_keeps_a_forbidden_one_in_mirror
     assert (FAR_CH, MIRROR_OK) in world.state.deleted
     assert (FAR_CH, MIRROR_FORBIDDEN) not in world.state.deleted
     assert ended.mirrors_left == (FAR_CH,)
+    assert await world.db.run(lambda c: mirrors.for_sub(c, world.sub_id)) == []
+
+
+async def test_a_refused_mirror_in_a_both_copys_local_channel_is_named_by_that_local_channel(world: World) -> None:
+    """A both copy's mirrors live in its local channel, which is not its own channel. The channel the refused mirror was
+    in is the one the caller names, so the reply cannot point at the copy's own channel."""
+    def local_both(conn: Any) -> None:
+        assert subscriptions.set_mode_if(conn, world.sub_id, "local", "both")
+        subscriptions.set_local_channel(conn, world.sub_id, LOCAL_CH)
+        mirrors.delete_for_sub(conn, world.sub_id)
+        mirrors.add(conn, sub_id=world.sub_id, channel_id=LOCAL_CH, message_id=MIRROR_LOCAL, kind="session",
+                    object_id=world.home_session, content_hash=None)
+    await world.db.run(local_both)
+    world.state.overrides[f"DELETE /api/v1/channels/{LOCAL_CH}/messages/{MIRROR_LOCAL}"] = Override(
+        403, b'{"code":"MISSING_PERMISSIONS","message":"no"}')
+
+    ended = await end_scope(world)
+
+    assert ended.mirrors_left == (LOCAL_CH,)
     assert await world.db.run(lambda c: mirrors.for_sub(c, world.sub_id)) == []
 
 
@@ -329,7 +362,7 @@ def _session_jobs(world: World, tick: _Tick) -> SessionJobs:
     flow = SessionFlow(db=world.db, rest=world.ctx.rest, config=config, locks=world.locks,
                        session_post=world.session_post, games_guild=GamesGuild(world.ctx.rest, config),
                        pacer=ChannelPacer(max_calls=1000), identity=BotIdentity(user_id=BOT), backoff=backoff,
-                       limiter=NonAdminLimiter(config, clock=tick), clock=tick)
+                       limiter=NonAdminLimiter(admins_of(config), clock=tick), clock=tick)
     return SessionJobs(db=world.db, rest=world.ctx.rest, config=config, locks=world.locks,
                        session_post=world.session_post, session_flow=flow, status_of=lambda _card: None,
                        clock=tick, backoff=backoff, kick=lambda: None)
@@ -337,7 +370,7 @@ def _session_jobs(world: World, tick: _Tick) -> SessionJobs:
 
 def _add_ended_weekly(conn: Any, world: World) -> int:
     """A scope's weekly occurrence that has ended: the scope's end cancels only upcoming rows, so its series stays."""
-    session_id = sessions.add(conn, card_id=world.card_id, guild_id=FAR_GUILD, channel_id=FAR_CH,
+    session_id = shown_session(conn, card_id=world.card_id, guild_id=FAR_GUILD, channel_id=FAR_CH,
                               message_id=WEEKLY_MSG, starts_at=STARTS, ends_at=STARTS + 3600, proposer_id=PROPOSER,
                               now=NOW, recurrence="weekly", scope_sub_id=world.sub_id)
     assert sessions.end_if(conn, session_id, STARTS + 3600)
@@ -370,7 +403,7 @@ async def test_ending_a_scope_stops_its_weekly_series_so_a_later_run_posts_nothi
 
 async def test_a_series_whose_scope_no_longer_resolves_is_cleared_and_posts_nothing(
         world: World, caplog: pytest.LogCaptureFixture) -> None:
-    caplog.set_level(logging.INFO, logger="fluxer_panel.session_jobs")
+    caplog.set_level(logging.INFO, logger="lamppost.jobs.session_jobs")
     world.state.messages[(FAR_CH, WEEKLY_MSG)] = {"embeds": []}
     weekly = await world.db.run(lambda c: _add_ended_weekly(c, world))
     await world.db.run(lambda c: subscriptions.set_mode_if(c, world.sub_id, "local", "redirect"))

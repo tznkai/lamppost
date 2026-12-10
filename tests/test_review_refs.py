@@ -67,20 +67,23 @@ TOPICS = [
     "Poll channel guard",
     "Non-admin DM path",
     "DM backoff",
+    "Statistics",
+    "Heatmap upload",
+    "Web applet",
     "What the polls prompt got wrong",
-    "What the phase 1 prompt got wrong",
-    "What the phase 2 prompt got wrong",
-    "What the phase 3 prompt got wrong",
-    "What the phase 4 prompt got wrong",
+    "What the client brief got wrong",
+    "What the sources brief got wrong",
+    "What the roles and mentions brief got wrong",
+    "What the sessions brief got wrong",
 ]
 
 # Prose sections state findings in words and cite no code. Every other topic must hold a reference.
 PROSE_TOPICS = {
     "What the polls prompt got wrong",
-    "What the phase 1 prompt got wrong",
-    "What the phase 2 prompt got wrong",
-    "What the phase 3 prompt got wrong",
-    "What the phase 4 prompt got wrong",
+    "What the client brief got wrong",
+    "What the sources brief got wrong",
+    "What the roles and mentions brief got wrong",
+    "What the sessions brief got wrong",
 }
 
 

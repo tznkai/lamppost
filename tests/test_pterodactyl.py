@@ -13,12 +13,12 @@ from io import StringIO
 import aiohttp
 import pytest
 
-from fluxer_panel.cards import CardFieldError
-from fluxer_panel.config import Config
-from fluxer_panel.logs import setup_logging
-from fluxer_panel.sources import registry
-from fluxer_panel.sources.base import PowerAction, PowerState, SourceError
-from fluxer_panel.sources.pterodactyl import (
+from lamppost.domain.cards import CardFieldError
+from lamppost_fluxer.config import Config
+from lamppost.logs import setup_logging
+from lamppost_sources import registry
+from lamppost_sources.base import PowerAction, PowerState, SourceError
+from lamppost_sources.pterodactyl import (
     PterodactylManager,
     Schedule,
     Task,
@@ -33,7 +33,7 @@ SID = "abcdef12"
 PATH = f"/api/client/servers/{SID}"
 NOW = datetime(2026, 11, 2, 12, tzinfo=UTC)
 ERROR_BODY = b'{"errors":[{"detail":"SENTINEL-PANEL-BODY"}]}'
-PLUGIN_LOGGER = "fluxer_panel.sources.pterodactyl"
+PLUGIN_LOGGER = "lamppost_sources.pterodactyl"
 PINNED_LOGGERS = ("a2s", "mcstatus")
 
 
@@ -591,7 +591,7 @@ def _config(**overrides: str) -> Config:
 
 async def test_absent_config_reports_kind_unavailable_and_sends_nothing(session, panel) -> None:
     state, _ = panel
-    sources = registry.build_sources(session, _config())
+    sources = registry.build_sources(session, _config().source_settings())
     assert "pterodactyl" not in sources.managers
     assert "pterodactyl" in registry.known_manager_kinds()
     assert state.requests == []
@@ -599,6 +599,6 @@ async def test_absent_config_reports_kind_unavailable_and_sends_nothing(session,
 
 async def test_configured_config_builds_the_manager_without_a_request(session, panel) -> None:
     state, base = panel
-    sources = registry.build_sources(session, _config(PTERODACTYL_URL=base, PTERODACTYL_API_KEY=KEY))
+    sources = registry.build_sources(session, _config(PTERODACTYL_URL=base, PTERODACTYL_API_KEY=KEY).source_settings())
     assert isinstance(sources.managers["pterodactyl"], PterodactylManager)
     assert state.requests == []

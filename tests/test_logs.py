@@ -4,13 +4,18 @@
 
 import json
 import logging
+import subprocess
+import sys
 import warnings
 from collections.abc import Callable, Iterator, Sequence
 from io import StringIO
 
 import pytest
 
-from fluxer_panel.logs import TokenRedactionFilter, log_event, setup_logging, token_variants
+# The Fluxer id keys are registered when lamppost_fluxer is imported. The allowlist tests below check them.
+import lamppost_fluxer  # noqa: F401
+from lamppost import logs as logs_module
+from lamppost.logs import TokenRedactionFilter, log_event, register_id_keys, setup_logging, token_variants
 
 TOKEN = "SENTINEL-TOKEN-7f3a9c"
 PTERO = "SENTINEL-PTERO-KEY-91c2"
@@ -69,7 +74,7 @@ def assert_no_token_forms(text: str, token: str) -> None:
 
 
 def test_allowlist_keeps_known_keys_and_drops_content_and_guild_snowflake(captured):
-    log = logging.getLogger("fluxer_panel.test")
+    log = logging.getLogger("lamppost_fluxer.test")
     log_event(log, "x", user_id="1001", guild_id="12x", content=CONTENT, nickname="bob",
               command="ping", count=3)
     (record,) = parsed(captured)
@@ -84,7 +89,7 @@ def test_allowlist_keeps_known_keys_and_drops_content_and_guild_snowflake(captur
 
 
 def test_non_identifier_string_and_non_finite_number_are_dropped(captured):
-    log = logging.getLogger("fluxer_panel.test")
+    log = logging.getLogger("lamppost_fluxer.test")
     log_event(log, "y", command="has space", status=float("nan"))
     (record,) = parsed(captured)
     assert "command" not in record
@@ -92,7 +97,7 @@ def test_non_identifier_string_and_non_finite_number_are_dropped(captured):
 
 
 def test_card_fields_are_kept_when_identifier_like_and_dropped_otherwise(captured):
-    log = logging.getLogger("fluxer_panel.test")
+    log = logging.getLogger("lamppost_fluxer.test")
     log_event(log, "z", card_id=7, field="title", kind="pterodactyl", reason="timeout")
     log_event(log, "w", field="has space", reason="SENTINEL text with spaces")
     kept, dropped = parsed(captured)
@@ -106,7 +111,7 @@ def test_card_fields_are_kept_when_identifier_like_and_dropped_otherwise(capture
 
 
 def test_press_log_keys_are_kept_when_identifier_like(captured):
-    log = logging.getLogger("fluxer_panel.test")
+    log = logging.getLogger("lamppost_fluxer.test")
     log_event(log, "press", action="wake", surface="copy", outcome="added")
     (record,) = parsed(captured)
     assert record["action"] == "wake"
@@ -115,7 +120,7 @@ def test_press_log_keys_are_kept_when_identifier_like(captured):
 
 
 def test_press_log_action_with_emoji_is_dropped(captured):
-    log = logging.getLogger("fluxer_panel.test")
+    log = logging.getLogger("lamppost_fluxer.test")
     log_event(log, "press", action="\U0001F642", surface="copy", outcome="added")
     (record,) = parsed(captured)
     assert "action" not in record
@@ -124,7 +129,7 @@ def test_press_log_action_with_emoji_is_dropped(captured):
 
 
 def test_subscription_row_ids_and_mode_are_kept(captured):
-    log = logging.getLogger("fluxer_panel.test")
+    log = logging.getLogger("lamppost_fluxer.test")
     log_event(log, "s", sub_id=3, mode="both", scope_sub_id=4, via_sub_id=5, mirror_id=6)
     (record,) = parsed(captured)
     assert (record["sub_id"], record["mode"]) == (3, "both")
@@ -132,14 +137,14 @@ def test_subscription_row_ids_and_mode_are_kept(captured):
 
 
 def test_session_id_is_kept_as_an_integer_row_id(captured):
-    log = logging.getLogger("fluxer_panel.test")
+    log = logging.getLogger("lamppost_fluxer.test")
     log_event(log, "rsvp", session_id=42)
     (record,) = parsed(captured)
     assert record["session_id"] == 42
 
 
 def test_poll_id_is_kept_as_an_integer_row_id(captured):
-    log = logging.getLogger("fluxer_panel.test")
+    log = logging.getLogger("lamppost_fluxer.test")
     log_event(log, "poll_closed", poll_id=7)
     (record,) = parsed(captured)
     assert record["poll_id"] == 7
@@ -154,7 +159,7 @@ def test_plain_stdlib_record_is_valid_json_with_message_as_event(captured):
 
 
 def test_every_line_is_valid_json(captured):
-    log = logging.getLogger("fluxer_panel.test")
+    log = logging.getLogger("lamppost_fluxer.test")
     log_event(log, "a", user_id="1001", content=CONTENT)
     logging.getLogger("fluxer_client.rest").warning("rate limited on %s", "GET /x")
     log_event(log, "b", command="has space", status=float("nan"))
@@ -307,3 +312,82 @@ def test_warning_text_with_token_is_json_and_redacted(captured):
     assert record["level"] == "WARNING"
     assert "[REDACTED]" in record["event"]
     assert_no_token_forms(captured.getvalue(), TOKEN)
+
+
+def test_core_id_rule_matches_fluxer_snowflake_rule() -> None:
+    from fluxer_client.ids import is_snowflake
+
+    from lamppost.logs import _is_decimal_id
+
+    samples = ["1001", "", "1" * 25, "1" * 26, "12a", "1001\n", 1001, None]
+    for sample in samples:
+        assert _is_decimal_id(sample) == is_snowflake(sample), repr(sample)
+
+
+@pytest.fixture
+def own_id_keys(monkeypatch) -> None:
+    """A registration made by one test must not leak into the next: the id keys are restored on teardown."""
+    monkeypatch.setattr(logs_module, "_ID_KEYS", set(logs_module._ID_KEYS))
+
+
+def test_a_registered_adapter_id_key_is_kept_only_when_it_is_a_decimal_id(captured, own_id_keys):
+    register_id_keys(["widget_id"])
+    log = logging.getLogger("lamppost_fluxer.test")
+    log_event(log, "ok", widget_id="1001")
+    log_event(log, "text", widget_id="12x")
+    log_event(log, "number", widget_id=1001)
+    kept, text, number = parsed(captured)
+    assert kept["widget_id"] == "1001"
+    assert "widget_id" not in text
+    assert "widget_id" not in number
+
+
+def test_an_unregistered_key_is_dropped_even_with_a_decimal_value(captured, own_id_keys):
+    log = logging.getLogger("lamppost_fluxer.test")
+    log_event(log, "x", gadget_id="1001")
+    (record,) = parsed(captured)
+    assert "gadget_id" not in record
+
+
+def test_core_id_keys_are_kept_when_decimal(captured):
+    log = logging.getLogger("lamppost.test")
+    log_event(log, "ids", actor_id="1001", place_id="2002", role_ref_id="3003", place_id_text="nope")
+    (record,) = parsed(captured)
+    assert (record["actor_id"], record["place_id"], record["role_ref_id"]) == ("1001", "2002", "3003")
+    assert "place_id_text" not in record
+
+
+def test_registering_the_same_key_twice_changes_nothing(captured, own_id_keys):
+    register_id_keys(["widget_id"])
+    register_id_keys(["widget_id"])
+    log_event(logging.getLogger("lamppost_fluxer.test"), "ok", widget_id="1001")
+    (record,) = parsed(captured)
+    assert record["widget_id"] == "1001"
+
+
+def test_registering_an_other_key_is_refused(own_id_keys):
+    with pytest.raises(ValueError):
+        register_id_keys(["card_id"])
+
+
+FRESH_PROBE = (
+    "import logging\n"
+    "from lamppost.logs import log_event, setup_logging\n"
+    "setup_logging('INFO', [])\n"
+    "log_event(logging.getLogger('probe'), 'probe', guild_id='1001', actor_id='1002')\n"
+)
+
+
+@pytest.mark.parametrize(("imports", "guild_kept"), [
+    (("lamppost.logs",), False),                          # core only: no Fluxer key is allowed
+    (("lamppost_fluxer",), True),
+    (("lamppost.logs", "lamppost_fluxer"), True),         # the core first, then the adapter
+    (("lamppost_fluxer", "lamppost.logs"), True),         # the adapter first, then the core
+])
+def test_fluxer_id_keys_depend_on_the_adapter_being_imported_not_on_order(imports, guild_kept):
+    code = "".join(f"import {name}\n" for name in imports) + FRESH_PROBE
+    result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True, timeout=120)
+    (line,) = [text for text in result.stdout.splitlines() if text]
+    record = json.loads(line)
+    assert record["actor_id"] == "1002"                   # a core key is kept in every process
+    assert ("guild_id" in record) is guild_kept

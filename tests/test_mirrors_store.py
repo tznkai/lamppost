@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 K. Chen
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""The mirror_message store against a real SQLite file: one row per home object and both subscription, found by
+"""The fluxer_mirror_message store against a real SQLite file: one row per home object and both subscription, found by
 object, by message and by subscription, with compare-and-set writes and cascades from the home object."""
 
 from __future__ import annotations
@@ -11,8 +11,13 @@ from pathlib import Path
 
 import pytest
 
-from fluxer_panel import cards, mirrors, play_now, polls, sessions, subscriptions
-from fluxer_panel.db import Database
+from tests import fluxer_seed
+from tests.binding_util import add_play_now
+from tests.dbutil import open_test_db
+from lamppost_fluxer import mirrors
+from tests.session_util import shown_session
+from lamppost.domain import cards, subscriptions
+from lamppost.store.db import Database
 
 GUILD = "1001"
 HOME_CHANNEL = "2001"
@@ -24,7 +29,7 @@ NEW_HASH = "b" * 64
 
 @pytest.fixture
 async def db(tmp_path: Path) -> AsyncIterator[Database]:
-    database = Database.open(tmp_path / "panel.db")
+    database = open_test_db(tmp_path / "panel.db")
     try:
         yield database
     finally:
@@ -44,12 +49,12 @@ async def world(db: Database) -> dict[str, int]:
         card_id = cards.create_card(conn, slug="mc", title="Minecraft", author_id="1001", now=1)
         sub_a = _both_sub(conn, card_id, CHANNEL_A)
         sub_b = _both_sub(conn, card_id, CHANNEL_B)
-        session_id = sessions.add(conn, card_id=card_id, guild_id=GUILD, channel_id=HOME_CHANNEL,
+        session_id = shown_session(conn, card_id=card_id, guild_id=GUILD, channel_id=HOME_CHANNEL,
                                   message_id="5001", starts_at=1000, ends_at=2000, proposer_id="1101", now=1)
-        poll_id = polls.create(conn, card_id=card_id, guild_id=GUILD, channel_id=HOME_CHANNEL, message_id="5002",
+        poll_id = fluxer_seed.create_poll(conn, card_id=card_id, guild_id=GUILD, channel_id=HOME_CHANNEL, message_id="5002",
                                starter_id="1101", kind="approval", parent_poll_id=None, now=1, closes_at=9000,
                                ballot_size=1, options=[(1000, "offered")], recipients=[])
-        play_now_id = play_now.add(conn, card_id=card_id, guild_id=GUILD, channel_id=HOME_CHANNEL,
+        play_now_id = add_play_now(conn, card_id=card_id, guild_id=GUILD, channel_id=HOME_CHANNEL,
                                    message_id="5003", presser_id="1101", offers_wake=False, now=1, expires_at=9000)
         return {"card": card_id, "sub_a": sub_a, "sub_b": sub_b, "session": session_id, "poll": poll_id,
                 "play_now": play_now_id}

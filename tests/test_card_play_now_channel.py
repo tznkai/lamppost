@@ -12,13 +12,16 @@ from pathlib import Path
 import aiohttp
 import pytest
 
-from fluxer_panel import cards, text
-from fluxer_panel.cards import ChannelLink
-from fluxer_panel.db import Database
-from fluxer_panel.games import GamesGuild
-from fluxer_panel.pacer import ChannelPacer
-from fluxer_panel.presses import PLAY_NOW_EMOJI
-from fluxer_panel.seeding import Seeder
+from tests import fluxer_seed
+from tests.dbutil import open_test_db
+from lamppost_fluxer import text
+from lamppost.domain import cards
+from lamppost.domain.cards import ChannelLink
+from lamppost.store.db import Database
+from lamppost_fluxer.games import GamesGuild
+from lamppost_fluxer.pacer import ChannelPacer
+from lamppost_fluxer.presses import PLAY_NOW_EMOJI
+from lamppost_fluxer.seeding import Seeder
 from tests.fakes import FakeFluxerState, Override, make_rest_app
 from tests.test_card_commands import World, build, make_mc, seed_text, seed_voice
 
@@ -33,7 +36,7 @@ NOT_TEXT = text.CHANNEL_WRONG_TYPE.format(kind=text.CHANNEL_KIND_TEXT)
 
 @pytest.fixture
 async def db(tmp_path: Path) -> AsyncIterator[Database]:
-    database = Database.open(tmp_path / "panel.db")
+    database = open_test_db(tmp_path / "panel.db")
     try:
         yield database
     finally:
@@ -156,7 +159,7 @@ async def test_set_on_a_posted_live_card_seeds_the_play_now_reaction(db, fake, s
     assert card is not None
     world.state.messages[(GAMES, POSTED)] = {"content": "posted"}
     await world.db.run(lambda c: cards.set_state(c, card.id, "live", 1_800_000_000))
-    await world.db.run(lambda c: cards.set_message(c, card.id, GAMES, POSTED, None))
+    await world.db.run(lambda c: fluxer_seed.card(c, card.id, GAMES, POSTED, None))
     await world.run(f"!card set mc play_now_channel {GUILD} {TEXT}")
 
     assert len(play_now_puts(world, GAMES, POSTED)) == 1

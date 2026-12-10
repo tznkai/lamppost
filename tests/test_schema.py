@@ -10,11 +10,13 @@ from pathlib import Path
 
 import pytest
 
-from fluxer_panel.db import Database
+from lamppost.store.db import Database
+from tests.dbutil import open_test_db
 
-# Copied from the schema after src/fluxer_panel/migrations/0002_cards.sql. Adding a column means updating this on purpose.
+# Copied from the schema after src/lamppost/store/migrations/0002_cards.sql. Adding a column means updating this on purpose.
 ALLOWED_COLUMNS: dict[str, set[str]] = {
-    "cards": {"id", "title", "description", "channel_id", "message_id", "created_by", "approved_by",
+    "schema_versions": {"component", "version"},
+    "cards": {"id", "title", "description", "created_by", "approved_by",
               "created_at", "updated_at", "slug", "how_to_join", "first_time", "sort_order",
               "show_details", "state"},
     "card_location": {"card_id", "location_text"},
@@ -24,44 +26,61 @@ ALLOWED_COLUMNS: dict[str, set[str]] = {
     "card_address": {"card_id", "slot", "host", "port", "public", "suffix"},
     "card_manager": {"card_id", "kind", "ref"},
     "card_probe": {"card_id", "kind", "host", "port"},
-    "card_runtime": {"card_id", "rendered_hash", "probe_failing_since", "probe_alert_sent"},
-    "board": {"id", "channel_id", "message_id", "content_hash"},
-    "card_subscription": {"id", "card_id", "guild_id", "channel_id", "message_id", "content_hash", "paused", "mode",
-                          "local_channel_id"},
+    "card_runtime": {"card_id", "probe_failing_since", "probe_alert_sent"},
+    "fluxer_card_message": {"card_id", "channel_id", "message_id", "rendered_hash"},
+    "fluxer_copy_message": {"sub_id", "message_id", "content_hash"},
+    "fluxer_board_message": {"id", "channel_id", "message_id", "content_hash"},
+    "card_subscription": {"id", "card_id", "guild_id", "channel_id", "paused", "mode", "local_channel_id"},
     "subscription_follow_role": {"sub_id", "role_id"},
-    "mirror_message": {"id", "sub_id", "channel_id", "message_id", "content_hash", "session_id", "poll_id",
-                       "play_now_id"},
     "families": {"id", "created_at"},
     "family_members": {"family_id", "user_id", "relation"},
-    "sessions": {"id", "card_id", "guild_id", "channel_id", "message_id", "starts_at", "ends_at", "proposer_id",
+    "sessions": {"id", "card_id", "guild_id", "channel_id", "starts_at", "ends_at", "proposer_id",
                  "location_text", "seats", "recurrence", "series_id", "next_posted", "state", "closed_at", "moved",
                  "headsup_sent", "created_at", "scope_sub_id"},
-    "rsvp_reaction": {"session_id", "user_id", "choice", "added_at", "seq", "implicit", "via_sub_id",
-                      "via_message_id"},
+    "rsvp_presence": {"session_id", "user_id", "choice", "added_at", "seq", "implicit", "via_sub_id"},
     "rsvps": {"session_id", "user_id", "choice", "responded_at", "waitlist_pos"},
     "requests": {"id", "kind", "card_id", "requester_id", "status", "created_at", "closed_at"},
-    "wake_request_dm": {"card_id", "admin_id", "kind", "channel_id", "message_id", "opened_at"},
     "card_follow_role": {"card_id", "guild_id", "role_id"},
     "card_play_now_channel": {"card_id", "guild_id", "channel_id", "channel_name", "verified"},
-    "play_now": {"id", "card_id", "guild_id", "channel_id", "message_id", "presser_id", "offers_wake", "state",
+    "play_now": {"id", "card_id", "guild_id", "channel_id", "presser_id", "offers_wake", "state",
                  "created_at", "expires_at", "scope_sub_id"},
     "interactions": {"id", "enabled"},
     "card_interactions_off": {"card_id"},
-    "reaction_degraded": {"channel_id", "alerted_at", "last_retry_at"},
-    "polls": {"id", "card_id", "guild_id", "channel_id", "message_id", "starter_id", "kind", "parent_poll_id", "state",
+    "polls": {"id", "card_id", "guild_id", "channel_id", "starter_id", "kind", "parent_poll_id", "state",
               "created_at", "closes_at", "closed_at", "ballot_size", "pending_ballot_size", "sorted_at", "outcome",
               "winner_option_id", "session_id", "scope_sub_id"},
     "poll_options": {"id", "poll_id", "position", "starts_at", "origin"},
-    "poll_ballots": {"poll_id", "user_id", "dm_channel_id", "dm_message_id", "dm_failed", "answered", "reminded",
-                     "via_sub_id"},
+    "poll_ballots": {"poll_id", "user_id", "dm_failed", "answered", "reminded", "via_sub_id"},
     "poll_votes": {"poll_id", "user_id", "option_id", "rank"},
+    "fluxer_session_message": {"session_id", "message_id"},
+    "fluxer_poll_message": {"poll_id", "message_id"},
+    "fluxer_ballot_message": {"poll_id", "user_id", "dm_channel_id", "dm_message_id"},
+    "fluxer_play_now_message": {"play_now_id", "message_id"},
+    "fluxer_mirror_message": {"id", "sub_id", "channel_id", "message_id", "content_hash", "session_id", "poll_id",
+                              "play_now_id"},
+    "fluxer_rsvp_origin": {"session_id", "user_id", "choice", "via_message_id"},
+    "fluxer_wake_dm": {"card_id", "admin_id", "kind", "channel_id", "message_id", "opened_at"},
+    "fluxer_reaction_degraded": {"channel_id", "alerted_at", "last_retry_at"},
+    "fluxer_heatmap": {"card_id", "week_start", "png"},
+    "fluxer_heatmap_fallback": {"card_id", "sub_id", "channel_id", "message_id"},
+    "stat_sample": {"server_id", "ts", "state", "online", "max"},
+    "stat_bucket": {"server_id", "start_ts", "min", "max", "mean", "median", "observed_s", "capacity"},
+    "stat_sweep": {"id", "watermark_ts"},
+    "stat_grid": {"server_id", "weekday", "slot", "sum", "n"},
+    "stat_report": {"week_start", "claimed_at", "done_at"},
+    "stat_adoption": {"source_server_id", "target_server_id", "adopted_at"},
 }
 
 STRICT_TABLES = {"card_location", "card_voice", "card_text_channel", "card_address", "card_manager", "card_probe",
                  "card_subscription",
-                 "card_runtime", "board", "wake_request_dm", "card_follow_role", "card_play_now_channel",
-                 "play_now", "interactions", "card_interactions_off", "reaction_degraded", "rsvp_reaction",
-                 "polls", "poll_options", "poll_ballots", "poll_votes", "subscription_follow_role", "mirror_message"}
+                 "card_runtime", "card_follow_role", "card_play_now_channel",
+                 "play_now", "interactions", "card_interactions_off", "rsvp_presence",
+                 "polls", "poll_options", "poll_ballots", "poll_votes", "subscription_follow_role",
+                 "fluxer_card_message", "fluxer_copy_message", "fluxer_board_message", "fluxer_session_message",
+                 "fluxer_poll_message", "fluxer_ballot_message", "fluxer_play_now_message", "fluxer_mirror_message",
+                 "fluxer_rsvp_origin", "fluxer_wake_dm", "fluxer_reaction_degraded",
+                 "fluxer_heatmap", "fluxer_heatmap_fallback",
+                 "stat_sample", "stat_bucket", "stat_sweep", "stat_grid", "stat_report", "stat_adoption"}
 
 FORBIDDEN_TOKENS = {"nick", "nickname", "age", "birth", "birthday", "dob", "gender",
                     "member", "membership", "group"}
@@ -71,7 +90,9 @@ ALLOWED_GROUP_COLUMNS: set[str] = set()
 
 @pytest.fixture
 async def db(tmp_path: Path) -> AsyncIterator[Database]:
-    database = Database.open(tmp_path / "panel.db")
+    # The latest schema, with every registered set. This file is the latest-schema gate, so it is exempt from the
+    # pinning rule: a migration that adds a column or a table must update the allowlist here on purpose.
+    database = open_test_db(tmp_path / "panel.db")
     try:
         yield database
     finally:
@@ -87,8 +108,8 @@ async def _seed(db: Database) -> None:
     await _exec(db, "INSERT INTO families (id, created_at) VALUES (1, 1)")
     await _exec(db, "INSERT INTO cards (title, created_by, created_at, updated_at) "
                     "VALUES ('t', '1001', 1, 1)")
-    await _exec(db, "INSERT INTO sessions (card_id, guild_id, channel_id, message_id, starts_at, ends_at, "
-                    "proposer_id, created_at) VALUES (1, '3001', '3002', '3003', 10, 20, '1001', 1)")
+    await _exec(db, "INSERT INTO sessions (card_id, guild_id, channel_id, starts_at, ends_at, "
+                    "proposer_id, created_at) VALUES (1, '3001', '3002', 10, 20, '1001', 1)")
 
 
 @pytest.fixture
@@ -139,21 +160,21 @@ REJECTED: list[tuple[str, str, tuple[object, ...]]] = [
                                "VALUES (1,'1001','perhaps',1)", ()),
     ("family relation is unknown", "INSERT INTO family_members (family_id,user_id,relation) "
                                    "VALUES (1,'1001','cousin')", ()),
-    ("session ends equal starts", "INSERT INTO sessions (card_id,guild_id,channel_id,message_id,starts_at,ends_at,proposer_id,created_at) "
-                                  "VALUES (1,'3001','3002','3004',10,10,'1001',1)", ()),
-    ("session ends before starts", "INSERT INTO sessions (card_id,guild_id,channel_id,message_id,starts_at,ends_at,proposer_id,created_at) "
-                                   "VALUES (1,'3001','3002','3004',10,5,'1001',1)", ()),
+    ("session ends equal starts", "INSERT INTO sessions (card_id,guild_id,channel_id,starts_at,ends_at,proposer_id,created_at) "
+                                  "VALUES (1,'3001','3002',10,10,'1001',1)", ()),
+    ("session ends before starts", "INSERT INTO sessions (card_id,guild_id,channel_id,starts_at,ends_at,proposer_id,created_at) "
+                                   "VALUES (1,'3001','3002',10,5,'1001',1)", ()),
     ("card seats is zero", "INSERT INTO card_seats (card_id,seats) VALUES (1,0)", ()),
-    ("session seats is negative", "INSERT INTO sessions (card_id,guild_id,channel_id,message_id,starts_at,ends_at,seats,proposer_id,created_at) "
-                                  "VALUES (1,'3001','3002','3004',10,20,-1,'1001',1)", ()),
+    ("session seats is negative", "INSERT INTO sessions (card_id,guild_id,channel_id,starts_at,ends_at,seats,proposer_id,created_at) "
+                                  "VALUES (1,'3001','3002',10,20,-1,'1001',1)", ()),
     ("request kind is ping", "INSERT INTO requests (kind,card_id,requester_id,status,created_at) "
                              "VALUES ('ping',1,'1001','open',1)", ()),
     ("request status is new", "INSERT INTO requests (kind,card_id,requester_id,status,created_at) "
                               "VALUES ('wake',1,'1001','new',1)", ()),
     ("rsvp user id is a letter", "INSERT INTO rsvps (session_id,user_id,choice,responded_at) "
                                  "VALUES (1,'x','going',1)", ()),
-    ("session guild id has a dot", "INSERT INTO sessions (card_id,guild_id,channel_id,message_id,starts_at,ends_at,proposer_id,created_at) "
-                                   "VALUES (1,'1.5','3002','3004',10,20,'1001',1)", ()),
+    ("session guild id has a dot", "INSERT INTO sessions (card_id,guild_id,channel_id,starts_at,ends_at,proposer_id,created_at) "
+                                   "VALUES (1,'1.5','3002',10,20,'1001',1)", ()),
     ("location text is empty", "INSERT INTO card_location (card_id,location_text) VALUES (1,'')", ()),
     ("voice guild id has a letter", "INSERT INTO card_voice (card_id,slot,guild_id,channel_id,verified) "
                                     "VALUES (1,1,'12a','1002',1)", ()),
@@ -197,11 +218,17 @@ REJECTED: list[tuple[str, str, tuple[object, ...]]] = [
     ("manager kind is uppercase", "INSERT INTO card_manager (card_id,kind,ref) VALUES (1,'Ptero','r')", ()),
     ("probe port is zero", "INSERT INTO card_probe (card_id,kind,host,port) VALUES (1,'a2s','h.invalid',0)", ()),
     ("probe port is 65536", "INSERT INTO card_probe (card_id,kind,host,port) VALUES (1,'a2s','h.invalid',65536)", ()),
-    ("runtime hash is not hex", "INSERT INTO card_runtime (card_id,rendered_hash) VALUES (1,?)", ("G" * 64,)),
-    ("session channel id has a letter", "INSERT INTO sessions (card_id,guild_id,channel_id,message_id,starts_at,ends_at,proposer_id,created_at) "
-                                        "VALUES (1,'3001','x1','3004',10,20,'1001',1)", ()),
-    ("session message id has a letter", "INSERT INTO sessions (card_id,guild_id,channel_id,message_id,starts_at,ends_at,proposer_id,created_at) "
-                                        "VALUES (1,'3001','3002','x1',10,20,'1001',1)", ()),
+    ("card message hash is not hex", "INSERT INTO fluxer_card_message (card_id,channel_id,message_id,rendered_hash) "
+                                     "VALUES (1,'3001','5001',?)", ("G" * 64,)),
+    ("card message id has a letter", "INSERT INTO fluxer_card_message (card_id,channel_id,message_id) "
+                                     "VALUES (1,'3001','x1')", ()),
+    ("board row is not id 1", "INSERT INTO fluxer_board_message (id,channel_id,message_id) VALUES (2,'3001','5001')", ()),
+    ("session channel id has a letter", "INSERT INTO sessions (card_id,guild_id,channel_id,starts_at,ends_at,proposer_id,created_at) "
+                                        "VALUES (1,'3001','x1',10,20,'1001',1)", ()),
+    ("session binding message id has a letter", "INSERT INTO fluxer_session_message (session_id,message_id) "
+                                                "VALUES (1,'x1')", ()),
+    ("session binding message id is 26 digits", "INSERT INTO fluxer_session_message (session_id,message_id) "
+                                                "VALUES (1,?)", ("7" * 26,)),
     ("subscription guild id has a letter", "INSERT INTO card_subscription (card_id,guild_id,channel_id,paused) "
                                            "VALUES (1,'12a','2001',0)", ()),
     ("subscription guild id is 26 digits", "INSERT INTO card_subscription (card_id,guild_id,channel_id,paused) "
@@ -210,12 +237,6 @@ REJECTED: list[tuple[str, str, tuple[object, ...]]] = [
                                              "VALUES (1,'1001','20x1',0)", ()),
     ("subscription channel id is 26 digits", "INSERT INTO card_subscription (card_id,guild_id,channel_id,paused) "
                                              "VALUES (1,'1001',?,0)", ("2" * 26,)),
-    ("subscription message id has a letter", "INSERT INTO card_subscription (card_id,guild_id,channel_id,message_id,paused) "
-                                             "VALUES (1,'1001','2001','x1',0)", ()),
-    ("subscription hash without a message", "INSERT INTO card_subscription (card_id,guild_id,channel_id,content_hash,paused) "
-                                            "VALUES (1,'1001','2001',?,0)", ("a" * 64,)),
-    ("subscription hash is not hex", "INSERT INTO card_subscription (card_id,guild_id,channel_id,message_id,content_hash,paused) "
-                                     "VALUES (1,'1001','2001','5001',?,0)", ("G" * 64,)),
     ("subscription paused is two", "INSERT INTO card_subscription (card_id,guild_id,channel_id,paused) "
                                    "VALUES (1,'1001','2001',2)", ()),
     ("request status is done", "INSERT INTO requests (kind,card_id,requester_id,status,created_at) "
@@ -224,13 +245,13 @@ REJECTED: list[tuple[str, str, tuple[object, ...]]] = [
                                       "VALUES ('wake',1,'1001','open',1,2)", ()),
     ("closed request has no close time", "INSERT INTO requests (kind,card_id,requester_id,status,created_at) "
                                          "VALUES ('wake',1,'1001','cleared',1)", ()),
-    ("play-now state is open", "INSERT INTO play_now (card_id,guild_id,channel_id,message_id,presser_id,offers_wake,"
-                               "state,created_at,expires_at) VALUES (1,'1001','1002','5001','1001',0,'open',1,2)", ()),
-    ("play-now expires before it is created", "INSERT INTO play_now (card_id,guild_id,channel_id,message_id,presser_id,"
+    ("play-now state is open", "INSERT INTO play_now (card_id,guild_id,channel_id,presser_id,offers_wake,"
+                               "state,created_at,expires_at) VALUES (1,'1001','1002','1001',0,'open',1,2)", ()),
+    ("play-now expires before it is created", "INSERT INTO play_now (card_id,guild_id,channel_id,presser_id,"
                                               "offers_wake,state,created_at,expires_at) "
-                                              "VALUES (1,'1001','1002','5001','1001',0,'live',10,5)", ()),
+                                              "VALUES (1,'1001','1002','1001',0,'live',10,5)", ()),
     ("interactions row id is two", "INSERT INTO interactions (id,enabled) VALUES (2,1)", ()),
-    ("degraded channel id has a letter", "INSERT INTO reaction_degraded (channel_id,alerted_at,last_retry_at) "
+    ("degraded channel id has a letter", "INSERT INTO fluxer_reaction_degraded (channel_id,alerted_at,last_retry_at) "
                                          "VALUES ('12a',1,1)", ()),
     ("play-now channel is unverified but named", "INSERT INTO card_play_now_channel (card_id,guild_id,channel_id,"
                                                  "channel_name,verified) VALUES (1,'1001','1002','SENTINEL-PN',0)", ()),
@@ -272,8 +293,8 @@ async def test_duplicate_slug_is_rejected(seeded: Database) -> None:
 
 async def test_strict_table_rejects_text_for_integer_column(seeded: Database) -> None:
     with pytest.raises(sqlite3.Error):
-        await _exec(seeded, "INSERT INTO sessions (card_id,guild_id,channel_id,message_id,starts_at,ends_at,proposer_id,created_at) "
-                            "VALUES (1,'3001','3002','3004','soon',20,'1001',1)")
+        await _exec(seeded, "INSERT INTO sessions (card_id,guild_id,channel_id,starts_at,ends_at,proposer_id,created_at) "
+                            "VALUES (1,'3001','3002','soon',20,'1001',1)")
 
 
 async def test_valid_base_rows_insert_and_null_approved_by_is_accepted(seeded: Database) -> None:
@@ -414,19 +435,19 @@ async def test_deleting_a_card_removes_its_reaction_rows(seeded: Database) -> No
     await _exec(seeded, "DELETE FROM sessions WHERE id = 1")
     await _exec(seeded, "INSERT INTO requests (kind,card_id,requester_id,status,created_at) "
                         "VALUES ('wake',1,'1002','open',1)")
-    await _exec(seeded, "INSERT INTO wake_request_dm (card_id,admin_id,kind,channel_id,message_id,opened_at) "
+    await _exec(seeded, "INSERT INTO fluxer_wake_dm (card_id,admin_id,kind,channel_id,message_id,opened_at) "
                         "VALUES (1,'1003','request','1004','1005',1)")
     await _exec(seeded, "INSERT INTO card_follow_role (card_id,guild_id,role_id) VALUES (1,'1001','3001')")
     await _exec(seeded, "INSERT INTO card_play_now_channel (card_id,guild_id,channel_id,verified) "
                         "VALUES (1,'1001','1002',0)")
-    await _exec(seeded, "INSERT INTO play_now (card_id,guild_id,channel_id,message_id,presser_id,offers_wake,state,"
-                        "created_at,expires_at) VALUES (1,'1001','1002','5001','1001',0,'live',1,2)")
+    await _exec(seeded, "INSERT INTO play_now (card_id,guild_id,channel_id,presser_id,offers_wake,state,"
+                        "created_at,expires_at) VALUES (1,'1001','1002','1001',0,'live',1,2)")
     await _exec(seeded, "INSERT INTO card_interactions_off (card_id) VALUES (1)")
 
     await _exec(seeded, "DELETE FROM cards WHERE id = 1")
 
     def counts(c: sqlite3.Connection) -> list[int]:
-        tables = ["requests", "wake_request_dm", "card_follow_role", "card_play_now_channel", "play_now",
+        tables = ["requests", "fluxer_wake_dm", "card_follow_role", "card_play_now_channel", "play_now",
                   "card_interactions_off"]
         return [c.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in tables]
 

@@ -19,12 +19,17 @@ import pytest
 
 from fluxer_client import events
 from fluxer_client.rest import FluxerREST, encode_emoji
-from fluxer_panel import board, cards, interaction_settings, play_now, polls, subscriptions, text
-from fluxer_panel.config import Config
-from fluxer_panel.db import Database
-from fluxer_panel.games import BotIdentity, GamesGuild
-from fluxer_panel.pacer import ChannelPacer
-from fluxer_panel.presses import (
+from tests import fluxer_seed
+from tests.binding_util import add_play_now
+from tests.dbutil import open_test_db
+from lamppost.domain import interaction_settings
+from lamppost_fluxer import text, reaction_health
+from lamppost.domain import cards, subscriptions
+from lamppost_fluxer.config import Config
+from lamppost.store.db import Database
+from lamppost_fluxer.games import BotIdentity, GamesGuild
+from lamppost_fluxer.pacer import ChannelPacer
+from lamppost_fluxer.presses import (
     FOLLOW_EMOJI, PLAY_NOW_EMOJI, POLL_EMOJI, RUNOFF_EMOJI, SESSION_EMOJI, WAKE_EMOJI, Action, Press, Presses, Surface)
 from tests.fakes import FakeFluxerState, Override, make_rest_app
 
@@ -134,25 +139,25 @@ def seed(conn) -> None:
     card = cards.create_card(conn, slug="mc", title="Minecraft", author_id=ADMIN, now=1)
     assert card == CARD_ID
     cards.set_state(conn, card, "live", 1)
-    cards.set_message(conn, card, GAMES, CARD_MSG, HASH)
+    fluxer_seed.card(conn, card, GAMES, CARD_MSG, HASH)
     second = cards.create_card(conn, slug="ark", title="Ark", author_id=ADMIN, now=1)
     assert second == SECOND_ID
     cards.set_state(conn, second, "live", 1)
-    cards.set_message(conn, second, GAMES, SECOND_MSG, HASH)
+    fluxer_seed.card(conn, second, GAMES, SECOND_MSG, HASH)
     archived = cards.create_card(conn, slug="old", title="Old", author_id=ADMIN, now=1)
     assert archived == ARCHIVED_ID
     cards.set_state(conn, archived, "archived", 1)
-    cards.set_message(conn, archived, GAMES, ARCHIVED_MSG, HASH)
+    fluxer_seed.card(conn, archived, GAMES, ARCHIVED_MSG, HASH)
     subscriptions.add(conn, card, GUILD, COPY)
-    subscriptions.set_message(conn, card, COPY, COPY_MSG, HASH)
+    fluxer_seed.copy(conn, card, COPY, COPY_MSG, HASH)
     subscriptions.add(conn, card, OTHER_GUILD, FAR_COPY)
-    subscriptions.set_message(conn, card, FAR_COPY, FAR_MSG, HASH)
+    fluxer_seed.copy(conn, card, FAR_COPY, FAR_MSG, HASH)
     subscriptions.add(conn, card, GUILD, PAUSED)
-    subscriptions.set_message(conn, card, PAUSED, PAUSED_MSG, HASH)
+    fluxer_seed.copy(conn, card, PAUSED, PAUSED_MSG, HASH)
     subscriptions.pause(conn, card, PAUSED)
-    play_now.add(conn, card_id=card, guild_id=GUILD, channel_id=PLAY_NOW_CHANNEL, message_id=PLAY_NOW_MSG,
+    add_play_now(conn, card_id=card, guild_id=GUILD, channel_id=PLAY_NOW_CHANNEL, message_id=PLAY_NOW_MSG,
                  presser_id=PRESSER, offers_wake=True, now=1, expires_at=10**9)
-    board.set_message(conn, GAMES, BOARD_MSG, HASH)
+    fluxer_seed.board(conn, GAMES, BOARD_MSG, HASH)
 
 
 @pytest.fixture
@@ -181,7 +186,7 @@ async def harness(tmp_path: Path, session, fake) -> AsyncIterator[Callable[..., 
 
     async def build(*, pacer: ChannelPacer | BarrierPacer | None = None, **env: str) -> Harness:
         rest = FluxerREST(session, f"{base}/api", TOKEN)
-        database = Database.open(tmp_path / f"panel{len(opened)}.db")
+        database = open_test_db(tmp_path / f"panel{len(opened)}.db")
         opened.append(database)
         await database.run(seed)
         config = Config.from_env({"FLUXER_TOKEN": TOKEN, "SESSION_TIME_ZONE": "UTC", "FLUXER_INSTANCE_URL": "https://fluxer.invalid",
@@ -220,7 +225,7 @@ def reaction_remove(user: str = PRESSER, channel: str = GAMES, message: str = CA
 
 def store_poll(conn) -> int:
     """An open approval poll in POLL_CHANNEL, on POLL_MSG, for the seeded card."""
-    poll_id = polls.create(conn, card_id=CARD_ID, guild_id=GUILD, channel_id=POLL_CHANNEL, message_id=POLL_MSG,
+    poll_id = fluxer_seed.create_poll(conn, card_id=CARD_ID, guild_id=GUILD, channel_id=POLL_CHANNEL, message_id=POLL_MSG,
                            starter_id=ADMIN, kind="approval", parent_poll_id=None, now=1, closes_at=10**9,
                            ballot_size=2, options=[(10**9, "offered")], recipients=[PRESSER])
     assert poll_id is not None
@@ -266,7 +271,7 @@ def dm_texts(state: FakeFluxerState, user: str) -> list[str]:
 
 
 def panel_records(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
-    return [record for record in caplog.records if record.name.startswith("fluxer_panel")]
+    return [record for record in caplog.records if record.name.startswith("lamppost_fluxer")]
 
 
 # Press shapes ------------------------------------------------------------------------------------------
@@ -340,7 +345,7 @@ async def test_me_too_on_a_play_now_post_goes_to_the_handler_for_adds_and_remove
 @pytest.mark.parametrize("name", [SESSION_EMOJI, SESSION_EMOJI + "\ufe0f", RUNOFF_EMOJI, RUNOFF_EMOJI + "\ufe0f"])
 async def test_schedule_and_runoff_on_a_poll_message_reach_the_handler_and_are_not_presses(
         harness, caplog, name: str) -> None:
-    caplog.set_level(logging.INFO, logger="fluxer_panel")
+    caplog.set_level(logging.INFO, logger="lamppost_fluxer")
     h = await harness()
     poll_id = await h.db.run(store_poll)
     await h.presses.on_reaction(reaction_add(channel=POLL_CHANNEL, message=POLL_MSG, name=name))
@@ -394,7 +399,7 @@ async def test_a_handled_press_removes_the_reaction_after_the_handler(harness) -
 
 
 async def test_a_failing_handler_logs_dms_the_presser_and_still_removes(harness, caplog) -> None:
-    caplog.set_level(logging.INFO, logger="fluxer_panel")
+    caplog.set_level(logging.INFO, logger="lamppost_fluxer")
     h = await harness()
     h.handler.fail = True
     await h.presses.on_reaction(reaction_add())
@@ -460,7 +465,7 @@ async def test_a_paused_copy_is_ignored(harness) -> None:
 # Rate limits -------------------------------------------------------------------------------------------
 
 async def test_the_same_press_within_the_user_window_is_absorbed_but_still_removed(harness, caplog) -> None:
-    caplog.set_level(logging.INFO, logger="fluxer_panel")
+    caplog.set_level(logging.INFO, logger="lamppost_fluxer")
     h = await harness()
     h.clock.now = 0
     await h.presses.on_reaction(reaction_add())
@@ -503,7 +508,7 @@ async def test_the_same_press_is_handled_again_after_the_user_window(harness) ->
 
 
 async def test_presses_beyond_the_card_burst_are_absorbed_silently(harness, caplog) -> None:
-    caplog.set_level(logging.INFO, logger="fluxer_panel")
+    caplog.set_level(logging.INFO, logger="lamppost_fluxer")
     h = await harness(PRESS_CARD_BURST="3")
     for user in (PRESSER, PRESSER_2, PRESSER_3, PRESSER_4):
         await h.presses.on_reaction(reaction_add(user=user))
@@ -523,8 +528,8 @@ async def test_the_rate_limit_maps_do_not_grow_with_expired_presses(harness) -> 
         h.clock.now = i * 100   # every earlier press is far outside both windows
         await h.presses.on_reaction(reaction_add(user=str(6100 + i)))
     assert len(h.handler.presses) == 50
-    assert len(h.presses._user_last) <= 1
-    assert all(len(times) <= 1 for times in h.presses._card_times.values())
+    assert len(h.presses._limiter._user_last) <= 1
+    assert all(len(times) <= 1 for times in h.presses._limiter._card_times.values())
 
 
 async def test_a_card_with_no_presses_left_in_its_window_leaves_the_card_map(harness) -> None:
@@ -533,18 +538,18 @@ async def test_a_card_with_no_presses_left_in_its_window_leaves_the_card_map(har
     await h.presses.on_reaction(reaction_add())                                     # the first card
     h.clock.now = 1000
     await h.presses.on_reaction(reaction_add(user=PRESSER_2, message=SECOND_MSG))   # the second card
-    assert CARD_ID not in h.presses._card_times
-    assert SECOND_ID in h.presses._card_times
+    assert CARD_ID not in h.presses._limiter._card_times
+    assert SECOND_ID in h.presses._limiter._card_times
 
 
 # Degraded channels -------------------------------------------------------------------------------------
 
 async def test_a_403_on_removal_degrades_the_channel_and_dms_each_admin_once(harness, caplog) -> None:
-    caplog.set_level(logging.INFO, logger="fluxer_panel")
+    caplog.set_level(logging.INFO, logger="lamppost_fluxer")
     h = await harness()
     forbid_removals(h.state, GAMES, CARD_MSG, WAKE_EMOJI, PRESSER)
     await h.presses.on_reaction(reaction_add())
-    assert await h.db.run(lambda c: interaction_settings.is_degraded(c, GAMES))
+    assert await h.db.run(lambda c: reaction_health.is_degraded(c, GAMES))
     assert len(open_dms_for(h.state, ADMIN)) == 1
     assert dm_texts(h.state, ADMIN) == [text.REACTION_DEGRADED_ALERT.format(channel_id=GAMES)]
     assert len(deletes(h.state)) == 1
@@ -559,7 +564,7 @@ async def test_a_403_on_removal_degrades_the_channel_and_dms_each_admin_once(har
 
 async def test_a_removal_in_a_degraded_channel_is_not_a_press(harness) -> None:
     h = await harness()
-    await h.db.run(lambda c: interaction_settings.mark_degraded(c, GAMES, 0))
+    await h.db.run(lambda c: reaction_health.mark_degraded(c, GAMES, 0))
     await h.presses.on_reaction(reaction_remove())
     assert h.handler.presses == []
     assert h.state.requests == []
@@ -567,24 +572,24 @@ async def test_a_removal_in_a_degraded_channel_is_not_a_press(harness) -> None:
 
 async def test_a_degraded_channel_retries_once_a_day_and_clears_on_success(harness) -> None:
     h = await harness()
-    await h.db.run(lambda c: interaction_settings.mark_degraded(c, GAMES, 0))
+    await h.db.run(lambda c: reaction_health.mark_degraded(c, GAMES, 0))
     h.clock.now = 5
     await h.presses.on_reaction(reaction_add())
     assert deletes(h.state) == []
     h.clock.now = DAY + 1
     await h.presses.on_reaction(reaction_add(user=PRESSER_2))
     assert len(deletes(h.state)) == 1
-    assert not await h.db.run(lambda c: interaction_settings.is_degraded(c, GAMES))
+    assert not await h.db.run(lambda c: reaction_health.is_degraded(c, GAMES))
 
 
 async def test_a_failed_retry_stays_degraded_with_no_dm_and_no_second_try_that_day(harness) -> None:
     h = await harness()
-    await h.db.run(lambda c: interaction_settings.mark_degraded(c, GAMES, 0))
+    await h.db.run(lambda c: reaction_health.mark_degraded(c, GAMES, 0))
     forbid_removals(h.state, GAMES, CARD_MSG, WAKE_EMOJI, PRESSER)
     h.clock.now = DAY + 1
     await h.presses.on_reaction(reaction_add())
     assert len(deletes(h.state)) == 1
-    assert await h.db.run(lambda c: interaction_settings.is_degraded(c, GAMES))
+    assert await h.db.run(lambda c: reaction_health.is_degraded(c, GAMES))
     assert open_dms_for(h.state, ADMIN) == []
     h.clock.now = DAY + 2
     await h.presses.on_reaction(reaction_add(user=PRESSER_2))
@@ -595,29 +600,29 @@ async def test_a_failed_retry_stays_degraded_with_no_dm_and_no_second_try_that_d
 async def test_two_presses_in_flight_that_both_get_403_dm_each_admin_once_and_log_once(harness, caplog) -> None:
     """The gateway runs dispatches concurrently, so two presses in one channel can both be refused before either marks
     the channel degraded. The barrier holds both removals until both are in flight."""
-    caplog.set_level(logging.INFO, logger="fluxer_panel")
+    caplog.set_level(logging.INFO, logger="lamppost_fluxer")
     h = await harness(pacer=BarrierPacer(parties=2))
     forbid_removals(h.state, GAMES, CARD_MSG, WAKE_EMOJI, PRESSER)
     forbid_removals(h.state, GAMES, SECOND_MSG, WAKE_EMOJI, PRESSER_2)
     await asyncio.gather(h.presses.on_reaction(reaction_add()),
                          h.presses.on_reaction(reaction_add(user=PRESSER_2, message=SECOND_MSG)))
     assert len(deletes(h.state)) == 2
-    assert await h.db.run(lambda c: interaction_settings.is_degraded(c, GAMES))
+    assert await h.db.run(lambda c: reaction_health.is_degraded(c, GAMES))
     assert len(open_dms_for(h.state, ADMIN)) == 1
     assert dm_texts(h.state, ADMIN) == [text.REACTION_DEGRADED_ALERT.format(channel_id=GAMES)]
     assert len([r for r in panel_records(caplog) if r.getMessage() == "reaction_degraded"]) == 1
 
 
 async def test_a_404_on_a_retry_is_inconclusive_and_does_not_spend_the_day(harness, caplog) -> None:
-    caplog.set_level(logging.INFO, logger="fluxer_panel")
+    caplog.set_level(logging.INFO, logger="lamppost_fluxer")
     h = await harness()
-    await h.db.run(lambda c: interaction_settings.mark_degraded(c, GAMES, 0))
+    await h.db.run(lambda c: reaction_health.mark_degraded(c, GAMES, 0))
     not_found_removals(h.state, GAMES, CARD_MSG, WAKE_EMOJI, PRESSER)
     not_found_removals(h.state, GAMES, SECOND_MSG, WAKE_EMOJI, PRESSER_2)
     h.clock.now = DAY + 1
     await h.presses.on_reaction(reaction_add())
     assert len(deletes(h.state)) == 1
-    assert await h.db.run(lambda c: interaction_settings.is_degraded(c, GAMES))
+    assert await h.db.run(lambda c: reaction_health.is_degraded(c, GAMES))
     assert open_dms_for(h.state, ADMIN) == []
     [inconclusive] = [r for r in panel_records(caplog) if r.getMessage() == "reaction_retry_inconclusive"]
     assert inconclusive.panel_fields == {"channel_id": GAMES}
@@ -626,14 +631,14 @@ async def test_a_404_on_a_retry_is_inconclusive_and_does_not_spend_the_day(harne
     h.clock.now = DAY + 2
     await h.presses.on_reaction(reaction_add(user=PRESSER_2, message=SECOND_MSG))
     assert len(deletes(h.state)) == 2
-    assert await h.db.run(lambda c: interaction_settings.is_degraded(c, GAMES))
+    assert await h.db.run(lambda c: reaction_health.is_degraded(c, GAMES))
     assert open_dms_for(h.state, ADMIN) == []
 
 
 # Logs --------------------------------------------------------------------------------------------------
 
 async def test_press_logs_carry_the_action_but_no_user_id_unless_absorbed(harness, caplog) -> None:
-    caplog.set_level(logging.INFO, logger="fluxer_panel")
+    caplog.set_level(logging.INFO, logger="lamppost_fluxer")
     h = await harness()
     await h.presses.on_reaction(reaction_add())
     [press] = [r for r in panel_records(caplog) if r.getMessage() == "press"]
@@ -645,7 +650,7 @@ async def test_press_logs_carry_the_action_but_no_user_id_unless_absorbed(harnes
 
 
 async def test_no_press_log_carries_emoji_text_or_content(harness, caplog) -> None:
-    caplog.set_level(logging.INFO, logger="fluxer_panel")
+    caplog.set_level(logging.INFO, logger="lamppost_fluxer")
     h = await harness()
     h.handler.fail = True
     await h.presses.on_reaction(reaction_add(name=WAKE_EMOJI))

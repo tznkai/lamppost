@@ -12,15 +12,17 @@ from typing import Any
 
 import pytest
 
-import fluxer_panel.db as dbmod
-from fluxer_panel.db import Database, DatabaseRefused
+import lamppost.store.db as dbmod
+from tests.migration_util import open_at
+from lamppost.store.db import Database, DatabaseRefused
 
 POLL_TABLES = ("polls", "poll_options", "poll_ballots", "poll_votes")
 
 
 @pytest.fixture
-async def db(tmp_path: Path) -> AsyncIterator[Database]:
-    database = Database.open(tmp_path / "panel.db")
+async def db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Database]:
+    """Pinned to core 9: the poll message id this seed writes leaves polls at core 14."""
+    database = open_at(tmp_path / "panel.db", monkeypatch, core=9)
     try:
         yield database
     finally:
@@ -52,17 +54,14 @@ async def seeded(db: Database) -> Database:
 async def test_v8_database_migrates_to_v9_and_keeps_its_cards(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     path = tmp_path / "panel.db"
     real_migrations = dbmod.load_migrations()
-    assert [version for version, _ in real_migrations] == list(range(1, 11))
+    assert [version for version, _ in real_migrations] == list(range(1, len(real_migrations) + 1))
 
-    monkeypatch.setattr(dbmod, "load_migrations", lambda: real_migrations[:8])
-    monkeypatch.setattr(dbmod, "LATEST_VERSION", 8)
-    Database.open(path).close()
+    open_at(path, monkeypatch, core=8).close()
     with contextlib.closing(sqlite3.connect(path)) as c:
         c.execute("INSERT INTO cards (title, created_by, created_at, updated_at) VALUES ('Game', '1001', 1, 1)")
         c.commit()
 
-    monkeypatch.undo()
-    database = Database.open(path)
+    database = open_at(path, monkeypatch, core=10)
     try:
         backup = path.with_name(path.name + ".pre-v9")
         assert backup.exists()
@@ -82,7 +81,7 @@ async def test_v8_database_migrates_to_v9_and_keeps_its_cards(tmp_path: Path, mo
     finally:
         database.close()
 
-    assert state["version"] == dbmod.LATEST_VERSION == 10
+    assert state["version"] == 10
     assert state["cards"] == [(1, "Game")]
     assert state["strict"] == {name: True for name in POLL_TABLES}
 
@@ -121,7 +120,7 @@ async def test_v9_indexes_ballots_by_user(seeded: Database) -> None:
 async def test_a_v9_file_is_refused_by_a_v8_build_and_left_unchanged(tmp_path: Path,
                                                                      monkeypatch: pytest.MonkeyPatch) -> None:
     path = tmp_path / "panel.db"
-    Database.open(path).close()
+    open_at(path, monkeypatch, core=9).close()
     before_bytes = path.read_bytes()
     before_mtime = path.stat().st_mtime_ns
 
@@ -130,7 +129,7 @@ async def test_a_v9_file_is_refused_by_a_v8_build_and_left_unchanged(tmp_path: P
     monkeypatch.setattr(dbmod, "LATEST_VERSION", 8)
 
     with pytest.raises(DatabaseRefused) as info:
-        Database.open(path)
+        Database.open(path, ())
 
     assert info.value.reason == "schema_newer"
     assert path.read_bytes() == before_bytes
