@@ -565,3 +565,20 @@ placeholder for the location matched the design. A card message deleted by hand 
 - Neither game answered an A2S query, so both are manager-only (no probe).
 - Abiotic Factor: the game port timed out, and the game port + 1 was refused.
 - Palworld: the game port timed out. Palworld also has an RCON port, which is not an A2S port, so it was not probed.
+
+## heatmap_attach.py
+
+Run on 2026-12-09 against the private test community, from the `tools/live/heatmap_attach.py` live check. The server
+reported `X-Fluxer-Version=2026.1031.154542` and `api_code_version=1`. The image was drawn by `lamppost_draw` (8682
+bytes, PNG).
+
+- A multipart edit of a plain test message with `files[0]` = `heatmap.png` and
+  `attachments=[{"id": 0, "filename": "heatmap.png"}]` in `payload_json` succeeded, and reading the message back listed
+  `heatmap.png`. That attachment metadata (a new file referenced by its position) is accepted on edit.
+- A JSON edit of the same message's content, with no `attachments` key, succeeded, and reading it back still listed
+  `heatmap.png`. A JSON edit keeps the existing attachments, so the minute edits never need to resend the image.
+- A separate multipart post with `heatmap.png` succeeded and read back with the attachment, which is the fallback path's
+  request.
+- Both test messages were deleted afterwards. Exit 0.
+- Not covered live: a channel where the bot lacks Attach Files (`ATTACH_FILES`). The script never changes permissions,
+  so the refused-upload and fallback-refused paths are covered only by `tests/test_report_sink.py`.
