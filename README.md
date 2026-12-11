@@ -687,7 +687,8 @@ open polls and does not touch poll messages, so 📅 and 🔁 stay on closed pol
   its place. `!card clear <slug> voice_suffix` clears only the suffix.
 - `manager <kind> <ref>`: a configured host manager and its reference. Only `pterodactyl` exists.
 - `probe <kind> <host> <port>`: a probe kind (`minecraft_bedrock`, `minecraft_java` or `a2s`) with
-  its host and port.
+  its host and port. An `a2s` probe counts people only: Source servers include their bots in the player
+  count, and the probe takes the bots out.
 - `show map,version,game_mode`: any subset of those three, or `none`. These are the probe details
   a card shows.
 - `follow_role <role id>`: the card's follow role, which the bot creates at publish or adopts from a matching
@@ -783,6 +784,15 @@ such as the data directory could not be created (for example, its parent is a re
 That is not a refusal and does not quarantine anything.
 
 ## Release notes
+
+### v0.6.1
+
+- An `a2s` probe no longer counts bots as players. Source and GoldSrc servers include their bots in the player count,
+  and the probe now takes them out, so a card's online count and the statistics show people only. The maximum is
+  unchanged. Samples, buckets and the weekly grid recorded before this release still include the bots.
+- The web applet's time-series chart shows its dates and times in the viewer's browser locale, so the date order and
+  the 12- or 24-hour clock follow the browser's settings. It used a fixed day-first, 24-hour format.
+- No schema change and no configuration change. Upgrade the package and restart the bot and the web applet.
 
 ### v0.6.0
 

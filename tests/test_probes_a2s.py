@@ -70,6 +70,26 @@ async def test_goldsrc_reply_has_counts_and_no_version() -> None:
     assert result == ProbeResult(PlayerCounts(2, 16), ProbeDetails(map="oilrig", version=None))
 
 
+# Source servers count bots in the player count and report them apart; the probe counts people only.
+async def test_bots_are_not_counted_as_players() -> None:
+    async with udp_server(a2s_reply({**INFO, "players": 5, "bots": 3})) as (port, _):
+        result = await A2SProbe().probe(HOST, port, timeout=2.0)
+    assert result == ProbeResult(PlayerCounts(2, 16), ProbeDetails(map="oilrig", version="1.0.4"))
+
+
+async def test_goldsrc_bots_are_not_counted_as_players() -> None:
+    async with udp_server(a2s_reply({**INFO, "players": 5, "bots": 3}, goldsrc=True)) as (port, _):
+        result = await A2SProbe().probe(HOST, port, timeout=2.0)
+    assert result == ProbeResult(PlayerCounts(2, 16), ProbeDetails(map="oilrig", version=None))
+
+
+# A server that reports more bots than players never gives a negative count.
+async def test_more_bots_than_players_counts_zero() -> None:
+    async with udp_server(a2s_reply({**INFO, "players": 1, "bots": 4})) as (port, _):
+        result = await A2SProbe().probe(HOST, port, timeout=2.0)
+    assert result == ProbeResult(PlayerCounts(0, 16), ProbeDetails(map="oilrig", version="1.0.4"))
+
+
 # AC3.3: The map name is cleaned of colour codes and control characters; the A2S game mode stays empty.
 async def test_map_name_is_sanitised_and_game_mode_stays_empty() -> None:
     info = {**INFO, "map": "§coil\x07rig"}

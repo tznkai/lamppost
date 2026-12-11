@@ -94,7 +94,7 @@ def _info_body(info: dict[str, object], truncate_after_map: bool) -> bytes:
         return bytes(body)
     body += _cstring("fake") + _cstring("Fake Game")
     body += struct.pack("<H", 0)  # app id
-    body += bytes([int(info["players"]), int(info["max"]), 0])  # players, max, bots
+    body += bytes([int(info["players"]), int(info["max"]), int(info.get("bots", 0))])  # players, max, bots
     body += b"dl"  # dedicated, linux
     body += bytes([0, 0])  # password, vac
     body += _cstring(str(info["version"]))
@@ -111,7 +111,7 @@ def _goldsrc_body(info: dict[str, object]) -> bytes:
     body += b"dl"  # server type, platform
     body += bytes([0, 0])  # password, is_mod
     body += bytes([0])  # vac
-    body += bytes([0])  # bots
+    body += bytes([int(info.get("bots", 0))])  # bots
     return bytes(body)
 
 
@@ -128,7 +128,8 @@ def a2s_reply(
 
     With `challenge` set, a request that does not already carry the challenge gets a 0x41 reply with it
     (`always_challenge` makes every request get one). Otherwise a 0x49 reply carries `info`, which needs the
-    keys `players`, `max`, `map` and `version`. `goldsrc` answers with the legacy 0x6D reply, which has no version.
+    keys `players`, `max`, `map` and `version`, and may hold `bots` (default 0). `goldsrc` answers with the legacy
+    0x6D reply, which has no version.
     """
 
     def reply(datagram: bytes, index: int) -> bytes | None:

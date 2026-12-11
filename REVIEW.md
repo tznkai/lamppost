@@ -235,7 +235,7 @@ Residual risk: the Panel forces the `websocket.connect` permission onto the clie
 - `src/lamppost_sources/minecraft.py:23` `async_status(tries=1)` — the Bedrock probe makes one request, so a silent server costs one request.
 - `src/lamppost_sources/minecraft.py:43` `async_status(tries=1)` — the same single request for the Java probe.
 - `src/lamppost_sources/minecraft.py:40` `mcstatus has already built the player sample` — mcstatus builds the Java player sample before this code runs. It is discarded right after parse and never read.
-- `src/lamppost_sources/a2s.py:30` `game_mode=None,` — python-a2s does not parse the game mode, so the A2S probe never reports one.
+- `src/lamppost_sources/a2s.py:37` `game_mode=None,` — python-a2s does not parse the game mode, so the A2S probe never reports one.
 - `src/lamppost/logs.py:23` `PINNED_LOGGERS = ("a2s", "mcstatus")` — the probe libraries' loggers are pinned to WARNING, because a2s logs raw packets at DEBUG.
 
 ## Plugin boundary
