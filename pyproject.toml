@@ -6,7 +6,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "lamppost"
-version = "0.6.0"
+version = "0.6.1"
 description = "LampPost: game-server status, sessions and polls for Fluxer, and a reusable Fluxer client"
 readme = "README.md"
 license = "AGPL-3.0-or-later"

@@ -785,6 +785,15 @@ That is not a refusal and does not quarantine anything.
 
 ## Release notes
 
+### v0.6.1
+
+- An `a2s` probe no longer counts bots as players. Source and GoldSrc servers include their bots in the player count,
+  and the probe now takes them out, so a card's online count and the statistics show people only. The maximum is
+  unchanged. Samples, buckets and the weekly grid recorded before this release still include the bots.
+- The web applet's time-series chart shows its dates and times in the viewer's browser locale, so the date order and
+  the 12- or 24-hour clock follow the browser's settings. It used a fixed day-first, 24-hour format.
+- No schema change and no configuration change. Upgrade the package and restart the bot and the web applet.
+
 ### v0.6.0
 
 - The project was called Fluxer Activity Panel up to v0.5.0. It is now renamed LampPost. Its distribution and package
