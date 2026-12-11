@@ -687,7 +687,8 @@ open polls and does not touch poll messages, so 📅 and 🔁 stay on closed pol
   its place. `!card clear <slug> voice_suffix` clears only the suffix.
 - `manager <kind> <ref>`: a configured host manager and its reference. Only `pterodactyl` exists.
 - `probe <kind> <host> <port>`: a probe kind (`minecraft_bedrock`, `minecraft_java` or `a2s`) with
-  its host and port.
+  its host and port. An `a2s` probe counts people only: Source servers include their bots in the player
+  count, and the probe takes the bots out.
 - `show map,version,game_mode`: any subset of those three, or `none`. These are the probe details
   a card shows.
 - `follow_role <role id>`: the card's follow role, which the bot creates at publish or adopts from a matching
