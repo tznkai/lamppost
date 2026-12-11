@@ -34,11 +34,17 @@ test('formatTime builds at most one Intl formatter for a zone, however many labe
 
 test('formatTime gives the same text as a formatter built with the same options', () => {
   const ms = Date.UTC(2026, 11, 7, 13, 15);
-  const direct = new Intl.DateTimeFormat('en-GB', {
+  const direct = new Intl.DateTimeFormat(undefined, {
     timeZone: 'Europe/Berlin', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
-    hourCycle: 'h23',
   }).format(new Date(ms));
   assert.equal(formatTime(ms, 'Europe/Berlin'), direct);
+});
+
+test('the label formatter uses the viewer\'s locale and its clock, not a fixed one', () => {
+  const options = labelFormatter('America/New_York').resolvedOptions();
+  const viewer = new Intl.DateTimeFormat().resolvedOptions();
+  assert.equal(options.locale, viewer.locale);
+  assert.equal(options.hourCycle, new Intl.DateTimeFormat(undefined, { hour: '2-digit' }).resolvedOptions().hourCycle);
 });
 
 test('escapeRichText leaves a plain title as it is', () => {

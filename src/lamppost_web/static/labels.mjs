@@ -5,13 +5,13 @@
 
 const formatters = new Map();
 
-// One formatter per zone. Building one is slow, and an axis label or a tooltip line asks for many.
+// One formatter per zone. Building one is slow, and an axis label or a tooltip line asks for many. The locale is the
+// viewer's own (undefined), so the date order and the 12- or 24-hour clock follow the browser's settings.
 export function labelFormatter(zone) {
   let format = formatters.get(zone);
   if (format === undefined) {
-    format = new Intl.DateTimeFormat('en-GB', {
+    format = new Intl.DateTimeFormat(undefined, {
       timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
-      hourCycle: 'h23',
     });
     formatters.set(zone, format);
   }
